@@ -40,6 +40,7 @@ import { createProposalRepository } from './db/repositories/proposal'
 import { createProposalService } from './proposals/service'
 import { createRunManager } from './runner/manager'
 import { createExecutionService } from './execution'
+import { DEFAULT_IDLE_MS } from './runner/session/pool'
 import { claudeCodeAdapter } from './runner/adapters/claudeCode'
 import { opencodeAdapter } from './runner/adapters/opencode'
 import { resolveAgentPath } from './runner/agentPath'
@@ -458,7 +459,9 @@ export function createCore(opts: CoreOptions) {
     onPlanUsage: (usage) => {
       planUsage = usage
       emitter.emit(PLAN_USAGE, usage)
-    }
+    },
+    // 대화마다 프로세스가 턴 사이에 남는다 (docs/sdlc/agent-sessions/ FR-9). 설정 화면의 값은 6단계에서 잇는다
+    sessionIdleMs: () => DEFAULT_IDLE_MS
   })
 
   /**

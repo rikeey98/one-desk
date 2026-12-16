@@ -36,6 +36,13 @@ export interface RunManagerOptions {
    */
   onPlanUsage: (usage: PlanUsage) => void
   /**
+   * 노는 세션 프로세스를 얼마나 둘 것인가(ms) (`docs/sdlc/agent-sessions/` spec FR-9·27). 놀기 시작할 때마다 읽는다 — 0이면 턴이
+   * 끝나는 대로 내린다. **필수다** — 선택이면 core의 한 줄을 빠뜨려도 조용히 컴파일되고 대화마다 프로세스를 턴마다 새로 띄운다.
+   */
+  sessionIdleMs: () => number
+  /** 멈춰 달라고 한 뒤 끝나기를 기다리는 시간. 테스트가 줄인다 — 기본은 `INTERRUPT_GRACE_MS` */
+  interruptGraceMs?: number
+  /**
    * `raw.jsonl`의 run당 상한(바이트). **테스트가 작게 주는 통로다** — 실제 실행은 비워
    * 두고 `RAW_LOG_MAX_BYTES`(32 MiB)를 쓴다(spec FR-3).
    */
@@ -173,10 +180,10 @@ export function createRunManager(opts: RunManagerOptions) {
   const active = new Map<string, (shutdown: boolean) => void>()
 
   /**
-   * 세션 풀 — 대화마다 프로세스 하나 (`docs/sdlc/agent-sessions/` spec §2-3). 지금은 턴마다 끝나는 세션뿐이라 노는
-   * 프로세스가 없다.
+   * 세션 풀 — 대화마다 프로세스 하나 (`docs/sdlc/agent-sessions/` spec §2-3). 세션을 내는 어댑터(`openSession`)의 프로세스는
+   * 턴이 끝나도 남아 다음 턴이 다시 쓴다. 아직 옛 길인 어댑터는 턴마다 끝나는 세션이라 놀 것이 없다.
    */
-  const pool = createSessionPool<{ cwd: string }>({ idleMs: () => 0, maxIdle: DEFAULT_MAX_IDLE, onError: opts.onError })
+  const pool = createSessionPool<{ cwd: string }>({ idleMs: opts.sessionIdleMs, maxIdle: DEFAULT_MAX_IDLE, onError: opts.onError })
 
   /** 떠 있는 세션 → 그것을 마련한 것. 턴 앞뒤로 토큰을 열고 닫을 때 쓴다 */
   const instances = new WeakMap<AgentSession, { instanceId: string; provision: Provision }>()
@@ -350,7 +357,7 @@ export function createRunManager(opts: RunManagerOptions) {
         if (turnEnded) return
         killed = true
         session.dispose('kill')
-      }, INTERRUPT_GRACE_MS)
+      }, opts.interruptGraceMs ?? INTERRUPT_GRACE_MS)
       graceTimer.unref()
     }
 
@@ -371,7 +378,14 @@ export function createRunManager(opts: RunManagerOptions) {
 
     let end: TurnEnd | null = null
     try {
-      const signature = `one-shot:${spec.runId}`
+      // 서명 — 띄울 때 정해져 바꿀 수 없는 것. 떠 있는 프로세스의 것과 다르면 풀이 내리고 새로 띄운다 (spec FR-2)
+      const openSession = adapter.openSession?.bind(adapter)
+      const signature = openSession && adapter.sessionSignature
+        ? adapter.sessionSignature({
+          executable: spec.executable, env: spec.env, cwd: spec.cwd, permission: spec.permission,
+          dialect: spec.dialect, model: spec.model, effort: spec.effort
+        })
+        : `one-shot:${spec.runId}`
       const opened = pool.acquire(spec.conversationId, signature, { cwd: spec.cwd }, async () => {
         // 프로세스마다 새 값이다 — 토큰·설정 파일·pidfile의 이름이 된다 (FR-16)
         const instanceId = randomUUID()
@@ -379,7 +393,7 @@ export function createRunManager(opts: RunManagerOptions) {
         let session: AgentSession
         try {
           const prepared = await provision.prepare(instanceId)
-          session = createOneShotSession(adapter, {
+          const sessionSpec = {
             conversationId: spec.conversationId,
             instanceId,
             agentKind: spec.agentKind,
@@ -394,7 +408,10 @@ export function createRunManager(opts: RunManagerOptions) {
             mcp: prepared.mcp,
             ...(prepared.launcher ? { launcher: prepared.launcher } : {}),
             ...(spec.extraArgs ? { extraArgs: spec.extraArgs } : {})
-          }, sessionDeps)
+          }
+          session = openSession && adapter.sessionSignature
+            ? await openSession(sessionSpec, sessionDeps)
+            : createOneShotSession(adapter, sessionSpec, sessionDeps)
         } catch (err) {
           // 준비가 토큰을 등록한 뒤에 실패했을 수 있다 — 등록된 적이 없으면 아무 일도 하지 않는다
           releaseProvision(provision, instanceId)
@@ -442,7 +459,9 @@ export function createRunManager(opts: RunManagerOptions) {
       // 턴이 끝났다고 말한 프로세스만 놀게 둔다. 죽었거나 죽인 것, 턴을 끝내지 못한 것은 풀에서 뺀다.
       if (lease) {
         const alive = !killed && (turnStarted ? end !== null && end.kind === 'reported' : true)
-        if (alive) lease.release()
+        // 살아 있지만 다시 쓰면 안 되는 프로세스는 정리해서 내린다 — 다음 턴은 새 프로세스가 잇는다
+        if (alive && end?.kind === 'reported' && end.retire) lease.discard('graceful')
+        else if (alive) lease.release()
         else lease.discard('kill')
       }
     }
@@ -484,7 +503,12 @@ export function createRunManager(opts: RunManagerOptions) {
     pool.disposeAll('kill-sync')
   }
 
-  return { start, cancel, cancelAll, isRunning, logPathFor, rawLogPathFor, removeLogs }
+  /** 지금 떠 있는 세션 프로세스의 수 — 턴을 도는 것(busy)과 다음 턴을 기다리는 것(idle) (spec NFR-4) */
+  function liveSessions(): { busy: number; idle: number } {
+    return pool.count()
+  }
+
+  return { start, cancel, cancelAll, isRunning, liveSessions, logPathFor, rawLogPathFor, removeLogs }
 }
 
 export type RunManager = ReturnType<typeof createRunManager>

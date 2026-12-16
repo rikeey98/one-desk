@@ -4,6 +4,9 @@ import type { AgentSession } from './types'
 /** 내린 프로세스가 끝나기를 기다리는 상한. 넘으면 강제로 끝내고 더 기다리지 않는다 */
 export const RETIRE_WAIT_MS = 15_000
 
+/** 노는 프로세스를 두는 기본 시간 — 10분 (spec FR-9의 1) */
+export const DEFAULT_IDLE_MS = 10 * 60_000
+
 /** 노는 프로세스의 기본 상한 (spec FR-9의 2) */
 export const DEFAULT_MAX_IDLE = 4
 

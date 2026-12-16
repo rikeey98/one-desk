@@ -34,6 +34,12 @@ export interface SessionSpec {
   extraArgs?: string[]
 }
 
+/**
+ * 서명의 재료 (spec §2-2) — 프로세스를 띄울 때 정해져 떠 있는 동안 바꿀 수 없는 것. 어댑터가 이 가운데 제 것을 골라 문자열로
+ * 만든다(`sessionSignature`). 턴의 서명이 떠 있는 프로세스의 것과 다르면 내리고 새로 띄운다.
+ */
+export type SignatureInput = Pick<SessionSpec, 'executable' | 'env' | 'cwd' | 'permission' | 'dialect' | 'model' | 'effort'>
+
 /** 턴 하나. 프로세스가 아니라 이 턴에 매이는 것만 */
 export interface TurnSpec {
   runId: string
@@ -58,11 +64,12 @@ export interface TurnSink {
  * 턴이 어떻게 끝났나 (spec FR-3·FR-4). **프로세스가 죽어도 reject하지 않는다** — 결과로 말한다.
  *
  * - `reported` — CLI가 턴이 끝났다고 말했다. `status`가 null이면 그 턴의 `result` 이벤트가 말한 값을 쓴다.
- *   `exitCode`는 그때 프로세스가 살아 있으면 null이다.
+ *   `exitCode`는 그때 프로세스가 살아 있으면 null이다. `retire`면 프로세스는 살아 있지만 **다시 쓰면 안 된다** — 다음 턴과 섞일
+ *   일이 남았다(멈춘 턴의 백그라운드 작업). 풀이 내리고 다음 턴은 새 프로세스가 잇는다.
  * - `died` — 턴 도중 프로세스가 끝났다. 무엇으로 끝났든 그 턴은 실패다.
  */
 export type TurnEnd =
-  | { kind: 'reported'; status: RunStatus | null; exitCode: number | null; stderr: string }
+  | { kind: 'reported'; status: RunStatus | null; exitCode: number | null; stderr: string; retire?: true }
   | { kind: 'died'; exitCode: number | null; stderr: string }
 
 /** 대화 하나의 떠 있는 프로세스. 어댑터가 만든다 */

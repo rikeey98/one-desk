@@ -66,7 +66,9 @@ function setup(options: SetupOptions = {}) {
     logDir,
     onEvent: () => {},
     onError: consoleErrorSink,
-    onPlanUsage: () => {}
+    onPlanUsage: () => {},
+    // 턴이 끝나는 대로 내린다 — 노는 프로세스가 테스트 사이에 남지 않는다
+    sessionIdleMs: () => 0
   })
   const queue = createRunQueue({ limit: options.limit ?? 3 })
   const service = createExecutionService({
@@ -1769,7 +1771,8 @@ describe('MCP 배선', () => {
     // 슬롯이 실제로 돌아왔는지가 핵심 단언이다 — release가 던졌다고 여기서
     // running이 1로 멈춰 있으면 catch가 없는 것이다.
     expect(ctx2.queue.snapshot()).toEqual({ running: 0, limit: 1, waiting: 0 })
-    expect(seen.some((m) => m.includes('MCP 토큰 폐기'))).toBe(true)
+    // 치우는 것은 턴이 아니라 프로세스가 끝난 뒤다 — 턴이 끝난 순간에는 아직일 수 있다
+    await vi.waitFor(() => expect(seen.some((m) => m.includes('MCP 토큰 폐기'))).toBe(true))
     rmSync(ctx2.logDir, { recursive: true, force: true })
   })
 
@@ -2202,7 +2205,9 @@ describe('@ 파일 참조 (docs/sdlc/input-triggers/)', () => {
         expect(ctx.runs.list(ctx.workspaceId).every((r) => r.endedAt !== null)).toBe(true)
       }, { timeout: 15_000 })
       rmSync(ctx.logDir, { recursive: true, force: true })
-      rmSync(dir, { recursive: true, force: true })
+      // 턴이 끝나도 프로세스는 잠깐 더 산다(stdin이 닫힌 뒤에 끝난다) — 그동안은 여전히 그 디렉토리를 쥐고 있다.
+      // rmSync의 maxRetries는 이벤트 루프를 막아 그 stdin 닫기조차 나가지 못한다 — 루프를 돌려 가며 다시 해 본다
+      await vi.waitFor(() => rmSync(dir, { recursive: true, force: true }), { timeout: 15_000, interval: 100 })
     }
     return { ctx, dir, repoId, start, cleanup, listCalls }
   }

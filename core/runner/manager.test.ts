@@ -44,7 +44,7 @@ vi.mock('./logWriter', async (importOriginal) => {
 })
 
 function makeManager(
-  extra: Partial<Pick<RunManagerOptions, 'onError' | 'rawLogMaxBytes' | 'onPlanUsage' | 'killGroup' | 'killGroupSync'>> = {}
+  extra: Partial<Pick<RunManagerOptions, 'onError' | 'rawLogMaxBytes' | 'onPlanUsage' | 'killGroup' | 'killGroupSync' | 'sessionIdleMs' | 'interruptGraceMs'>> = {}
 ) {
   const dir = mkdtempSync(resolve(tmpdir(), 'one-desk-run-'))
   const events: RunEvent[] = []
@@ -54,6 +54,8 @@ function makeManager(
     onEvent: (e) => events.push(e),
     onError: consoleErrorSink,
     onPlanUsage: () => {},
+    // 기본은 턴이 끝나는 대로 내린다 — 프로세스를 다시 쓰는 것을 보는 테스트만 유지 시간을 준다
+    sessionIdleMs: () => 0,
     ...extra
   })
   return { manager, events, dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
@@ -67,6 +69,15 @@ function provisionOf(prepared: { mcp?: McpRunConfig | null; launcher?: SessionLa
     beginTurn: () => {},
     endTurn: () => {}
   }
+}
+
+/** 환경변수를 잠깐 세운다 — 가짜 CLI의 모드를 고른다 */
+function withEnv(vars: Record<string, string>, fn: () => Promise<void>) {
+  const previous = new Map(Object.keys(vars).map((k) => [k, process.env[k]]))
+  for (const [k, v] of Object.entries(vars)) process.env[k] = v
+  return fn().finally(() => {
+    for (const [k, v] of previous) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+  })
 }
 
 function spec(scenario: string) {
@@ -110,11 +121,20 @@ describe('RunManager', () => {
     cleanup()
   })
 
-  it('비정상 종료하면 failed 상태를 낸다', async () => {
+  it('CLI가 실패를 보고하면 failed다 — 프로세스는 끝나지 않았으므로 종료 코드는 없다', async () => {
+    // 턴의 끝은 result 줄이다 (agent-sessions FR-3·4). 실패는 is_error가 말하고, 그때 프로세스는 살아 있다
     const { manager, cleanup } = makeManager()
     const outcome = await manager.start(spec('fail'))
     expect(outcome.status).toBe('failed')
-    expect(outcome.exitCode).toBe(1)
+    expect(outcome.exitCode).toBeNull()
+    cleanup()
+  })
+
+  it('턴 도중에 프로세스가 죽으면 failed이고 종료 코드가 남는다', async () => {
+    const { manager, cleanup } = makeManager()
+    const outcome = await manager.start(spec('die'))
+    expect(outcome.status).toBe('failed')
+    expect(outcome.exitCode).toBe(3)
     cleanup()
   })
 
@@ -162,9 +182,9 @@ describe('RunManager', () => {
       const rec = recordingProvision()
       const outcome = await manager.start({ ...spec('success'), provision: rec.provision })
       expect(outcome.status).toBe('succeeded')
-      // 닫기와 치우기의 순서는 세션마다 다르다 — 턴마다 끝나는 세션은 프로세스가 턴과 함께 끝난다. 둘 다 불렸는지를 본다
-      expect(rec.calls.slice(0, 2)).toEqual(['prepare', 'begin:r-success'])
-      expect(rec.calls.slice(2).sort()).toEqual(['end', 'release'])
+      // 턴이 끝난 순간 닫는다. 치우는 것은 프로세스가 끝난 뒤다 — 턴이 끝나도 프로세스는 잠깐 더 산다
+      expect(rec.calls.slice(0, 3)).toEqual(['prepare', 'begin:r-success', 'end'])
+      await vi.waitFor(() => expect(rec.calls).toEqual(['prepare', 'begin:r-success', 'end', 'release']))
       // run id도 대화 id도 아니다 — 프로세스마다 새 값이다
       expect([...rec.ids]).toHaveLength(1)
       expect([...rec.ids][0]).toMatch(/^[0-9a-f-]{36}$/)
@@ -176,8 +196,8 @@ describe('RunManager', () => {
       const rec = recordingProvision()
       const outcome = await manager.start({ ...spec('fail'), provision: rec.provision })
       expect(outcome.status).toBe('failed')
-      expect(rec.calls.slice(0, 2)).toEqual(['prepare', 'begin:r-fail'])
-      expect(rec.calls.slice(2).sort()).toEqual(['end', 'release'])
+      expect(rec.calls.slice(0, 3)).toEqual(['prepare', 'begin:r-fail', 'end'])
+      await vi.waitFor(() => expect(rec.calls).toEqual(['prepare', 'begin:r-fail', 'end', 'release']))
       cleanup()
     })
 
@@ -205,7 +225,8 @@ describe('RunManager', () => {
 
       expect(outcome.status).toBe('canceled')
       expect(outcome.errorMessage).toBeNull()
-      expect(rec.calls).toEqual(['prepare', 'release'])
+      // 턴을 열지 않았다. 띄운 프로세스는 내리고, 끝나면 치운다
+      await vi.waitFor(() => expect(rec.calls).toEqual(['prepare', 'release']))
       // agent는 한 줄도 내지 않았다
       expect(events).toEqual([])
       cleanup()
@@ -235,8 +256,9 @@ describe('RunManager', () => {
       const capture = resolve(dir, 'argv.json')
       const script = resolve(dir, 'argv.mjs')
       writeFileSync(script, `import { writeFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.argv.slice(2)))
 process.stdin.resume()
-process.stdin.on('end', () => { writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.argv.slice(2))) })
+process.stdin.on('data', () => { process.stdin.destroy() })
 `)
       const { manager, cleanup } = makeManager()
       try {
@@ -328,7 +350,8 @@ process.stdin.on('end', () => { writeFileSync(${JSON.stringify(capture)}, JSON.s
       logDir: dir,
       onEvent: () => {},
       onError: (message) => errors.push(message),
-      onPlanUsage: () => {}
+      onPlanUsage: () => {},
+      sessionIdleMs: () => 0
     })
     // 로그 파일이 놓일 자리에 같은 이름의 디렉토리를 미리 만들어 둔다.
     mkdirSync(manager.logPathFor('r-success'), { recursive: true })
@@ -348,6 +371,192 @@ process.stdin.on('end', () => { writeFileSync(${JSON.stringify(capture)}, JSON.s
  * 첫 턴이 도는 중 앱이 꺼지면 행은 interrupted가 되는데 세션 id가 없어, 그 대화를
  * 이으면 "이어받을 세션이 없습니다"로 실패했다.
  */
+/**
+ * 대화마다 프로세스 하나 (docs/sdlc/agent-sessions/ spec §2). 턴이 끝나도 프로세스는 남아 같은 대화의 다음 턴이 쓴다.
+ * "같은 프로세스"는 준비(prepare)가 한 번뿐인 것으로 본다 — 준비는 프로세스를 띄울 때만 한다.
+ */
+describe('RunManager — 대화마다 프로세스 하나', () => {
+  function counting() {
+    const calls: string[] = []
+    const provision: Provision = {
+      prepare: async () => { calls.push('prepare'); return { mcp: null } },
+      release: () => { calls.push('release') },
+      beginTurn: (_id, runId) => { calls.push(`begin:${runId}`) },
+      endTurn: () => { calls.push('end') }
+    }
+    const count = (name: string) => calls.filter((call) => call === name).length
+    return { provision, calls, count }
+  }
+
+  /** 노는 프로세스를 두는 manager — 끝에 전부 끝낸다 */
+  function keeping(extra: Parameters<typeof makeManager>[0] = {}) {
+    const made = makeManager({ sessionIdleMs: () => 60_000, ...extra })
+    return { ...made, cleanup: () => { made.manager.cancelAll(); made.cleanup() } }
+  }
+
+  const turnOf = (scenario: string, runId: string, provision: Provision) =>
+    ({ ...spec(scenario), runId, conversationId: 'c-1', provision })
+
+  it('같은 대화의 두 턴은 한 프로세스에서 돈다 — 턴 사이에 프로세스가 남는다', async () => {
+    const { manager, cleanup } = keeping()
+    const rec = counting()
+    try {
+      await withEnv({ ONE_DESK_FAKE_PID: '1' }, async () => {
+        const first = await manager.start(turnOf('success', 'r-1', rec.provision))
+        expect(manager.liveSessions()).toEqual({ busy: 0, idle: 1 })
+        const second = await manager.start(turnOf('success', 'r-2', rec.provision))
+        expect(first.status).toBe('succeeded')
+        expect(second.status).toBe('succeeded')
+        // 같은 pid가 두 번 답했다
+        expect(first.resultText).toMatch(/pid:\d+/)
+        expect(second.resultText).toBe(first.resultText)
+        expect(rec.calls).toEqual(['prepare', 'begin:r-1', 'end', 'begin:r-2', 'end'])
+      })
+    } finally { cleanup() }
+  })
+
+  it('유지 시간이 0이면 턴이 끝나는 대로 내린다 — 다음 턴은 새 프로세스다', async () => {
+    const { manager, cleanup } = makeManager({ sessionIdleMs: () => 0 })
+    const rec = counting()
+    try {
+      await manager.start(turnOf('success', 'r-1', rec.provision))
+      await vi.waitFor(() => expect(manager.liveSessions()).toEqual({ busy: 0, idle: 0 }))
+      await manager.start(turnOf('success', 'r-2', rec.provision))
+      expect(rec.count('prepare')).toBe(2)
+    } finally { cleanup() }
+  })
+
+  it('띄울 때 정해지는 것이 바뀌면 내리고 새로 띄운다 — 모델', async () => {
+    const { manager, cleanup } = keeping()
+    const rec = counting()
+    try {
+      await manager.start(turnOf('success', 'r-1', rec.provision))
+      await manager.start({ ...turnOf('success', 'r-2', rec.provision), model: 'opus' })
+      expect(rec.count('prepare')).toBe(2)
+      // 앞 프로세스는 내려갔다 — 대화 하나에 프로세스는 하나뿐이다
+      expect(rec.count('release')).toBe(1)
+      expect(manager.liveSessions()).toEqual({ busy: 0, idle: 1 })
+    } finally { cleanup() }
+  })
+
+  it('서로 다른 대화는 프로세스를 나눠 쓰지 않는다', async () => {
+    const { manager, cleanup } = keeping()
+    const rec = counting()
+    try {
+      await manager.start(turnOf('success', 'r-1', rec.provision))
+      await manager.start({ ...turnOf('success', 'r-2', rec.provision), conversationId: 'c-2' })
+      expect(rec.count('prepare')).toBe(2)
+      expect(manager.liveSessions()).toEqual({ busy: 0, idle: 2 })
+    } finally { cleanup() }
+  })
+
+  it('취소는 도는 턴만 멈춘다 — 프로세스는 남아 다음 턴을 받는다 (FR-8)', async () => {
+    const { manager, cleanup } = keeping()
+    const rec = counting()
+    try {
+      // 지시문이 시나리오를 고른다 — 첫 턴은 끝나지 않고, 둘째 턴은 곧 끝난다
+      await withEnv({ ONE_DESK_FAKE_SCRIPT: 'home' }, async () => {
+        const running = manager.start({ ...turnOf('success', 'r-1', rec.provision), prompt: '[오래] 돌아라' })
+        await vi.waitFor(() => expect(rec.calls).toContain('begin:r-1'))
+        await vi.waitFor(() => expect(manager.liveSessions()).toEqual({ busy: 1, idle: 0 }))
+        manager.cancel('r-1')
+        const canceled = await running
+        expect(canceled.status).toBe('canceled')
+        expect(canceled.errorMessage).toBeNull()
+        expect(manager.liveSessions()).toEqual({ busy: 0, idle: 1 })
+
+        const next = await manager.start({ ...turnOf('success', 'r-2', rec.provision), prompt: '이어서' })
+        expect(next.status).toBe('succeeded')
+        expect(rec.count('prepare')).toBe(1)
+        expect(rec.count('release')).toBe(0)
+      })
+    } finally { cleanup() }
+  }, 15_000)
+
+  it('멈추라는 말을 듣지 않으면 유예 뒤에 프로세스째 끝낸다 — 다음 턴은 새 프로세스다 (FR-8)', async () => {
+    const { manager, cleanup } = keeping({ interruptGraceMs: 200 })
+    const rec = counting()
+    try {
+      await withEnv({ ONE_DESK_FAKE_IGNORE_INTERRUPT: '1' }, async () => {
+        const running = manager.start(turnOf('hang', 'r-1', rec.provision))
+        // 턴이 열린 뒤에 누른다 — 띄우는 중의 취소는 턴을 보내지 않고 끝나는 다른 길이다
+        await vi.waitFor(() => expect(rec.calls).toContain('begin:r-1'))
+        const started = Date.now()
+        manager.cancel('r-1')
+        const outcome = await running
+        expect(outcome.status).toBe('canceled')
+        // 누른 순간 죽이지 않았다 — 유예를 채웠다
+        expect(Date.now() - started).toBeGreaterThanOrEqual(190)
+        await vi.waitFor(() => expect(rec.count('release')).toBe(1))
+        expect(manager.liveSessions()).toEqual({ busy: 0, idle: 0 })
+      })
+      await manager.start(turnOf('success', 'r-2', rec.provision))
+      expect(rec.count('prepare')).toBe(2)
+    } finally { cleanup() }
+  }, 15_000)
+
+  it('멈춘 턴에 백그라운드 작업이 남았으면 그 프로세스를 내린다 — 다음 턴과 섞이지 않게', async () => {
+    // 남은 작업이 끝나면 CLI가 시키지 않은 턴을 돈다. 그 프로세스를 다시 쓰면 그 줄이 다음 턴에 섞인다
+    const dir = mkdtempSync(resolve(tmpdir(), 'one-desk-retire-'))
+    const path = resolve(dir, 'cli.mjs')
+    writeFileSync(path, [
+      "const emit = (o) => process.stdout.write(JSON.stringify(o) + '\\n')",
+      "let buffer = ''",
+      'process.stdin.resume()',
+      "process.stdin.on('data', (chunk) => {",
+      '  buffer += chunk',
+      "  const parts = buffer.split('\\n')",
+      '  buffer = parts.pop()',
+      '  for (const part of parts) {',
+      '    if (!part.trim()) continue',
+      "    if (JSON.parse(part).type === 'control_request') { emit({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 's' }); continue }",
+      "    emit({ type: 'system', subtype: 'init', session_id: 's' })",
+      "    emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 't1' }] })",
+      '  }',
+      '})'
+    ].join('\n'))
+    const { manager, events, cleanup } = keeping()
+    const rec = counting()
+    try {
+      const running = manager.start({ ...turnOf('success', 'r-1', rec.provision), extraArgs: [path] })
+      await vi.waitFor(() => expect(events.some((e) => e.type === 'notice')).toBe(true))
+      manager.cancel('r-1')
+      expect((await running).status).toBe('canceled')
+      // 살아 있는 프로세스지만 놀려 두지 않는다
+      await vi.waitFor(() => expect(rec.count('release')).toBe(1))
+      expect(manager.liveSessions()).toEqual({ busy: 0, idle: 0 })
+    } finally {
+      cleanup()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('턴 도중에 죽은 프로세스는 버린다 — 다음 턴은 새 프로세스다', async () => {
+    const { manager, cleanup } = keeping()
+    const rec = counting()
+    try {
+      const died = await manager.start(turnOf('die', 'r-1', rec.provision))
+      expect(died.status).toBe('failed')
+      await vi.waitFor(() => expect(rec.count('release')).toBe(1))
+      expect(manager.liveSessions()).toEqual({ busy: 0, idle: 0 })
+    } finally { cleanup() }
+  })
+
+  it('앱 종료(cancelAll)는 노는 프로세스까지 끝낸다 (FR-10)', async () => {
+    const { manager, cleanup } = keeping()
+    const rec = counting()
+    try {
+      await manager.start(turnOf('success', 'r-1', rec.provision))
+      await manager.start({ ...turnOf('success', 'r-2', rec.provision), conversationId: 'c-2' })
+      expect(manager.liveSessions()).toEqual({ busy: 0, idle: 2 })
+      manager.cancelAll()
+      // 돌아온 순간 풀에는 남은 것이 없다
+      expect(manager.liveSessions()).toEqual({ busy: 0, idle: 0 })
+      await vi.waitFor(() => expect(rec.count('release')).toBe(2))
+    } finally { cleanup() }
+  })
+})
+
 describe('RunManager — 세션 알림', () => {
   it('session 이벤트가 오면 프로세스가 끝나기 전에 onSession을 부른다', async () => {
     const { manager, cleanup } = makeManager()
@@ -385,9 +594,11 @@ describe('RunManager — 세션 알림', () => {
     ]
     writeFileSync(path, [
       'process.stdin.resume()',
-      "process.stdin.on('end', () => {",
+      "process.stdin.once('data', () => {",
       ...lines.map((l) => `  process.stdout.write(${JSON.stringify(JSON.stringify(l) + '\n')})`),
-      '})'
+      '})',
+      // 내리라는 말(stdin 닫힘)에 끝난다
+      "process.stdin.on('end', () => {})"
     ].join('\n'))
     const { manager, cleanup } = makeManager()
     const onSession = vi.fn()
@@ -411,7 +622,8 @@ describe('RunManager — 세션 알림', () => {
       logDir: dir,
       onEvent: () => {},
       onError: (message) => errors.push(message),
-      onPlanUsage: () => {}
+      onPlanUsage: () => {},
+      sessionIdleMs: () => 0
     })
     try {
       const outcome = await manager.start({
@@ -521,14 +733,6 @@ describe('RunManager — WSL 실행 환경 (docs/sdlc/wsl-support/ FR-8·FR-9)',
   const FAKE_WSL = resolve(HERE, 'fixtures/fake-wsl.mjs')
   const WSL_CWD = '\\\\wsl$\\Ubuntu\\home\\me\\api'
 
-  function withEnv(vars: Record<string, string>, fn: () => Promise<void>) {
-    const previous = new Map(Object.keys(vars).map((k) => [k, process.env[k]]))
-    for (const [k, v] of Object.entries(vars)) process.env[k] = v
-    return fn().finally(() => {
-      for (const [k, v] of previous) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
-    })
-  }
-
   it('env가 wsl이면 wsl.exe -d <distro> --cd <linux cwd> --exec 로 감싸 띄우고 run은 그 안의 결과로 끝난다', async () => {
     const dir = mkdtempSync(resolve(tmpdir(), 'one-desk-wsl-'))
     const capture = resolve(dir, 'wsl.jsonl')
@@ -574,7 +778,8 @@ describe('RunManager — WSL 실행 환경 (docs/sdlc/wsl-support/ FR-8·FR-9)',
         const argv = (JSON.parse(readFileSync(capture, 'utf8').trim().split('\n')[0]!) as { argv: string[] }).argv
         expect(argv.slice(0, 8)).toEqual(['-d', 'Ubuntu', '--cd', '/home/me/api', '--exec', '/bin/sh', '/mnt/c/app/launcher.sh', pidfileHost])
         expect(argv[8]).toBe(FAKE)
-        expect(existsSync(pidfileHost)).toBe(false)
+        // pidfile은 프로세스의 것이다 — 턴이 아니라 프로세스가 끝나면 지운다
+        await vi.waitFor(() => expect(existsSync(pidfileHost)).toBe(false))
       })
     } finally {
       cleanup()
@@ -582,14 +787,15 @@ describe('RunManager — WSL 실행 환경 (docs/sdlc/wsl-support/ FR-8·FR-9)',
     }
   })
 
-  it('취소는 pidfile의 그룹에 안에서 TERM을 보낸다 — wsl.exe만 죽이면 안의 agent가 남는다 (FR-18)', async () => {
+  it('멈추라는 말을 듣지 않는 취소는 pidfile의 그룹에 안에서 TERM을 보낸다 — wsl.exe만 죽이면 안의 agent가 남는다 (FR-18)', async () => {
+    // 취소는 먼저 말로 한다(interrupt — 프로세스는 남는다). 유예 안에 끝나지 않을 때만 끝내고, 그 길이 그룹 TERM이다
     const dir = mkdtempSync(resolve(tmpdir(), 'one-desk-wsl-'))
     const pidfileHost = resolve(dir, 'r.pid')
     // 가짜 wsl이 pidfile에 안쪽 프로세스의 진짜 pid를 쓴다 — 그것을 죽이는 것이 "안에서 끝냈다"다
     const killGroup = vi.fn<GroupKiller>((_d, pgid, signal) => { process.kill(pgid, `SIG${signal}`) })
-    const { manager, cleanup } = makeManager({ killGroup })
+    const { manager, cleanup } = makeManager({ killGroup, interruptGraceMs: 200 })
     try {
-      await withEnv({ ONE_DESK_WSL_PATH: FAKE_WSL, ONE_DESK_AGENT_LAUNCHER: process.execPath }, async () => {
+      await withEnv({ ONE_DESK_WSL_PATH: FAKE_WSL, ONE_DESK_AGENT_LAUNCHER: process.execPath, ONE_DESK_FAKE_IGNORE_INTERRUPT: '1' }, async () => {
         const promise = manager.start({
           ...spec('hang'), cwd: WSL_CWD, env: { kind: 'wsl', distro: 'Ubuntu' }, executable: FAKE,
           provision: provisionOf({ launcher: { path: '/mnt/c/app/launcher.sh', pidfile: pidfileHost, pidfileHost } })
@@ -598,7 +804,9 @@ describe('RunManager — WSL 실행 환경 (docs/sdlc/wsl-support/ FR-8·FR-9)',
         await vi.waitFor(() => expect(existsSync(pidfileHost)).toBe(true))
         const pgid = Number(readFileSync(pidfileHost, 'utf8').trim())
         manager.cancel('r-hang')
-        expect(killGroup).toHaveBeenCalledTimes(1)
+        // 누른 순간에는 말만 한다
+        expect(killGroup).not.toHaveBeenCalled()
+        await vi.waitFor(() => expect(killGroup).toHaveBeenCalledTimes(1))
         expect(killGroup.mock.calls[0]!.slice(0, 3)).toEqual(['Ubuntu', pgid, 'TERM'])
         const outcome = await promise
         expect(outcome.status).toBe('canceled')
@@ -614,9 +822,9 @@ describe('RunManager — WSL 실행 환경 (docs/sdlc/wsl-support/ FR-8·FR-9)',
     const pidfileHost = resolve(dir, 'r.pid')
     let inner: number | null = null
     const killGroup = vi.fn<GroupKiller>((_d, pgid, signal) => { process.kill(pgid, `SIG${signal}`) })
-    const { manager, cleanup } = makeManager({ killGroup })
+    const { manager, cleanup } = makeManager({ killGroup, interruptGraceMs: 200 })
     try {
-      await withEnv({ ONE_DESK_WSL_PATH: FAKE_WSL, ONE_DESK_AGENT_LAUNCHER: process.execPath }, async () => {
+      await withEnv({ ONE_DESK_WSL_PATH: FAKE_WSL, ONE_DESK_AGENT_LAUNCHER: process.execPath, ONE_DESK_FAKE_IGNORE_INTERRUPT: '1' }, async () => {
         const promise = manager.start({
           ...spec('hang'), cwd: WSL_CWD, env: { kind: 'wsl', distro: 'Ubuntu' }, executable: FAKE, timeoutMs: 2000,
           provision: provisionOf({ launcher: { path: '/mnt/c/app/launcher.sh', pidfile: pidfileHost, pidfileHost } })
@@ -746,16 +954,23 @@ interface FakeScript {
 function withScript(script: FakeScript, managerOptions: Parameters<typeof makeManager>[0] = {}) {
   const dir = mkdtempSync(resolve(tmpdir(), 'one-desk-judge-'))
   const path = resolve(dir, 'fake-cli.mjs')
-  // stdin을 끝까지 읽고 나서 쓴다. process.exit()은 파이프 버퍼를 버리므로
-  // exitCode만 정하고 자연 종료시킨다 (fake-claude.mjs와 같은 이유).
+  // **프롬프트가 오면 쓴다** — 두 길 모두에서 돈다: 턴마다 뜨는 길(opencode)은 stdin에 프롬프트를 쓰고 닫고, 떠 있는 세션
+  // (claude)은 메시지 한 줄을 쓰고 열어 둔다. 어느 쪽이든 첫 입력에 한 번 쓰고 끝난다.
+  // process.exit()은 파이프 버퍼를 버리므로 exitCode만 정하고 stdin을 놓아 자연 종료시킨다 (fake-claude.mjs와 같은 이유).
   writeFileSync(path, [
     'process.stdin.resume()',
-    "process.stdin.on('end', () => {",
+    'let done = false',
+    'const go = () => {',
+    '  if (done) return',
+    '  done = true',
     ...(script.lines ?? []).map((l) => `  process.stdout.write(${JSON.stringify(JSON.stringify(l) + '\n')})`),
     script.stdout ? `  process.stdout.write(${JSON.stringify(script.stdout)})` : '',
     script.stderr ? `  process.stderr.write(${JSON.stringify(script.stderr)})` : '',
     `  process.exitCode = ${script.exitCode}`,
-    '})'
+    '  process.stdin.destroy()',
+    '}',
+    "process.stdin.on('data', go)",
+    "process.stdin.on('end', go)"
   ].join('\n'))
   const made = makeManager(managerOptions)
   return {
@@ -792,11 +1007,23 @@ describe('RunManager — 판정과 실패 이유', () => {
     } finally { t.cleanup() }
   })
 
-  it('claude가 성공 result를 낸 뒤 비정상 종료해도 failed다', async () => {
-    // spec §5의 우려 — 지금까지 succeeded였던 이 경우가 failed가 된다. 그 편이 맞다.
+  it('claude가 성공 result를 낸 뒤 프로세스가 비정상 종료해도 그 턴은 succeeded다', async () => {
+    // 턴의 끝은 result 줄이다 — 그 뒤에 프로세스가 무엇으로 끝났든 이미 끝난 턴을 바꾸지 않는다 (agent-sessions FR-4,
+    // conversation-fixes FR-12 "종료 코드가 이긴다"를 뒤집었다). 죽은 프로세스는 다음 턴이 새로 띄운다
     const t = withScript({
       lines: [{ type: 'result', subtype: 'success', is_error: false, result: '끝남', session_id: 's' }],
       exitCode: 3
+    })
+    try {
+      expect((await t.run('claude-code')).status).toBe('succeeded')
+    } finally { t.cleanup() }
+  })
+
+  it('claude가 글만 내고 result 없이 죽으면 failed다 — 종료 코드가 0이어도', async () => {
+    // 턴 도중에 죽은 프로세스다 (FR-4의 셋째 칸). 끝났다고 말한 적이 없으므로 종료 코드 0도 성공이 아니다
+    const t = withScript({
+      lines: [{ type: 'assistant', message: { content: [{ type: 'text', text: '중간까지' }] } }],
+      exitCode: 0
     })
     try {
       expect((await t.run('claude-code')).status).toBe('failed')
@@ -1137,7 +1364,8 @@ describe('manager는 방언을 나르기만 한다 (opencode-v2 FR-3)', () => {
       logDir: dir,
       onEvent: () => {},
       onError: consoleErrorSink,
-      onPlanUsage: () => {}
+      onPlanUsage: () => {},
+      sessionIdleMs: () => 0
     })
     try {
       await manager.start({ ...spec('ok'), agentKind: 'opencode', dialect: 'v2', extraArgs: undefined })

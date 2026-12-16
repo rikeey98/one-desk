@@ -66,10 +66,26 @@ function close(core: Core): void {
   cores.splice(cores.indexOf(core), 1)
 }
 
-afterEach(() => {
+/**
+ * 임시 폴더를 지운다. 방금 끝낸 프로세스(SIGKILL한 probe, shutdown이 끝낸 agent)가 그 폴더를 cwd로 쥐고 있었으면 Windows가 핸들을
+ * 놓기까지 잠깐 걸린다 — 전체 테스트가 같이 도는 부하에서 EBUSY로 흔들렸다. 5초까지 다시 해 본다(그보다 오래 남으면 진짜 누수다).
+ */
+async function removeDir(dir: string): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+      return
+    } catch (err) {
+      if (attempt >= 50) throw err
+      await new Promise((r) => setTimeout(r, 100))
+    }
+  }
+}
+
+afterEach(async () => {
   ptys.splice(0)
   for (const core of cores.splice(0)) core.shutdown()
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) await removeDir(dir)
 })
 
 function seedRun(core: Core, dataDir: string, userPrompt: string) {
@@ -336,10 +352,12 @@ describe('createCore', () => {
       '  bridgeLd: server?.env?.LD_LIBRARY_PATH ?? null',
       '}))',
       'process.stdin.resume()',
-      "process.stdin.on('end', () => {",
+      // 떠 있는 세션이다 — 메시지 한 줄이 오면 답하고, stdin이 닫히면 끝난다
+      "process.stdin.once('data', () => {",
       "  process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's' }) + '\\n')",
       "  process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: 's' }) + '\\n')",
-      '})'
+      '})',
+      "process.stdin.on('end', () => {})"
     ].join('\n'), { mode: 0o755 })
     const keys = ['ONE_DESK_AGENT_PATH', 'ONE_DESK_AGENT_LAUNCHER', 'ONE_DESK_ENV_CAPTURE'] as const
     const previous = keys.map((k) => process.env[k])

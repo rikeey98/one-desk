@@ -38,7 +38,7 @@ function withIssue(context: ContextItemRef[], issueId: string | null): ContextIt
 }
 
 /** 실행 서비스가 manager에서 쓰는 부분. 로그를 지우는 것은 workspace 삭제의 일이다 */
-export type ExecutionManager = Omit<RunManager, 'removeLogs'>
+export type ExecutionManager = Omit<RunManager, 'removeLogs' | 'liveSessions'>
 
 export interface ExecutionOptions {
   db: Database

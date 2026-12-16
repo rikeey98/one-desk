@@ -1,3 +1,4 @@
+import type { AgentSession, SessionDeps, SessionSpec, SignatureInput } from './session/types'
 import type { AgentKind, Permission, PlanUsage } from '@shared/models'
 import type { RunEventInit } from '@shared/events'
 
@@ -83,6 +84,13 @@ export interface AgentAdapter {
   kind: AgentKind
   preflight(explicitPath: string | null): Promise<PreflightResult>
   buildCommand(spec: ResolvedRunSpec): SpawnSpec
+  /**
+   * 대화마다 떠 있는 프로세스 (`docs/sdlc/agent-sessions/` spec §2). `sessionSignature`는 띄울 때 정해져 바꿀 수 없는 것의 묶음 —
+   * 다르면 내리고 새로 띄운다. `openSession`은 그 프로세스를 띄운다. **둘 다 있어야 쓴다** — 없는 어댑터는 턴마다 띄우는 옛 길이다
+   * (전부 옮기면 `buildCommand`와 함께 그 길을 지운다).
+   */
+  sessionSignature?(input: SignatureInput): string
+  openSession?(spec: SessionSpec, deps: SessionDeps): Promise<AgentSession>
   /**
    * stdout 한 줄을 정규화 이벤트로 변환한다.
    * 관심 없는 줄이면 빈 배열. 한 줄이 여러 이벤트로 갈라질 수 있다.

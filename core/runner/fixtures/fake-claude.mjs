@@ -1,6 +1,17 @@
 #!/usr/bin/env node
 // 인자로 받은 시나리오대로 stream-json을 흉내낸다.
-// --scenario success | fail | hang | slow
+// --scenario success | fail | hang | slow | die
+//
+// **두 가지로 돈다.** 인자에 `--input-format stream-json`이 없으면 예전 그대로다 — 뜨자마자 시나리오를 한 번 돌고 끝난다
+// (probe·인증 확인이 이렇게 띄운다). 있으면 **세션 모드**다(`docs/sdlc/agent-sessions/` plan 3단계, 줄의 모양은 claude 2.1.330 실측):
+// stdin의 사용자 메시지 한 줄마다 시나리오를 한 번 돌고(`init` → … → `result`) 끝나도 프로세스는 남는다. `interrupt` 제어
+// 요청이 오면 도는 시나리오를 멈추고 `result`(`error_during_execution`·`is_error: true`)를 낸다. stdin이 닫히면 exit 0이다.
+// 도는 중에 온 메시지는 줄을 세워 두었다가 앞 턴이 끝나면 돈다(진짜 CLI와 같다). **두 모드 모두 시나리오의 줄은 같다.**
+//
+// 세션 모드에서만 뜻이 있는 것:
+// - `ONE_DESK_FAKE_PID=1` — 기본 시나리오의 답 끝에 ` pid:<n>`을 붙인다(두 턴이 같은 프로세스에서 돌았는지 본다).
+// - `ONE_DESK_FAKE_IGNORE_INTERRUPT=1` — `interrupt`에 성공이라고 답만 하고 멈추지 않는다(유예 뒤 강제 종료를 본다).
+// - `--scenario die` — 글을 낸 뒤 `result` 없이 종료 코드 3으로 죽는다(턴 도중 죽은 프로세스).
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -17,21 +28,113 @@ if (process.env.ONE_DESK_ARGS_CAPTURE) {
   writeFileSync(process.env.ONE_DESK_ARGS_CAPTURE, JSON.stringify(process.argv.slice(2)))
 }
 
+const inputFormatIndex = process.argv.indexOf('--input-format')
+/** 세션 모드 — stdin을 닫지 않고 메시지를 한 줄씩 받는다 */
+const SESSION = inputFormatIndex !== -1 && process.argv[inputFormatIndex + 1] === 'stream-json'
+
 // 프롬프트를 stdin으로 받는다. 끝까지 읽어야 부모의 write가 막히지 않는다.
 process.stdin.resume()
 let receivedPrompt = ''
-process.stdin.on('data', (chunk) => { receivedPrompt += chunk.toString() })
-process.stdin.on('end', () => {
-  if (process.env.ONE_DESK_PROMPT_CAPTURE) writeFileSync(process.env.ONE_DESK_PROMPT_CAPTURE, receivedPrompt)
-})
+
+/** 세션 모드: 도는 턴이 있는가, 그 턴의 타이머들, 줄 선 메시지 */
+let turnActive = false
+const turnTimers = new Set()
+const queued = []
+
+/** 시나리오의 타이머. 세션 모드에서는 `interrupt`가 한꺼번에 끈다 */
+function later(fn, ms) {
+  const handle = setTimeout(() => { turnTimers.delete(handle); fn() }, ms)
+  turnTimers.add(handle)
+  return handle
+}
+
+function clearTurnTimers() {
+  for (const handle of turnTimers) clearTimeout(handle)
+  turnTimers.clear()
+}
+
+/** 프롬프트가 다 왔을 때 — 예전 모드는 stdin이 닫힌 뒤, 세션 모드는 메시지를 받은 그 자리다 */
+function whenPromptReady(fn) {
+  if (SESSION) fn()
+  else process.stdin.on('end', fn)
+}
+
+if (SESSION) {
+  let buffer = ''
+  process.stdin.on('data', (chunk) => {
+    buffer += chunk.toString()
+    const parts = buffer.split('\n')
+    buffer = parts.pop() ?? ''
+    for (const part of parts) {
+      if (part.trim()) onSessionLine(part)
+    }
+  })
+  process.stdin.on('end', () => {
+    // 내리라는 말이다. 도는 시나리오는 버린다 — 남은 타이머가 없어야 프로세스가 끝난다
+    clearTurnTimers()
+    process.exitCode = 0
+    process.stdin.pause()
+  })
+} else {
+  process.stdin.on('data', (chunk) => { receivedPrompt += chunk.toString() })
+  process.stdin.on('end', () => {
+    if (process.env.ONE_DESK_PROMPT_CAPTURE) writeFileSync(process.env.ONE_DESK_PROMPT_CAPTURE, receivedPrompt)
+  })
+}
+
+function onSessionLine(line) {
+  let message
+  try { message = JSON.parse(line) } catch { return }
+  if (message.type === 'control_request') {
+    const subtype = message.request?.subtype
+    emit({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: subtype === 'interrupt' ? { still_queued: [] } : {} } })
+    if (subtype !== 'interrupt' || !turnActive || process.env.ONE_DESK_FAKE_IGNORE_INTERRUPT) return
+    // 도는 시나리오를 멈춘다 — 2.1.330 실측: 30~40ms 안에 이 result가 오고 프로세스는 남는다
+    clearTurnTimers()
+    emit({ type: 'result', subtype: 'error_during_execution', is_error: true, stop_reason: 'tool_use', session_id: 'fake-session' })
+    endSessionTurn()
+    return
+  }
+  if (message.type !== 'user') return
+  const content = message.message?.content
+  const text = typeof content === 'string'
+    ? content
+    : Array.isArray(content) ? content.map((block) => block?.text ?? '').join('') : ''
+  if (turnActive) { queued.push(text); return }
+  startSessionTurn(text)
+}
+
+function startSessionTurn(text) {
+  turnActive = true
+  receivedPrompt = text
+  // 마지막 메시지의 글 — 예전 모드의 "stdin 전체"와 같은 자리다
+  if (process.env.ONE_DESK_PROMPT_CAPTURE) writeFileSync(process.env.ONE_DESK_PROMPT_CAPTURE, text)
+  runScenario()
+}
+
+function endSessionTurn() {
+  turnActive = false
+  if (queued.length > 0) startSessionTurn(queued.shift())
+}
 
 /**
- * stdout이 파이프일 때 process.exit()은 아직 flush되지 않은 버퍼를 버린다.
- * exitCode만 정하고 stdin 핸들을 놓아 자연 종료시킨다.
+ * 시나리오가 끝났다. 예전 모드는 프로세스가 끝난다 — stdout이 파이프일 때 process.exit()은 아직 flush되지 않은 버퍼를
+ * 버리므로 exitCode만 정하고 stdin 핸들을 놓아 자연 종료시킨다. 세션 모드는 턴만 끝나고 프로세스는 남는다(종료 코드는
+ * 뜻이 없다 — 실패는 `result`의 `is_error`가 말한다).
  */
 function finish(code) {
+  if (SESSION) { endSessionTurn(); return }
   process.exitCode = code
   process.stdin.pause()
+}
+
+/**
+ * 턴 도중에 프로세스가 죽는다 — 두 모드 모두. 세션 모드의 stdin은 아직 열려 있어 pause로는 끝나지 않는다(Windows 파이프) —
+ * 쓴 줄이 나간 뒤에 직접 끝낸다.
+ */
+function die(code) {
+  clearTurnTimers()
+  process.stdout.write('', () => process.exit(code))
 }
 
 // `auth status --json` (docs/sdlc/home/ plan 개정 6). **옵트인이다** — `ONE_DESK_FAKE_AUTH=ok`일 때만 로그인된 것으로
@@ -39,8 +142,9 @@ function finish(code) {
 // 홈의 준비 단계는 어느 CLI 하나가 인증까지 초록이어야 끝나므로(FR-15) 홈 e2e만 이것을 켠다.
 if (process.argv.includes('auth') && process.env.ONE_DESK_FAKE_AUTH === 'ok') {
   process.stdout.write(`${JSON.stringify({ loggedIn: true, authMethod: 'fake', subscriptionType: 'fake' })}\n`)
-  finish(0)
-} else {
+  process.exitCode = 0
+  process.stdin.pause()
+} else if (!SESSION) {
   runScenario()
 }
 
@@ -84,9 +188,13 @@ const marker = process.env.ONE_DESK_PROBE_MARKER
 if (marker) setTimeout(() => writeFileSync(marker, ''), 200)
 
 if (scenario === 'hang') {
-  setInterval(() => {}, 1000) // 종료하지 않는다
+  // 종료하지 않는다. 세션 모드는 열린 stdin이 프로세스를 붙잡는다 — 타이머를 두면 stdin이 닫혀도 끝나지 않는다
+  if (!SESSION) setInterval(() => {}, 1000)
+} else if (scenario === 'die') {
+  emit({ type: 'assistant', message: { content: [{ type: 'text', text: '작업 중' }] } })
+  die(3)
 } else if (scenario === 'slow') {
-  setTimeout(() => {
+  later(() => {
     emit({ type: 'result', subtype: 'success', is_error: false, result: '늦게 끝남', session_id: 'fake-session' })
     finish(0)
   }, 300)
@@ -108,9 +216,10 @@ if (scenario === 'hang') {
   const parsedDelay = Number(process.env.ONE_DESK_FAKE_DELAY_MS ?? 0)
   const delayMs = Number.isFinite(parsedDelay) ? parsedDelay : 0
   emit({ type: 'assistant', message: { content: [{ type: 'text', text: '작업 중' }] } })
-  setTimeout(() => {
+  later(() => {
     emit({
-      type: 'result', subtype: 'success', is_error: false, result: '끝남',
+      type: 'result', subtype: 'success', is_error: false,
+      result: process.env.ONE_DESK_FAKE_PID ? `끝남 pid:${process.pid}` : '끝남',
       session_id: 'fake-session',
       // 토큰·비용·컨텍스트. 모양은 claude 2.1.278 실측 그대로다.
       usage: {
@@ -209,7 +318,7 @@ function runTimeline() {
   let index = 0
   const next = () => {
     emit(steps[index++])
-    if (index < steps.length) setTimeout(next, stepMs)
+    if (index < steps.length) later(next, stepMs)
     else finish(0)
   }
   next()
@@ -328,15 +437,16 @@ function runEvents() {
     system('compact_boundary', {
       compact_metadata: { trigger: 'auto', pre_tokens: 153214, post_tokens: 12400, duration_ms: 5100 }
     }),
+    // 해석하지 못하는 줄 — 어댑터는 raw 이벤트로, raw.jsonl에는 그대로 남는다. **result보다 앞이다**: 떠 있는 프로세스에서
+    // 턴은 result에서 끝나고 그 뒤의 줄은 어느 턴의 것도 아니다(docs/sdlc/agent-sessions/ FR-7)
+    'fake-claude: 이 줄은 JSON이 아니다',
     assistant({ type: 'text', text: '만료 경계를 고쳤습니다.' }),
     {
       type: 'result', subtype: 'success', is_error: false, result: '만료 경계를 고쳤습니다.',
       session_id: 'fake-session', uuid: `fake-uuid-${++serial}`,
       // 권위 있는 기록 — system 줄이 이미 알린 호출을 한 번 더 알린다(화면은 한 번만 그린다)
       permission_denials: [{ tool_name: 'Bash', tool_use_id: 'toolu_ev_denied', tool_input: { command: 'rm -rf build' } }]
-    },
-    // 해석하지 못하는 줄 — 어댑터는 raw 이벤트로, raw.jsonl에는 그대로 남는다
-    'fake-claude: 이 줄은 JSON이 아니다'
+    }
   ]
 
   let index = 0
@@ -344,7 +454,7 @@ function runEvents() {
     const step = steps[index++]
     if (typeof step === 'string') process.stdout.write(`${step}\n`)
     else emit(step)
-    if (index < steps.length) setTimeout(next, stepMs)
+    if (index < steps.length) later(next, stepMs)
     else finish(0)
   }
   next()
@@ -358,7 +468,7 @@ function runEvents() {
  * 기본 시나리오는 건드리지 않는다.
  */
 function runHome() {
-  process.stdin.on('end', () => {
+  whenPromptReady(() => {
     // 받는 것은 조립된 프롬프트다(맥락·안내가 앞뒤에 붙는다) — 표식은 어디든 있으면 된다
     const prompt = receivedPrompt
     if (prompt.includes('[질문]')) {
@@ -376,7 +486,7 @@ function runHome() {
     if (prompt.includes('[오래]')) {
       // 오래 도는 턴 — 홈의 "돌고 있는 것" 카드를 볼 창. 10분 뒤에야 끝난다(앱 종료가 트리째 끝낸다)
       emit({ type: 'assistant', message: { content: [{ type: 'text', text: '테스트를 돌리는 중' }] } })
-      setTimeout(() => {
+      later(() => {
         emit({ type: 'result', subtype: 'success', is_error: false, result: '끝남', session_id: 'fake-session' })
         finish(0)
       }, 600_000)
@@ -386,7 +496,7 @@ function runHome() {
     const parsedDelay = Number(process.env.ONE_DESK_FAKE_DELAY_MS ?? 0)
     const delayMs = Number.isFinite(parsedDelay) ? parsedDelay : 0
     emit({ type: 'assistant', message: { content: [{ type: 'text', text: '작업 중' }] } })
-    setTimeout(() => {
+    later(() => {
       emit({ type: 'result', subtype: 'success', is_error: false, result: '끝남', session_id: 'fake-session' })
       finish(0)
     }, delayMs)
@@ -411,8 +521,10 @@ function runBackground() {
   })
   emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'dev 서버를 띄웠습니다.' }] } })
   emit({ type: 'result', subtype: 'success', is_error: false, result: 'dev 서버를 띄웠습니다.', session_id: 'fake-session' })
-  setTimeout(() => {
+  later(() => {
     sys('background_tasks_changed', { tasks: [] })
+    // 떠 있는 프로세스에서는 시키지 않은 턴도 init으로 시작한다(2.1.330 실측). 예전 모드의 줄은 그대로 둔다
+    if (SESSION) emit({ type: 'system', subtype: 'init', session_id: 'fake-session', model: 'claude-fake-5[1m]' })
     emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'dev 서버가 종료 코드 0으로 끝났습니다.' }] } })
     emit({ type: 'result', subtype: 'success', is_error: false, result: 'dev 서버가 종료 코드 0으로 끝났습니다.', session_id: 'fake-session' })
     finish(0)

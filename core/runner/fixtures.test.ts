@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { execFileSync } from 'node:child_process'
+import { describe, it, expect, vi } from 'vitest'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -202,10 +202,13 @@ describe('fake-claude.mjs — events 스크립트', () => {
     expect(lines()).toEqual(lines())
   })
 
-  it('마지막 줄은 JSON이 아니고, 나머지는 전부 claude stream-json 줄이다', () => {
+  it('JSON이 아닌 줄이 하나 있고, 나머지는 전부 claude stream-json 줄이다 — 마지막 줄은 result다', () => {
     const all = lines()
-    expect(all.at(-1)).toBe('fake-claude: 이 줄은 JSON이 아니다')
-    for (const line of all.slice(0, -1)) expect(JSON.parse(line)).toHaveProperty('type')
+    const junk = all.filter((line) => line === 'fake-claude: 이 줄은 JSON이 아니다')
+    expect(junk).toHaveLength(1)
+    for (const line of all.filter((l) => l !== junk[0])) expect(JSON.parse(line)).toHaveProperty('type')
+    // 턴은 result에서 끝난다 — 그 뒤에 줄을 두면 떠 있는 프로세스에서는 어느 턴에도 실리지 않는다
+    expect(JSON.parse(all.at(-1)!)).toMatchObject({ type: 'result' })
     // 서명은 원본 줄에만 있다 — raw.jsonl이 그것을 남기는지 e2e가 본다
     expect(all.some((line) => line.includes('"signature"'))).toBe(true)
   })
@@ -247,7 +250,7 @@ describe('fake-claude.mjs — events 스크립트', () => {
     expect(events.filter((e) => e.type === 'notice').map((e) => e.type === 'notice' && e.kind)).toEqual([
       'retry', 'permission_denied', 'compact', 'permission_denied'
     ])
-    expect(events.at(-1)).toMatchObject({ type: 'raw', line: 'fake-claude: 이 줄은 JSON이 아니다' })
+    expect(events.filter((e) => e.type === 'raw')).toMatchObject([{ line: 'fake-claude: 이 줄은 JSON이 아니다' }])
     expect(events.find((e) => e.type === 'result')).toMatchObject({ status: 'succeeded' })
   })
 
@@ -297,5 +300,70 @@ describe.skipIf(POSIX_ONLY)('fake-claude.mjs — auth status (docs/sdlc/home/ pl
     expect(JSON.parse(ok.trim())).toMatchObject({ loggedIn: true })
     const def = execFileSync(FAKE, ['auth', 'status', '--json'], { input: '', encoding: 'utf8' })
     expect(JSON.parse(def.split('\n')[0]!)).toMatchObject({ type: 'system', subtype: 'init' })
+  })
+})
+
+/**
+ * 세션 모드 (`docs/sdlc/agent-sessions/` plan 3단계). 떠 있는 프로세스가 메시지 한 줄마다 시나리오를 한 번 돈다.
+ * **시나리오의 줄은 예전 모드와 같아야 한다** — e2e 전부가 그 줄에 기댄다.
+ */
+describe('fake-claude.mjs — 세션 모드', () => {
+  const userLine = (text: string) =>
+    `${JSON.stringify({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '' })}\n`
+
+  /** 세션 모드로 띄워 메시지를 보내고, 조용해지면 stdin을 닫는다 */
+  function session(env: NodeJS.ProcessEnv, messages: string[], quietMs = 400): Promise<{ out: string; code: number | null }> {
+    return new Promise((done) => {
+      const child = spawn(process.execPath, [FAKE, '--input-format', 'stream-json'], { env })
+      let out = ''
+      let quiet: NodeJS.Timeout | null = null
+      const arm = () => {
+        if (quiet) clearTimeout(quiet)
+        quiet = setTimeout(() => child.stdin.end(), quietMs)
+      }
+      child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8'); arm() })
+      child.on('close', (code) => done({ out, code }))
+      for (const message of messages) child.stdin.write(userLine(message))
+      arm()
+    })
+  }
+
+  const oneShot = (env: NodeJS.ProcessEnv, prompt: string): string =>
+    execFileSync(process.execPath, [FAKE], { input: prompt, encoding: 'utf8', env })
+
+  it.each([
+    ['기본', { ONE_DESK_FAKE_SCRIPT: '' }],
+    ['timeline', { ONE_DESK_FAKE_SCRIPT: 'timeline', ONE_DESK_FAKE_STEP_MS: '0' }],
+    ['events', { ONE_DESK_FAKE_SCRIPT: 'events', ONE_DESK_FAKE_STEP_MS: '0' }],
+    ['home', { ONE_DESK_FAKE_SCRIPT: 'home' }]
+  ])('%s 시나리오의 줄은 예전 모드와 한 글자도 다르지 않다', async (_name, vars) => {
+    const env = { ...process.env, ...vars }
+    const { out, code } = await session(env, ['[질문] 어디에 둘까요'])
+    expect(out).toBe(oneShot(env, '[질문] 어디에 둘까요'))
+    // 내리라는 말(stdin 닫힘)에 깨끗하게 끝난다
+    expect(code).toBe(0)
+  })
+
+  it('메시지를 받기 전에는 아무것도 내지 않는다 — init도 (2.1.330 실측)', async () => {
+    const { out } = await session({ ...process.env, ONE_DESK_FAKE_SCRIPT: '' }, [])
+    expect(out).toBe('')
+  })
+
+  it('도는 중에 온 메시지는 줄 세웠다가 앞 턴이 끝난 뒤에 돈다', async () => {
+    const { out } = await session({ ...process.env, ONE_DESK_FAKE_SCRIPT: '' }, ['하나', '둘'])
+    const types = out.trim().split('\n').map((l) => (JSON.parse(l) as { type: string }).type)
+    expect(types).toEqual(['system', 'assistant', 'result', 'system', 'assistant', 'result'])
+  })
+
+  it('실패 시나리오는 실패를 보고하고도 끝나지 않는다 — 실패는 is_error가 말한다', async () => {
+    const child = spawn(process.execPath, [FAKE, '--scenario', 'fail', '--input-format', 'stream-json'])
+    let out = ''
+    child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8') })
+    child.stdin.write(userLine('x'))
+    await vi.waitFor(() => expect(out).toContain('"is_error":true'))
+    expect(child.exitCode).toBeNull()
+    const closed = new Promise<number | null>((done) => child.on('close', done))
+    child.stdin.end()
+    expect(await closed).toBe(0)
   })
 })

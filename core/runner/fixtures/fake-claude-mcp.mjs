@@ -8,6 +8,10 @@
 // `ONE_DESK_PROMPT_CAPTURE`가 있으면 받은 프롬프트를 남긴다(fake-claude.mjs와 같다).
 // `ONE_DESK_FAKE_MCP_CAPTURE`가 있으면 `{ cwd, argv, result }`(result는 마지막 도구 결과의 text)를 남긴다 — 실제 프로세스의 작업 디렉토리와
 // 권한 인자, 그리고 도구가 돌려준 것을 e2e가 본다(docs/sdlc/home-conversation/ plan 12단계). 없으면 아무것도 쓰지 않는다.
+//
+// **두 가지로 돈다** (fake-claude.mjs와 같다 — docs/sdlc/agent-sessions/ plan 3단계). 인자에 `--input-format stream-json`이 있으면
+// 세션 모드다: stdin의 사용자 메시지 한 줄마다 `init` → 도구 호출 → `result`를 한 번 돌고 프로세스는 남는다. stdin이 닫히면 끝난다.
+// **도구는 메시지를 받은 뒤에 부른다** — 앱은 턴이 도는 동안만 토큰을 받는다(FR-16). 뜨자마자 부르면 401이다.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 
@@ -15,12 +19,51 @@ function emit(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`)
 }
 
+const inputFormatIndex = process.argv.indexOf('--input-format')
+const SESSION = inputFormatIndex !== -1 && process.argv[inputFormatIndex + 1] === 'stream-json'
+
 process.stdin.resume()
-let receivedPrompt = ''
-process.stdin.on('data', (chunk) => { receivedPrompt += chunk.toString() })
-process.stdin.on('end', () => {
-  if (process.env.ONE_DESK_PROMPT_CAPTURE) writeFileSync(process.env.ONE_DESK_PROMPT_CAPTURE, receivedPrompt)
-})
+if (SESSION) {
+  // 턴은 하나씩 돈다 — 앞 턴이 끝난 뒤에 다음 메시지를 받는다
+  let buffer = ''
+  let chain = Promise.resolve()
+  process.stdin.on('data', (chunk) => {
+    buffer += chunk.toString()
+    const parts = buffer.split('\n')
+    buffer = parts.pop() ?? ''
+    for (const part of parts) {
+      if (!part.trim()) continue
+      let message
+      try { message = JSON.parse(part) } catch { continue }
+      if (message.type === 'control_request') {
+        emit({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: {} } })
+        continue
+      }
+      if (message.type !== 'user') continue
+      const content = message.message?.content
+      const text = typeof content === 'string' ? content : ''
+      chain = chain.then(async () => {
+        if (process.env.ONE_DESK_PROMPT_CAPTURE) writeFileSync(process.env.ONE_DESK_PROMPT_CAPTURE, text)
+        emit({ type: 'system', subtype: 'init', session_id: 'fake-mcp-session' })
+        await main()
+      })
+    }
+  })
+  process.stdin.on('end', () => { void chain.then(() => { process.exitCode = 0; process.stdin.pause() }) })
+} else {
+  let receivedPrompt = ''
+  process.stdin.on('data', (chunk) => { receivedPrompt += chunk.toString() })
+  process.stdin.on('end', () => {
+    if (process.env.ONE_DESK_PROMPT_CAPTURE) writeFileSync(process.env.ONE_DESK_PROMPT_CAPTURE, receivedPrompt)
+  })
+}
+
+/** 시나리오가 끝났다 — 예전 모드는 프로세스가 끝나고, 세션 모드는 턴만 끝난다 */
+function finish(code) {
+  if (SESSION) return
+  process.exitCode = code
+  process.stdin.pause()
+}
 
 const custom = process.env.ONE_DESK_FAKE_MCP_CALL ? JSON.parse(process.env.ONE_DESK_FAKE_MCP_CALL) : null
 
@@ -31,13 +74,12 @@ const custom = process.env.ONE_DESK_FAKE_MCP_CALL ? JSON.parse(process.env.ONE_D
 const mcpConfigFlagIndex = process.argv.indexOf('--mcp-config')
 const configPath = mcpConfigFlagIndex === -1 ? null : process.argv[mcpConfigFlagIndex + 1]
 
-emit({ type: 'system', subtype: 'init', session_id: 'fake-mcp-session' })
+if (!SESSION) emit({ type: 'system', subtype: 'init', session_id: 'fake-mcp-session' })
 
 async function main() {
   if (!configPath) {
     emit({ type: 'result', subtype: 'error', is_error: true, result: '--mcp-config가 없다', session_id: 'fake-mcp-session' })
-    process.exitCode = 1
-    process.stdin.pause()
+    finish(1)
     return
   }
 
@@ -94,8 +136,7 @@ async function main() {
     result: ok ? (custom ? `MCP로 ${custom.name}을 불렀다` : 'MCP로 이슈를 만들었다') : `MCP 실패: ${JSON.stringify(message).slice(0, 200)}`,
     session_id: 'fake-mcp-session'
   })
-  process.exitCode = ok ? 0 : 1
-  process.stdin.pause()
+  finish(ok ? 0 : 1)
 }
 
-void main()
+if (!SESSION) void main()
