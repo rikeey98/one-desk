@@ -1,0 +1,87 @@
+{
+ "name": "mcp-acp-ro",
+ "version": "2.0.18",
+ "model": "opencode/big-pickle",
+ "timings": {
+  "readyMs": 1312
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "opencode/deepseek-v4.1-flash-free",
+   "optionCount": 11,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "high",
+    "max",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "modes": null,
+ "turns": [
+  {
+   "ms": 4417,
+   "at": 5738,
+   "stopReason": "end_turn",
+   "error": null
+  },
+  {
+   "ms": 3767,
+   "at": 9505,
+   "stopReason": "end_turn",
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 9,
+  "agent_message_chunk": 2,
+  "usage_update": 2
+ },
+ "text": "DONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 9506,
+   "exitedAfterMs": 23,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "mcpAnswer": "NOTOOL",
+ "shellAnswer": "DONE",
+ "shellMade": false,
+ "stderr": "",
+ "wallMs": 9530,
+ "files": {
+  "shellMade": false
+ },
+ "acpProcessesLeft": 0
+}

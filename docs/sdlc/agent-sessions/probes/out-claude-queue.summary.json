@@ -1,0 +1,52 @@
+{
+ "case": "queue",
+ "version": "2.1.330 (Claude Code)",
+ "model": "haiku",
+ "wallMs": 5288,
+ "results": [
+  {
+   "t": 3059,
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "duration_ms": 199,
+   "session_id": "913a3f80-91d4-4212-89ee-8d76d4772fa3",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed",
+   "keys": {
+    "omitted": 23
+   }
+  },
+  {
+   "t": 3114,
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "duration_ms": 48,
+   "session_id": "913a3f80-91d4-4212-89ee-8d76d4772fa3",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed",
+   "keys": {
+    "omitted": 23
+   }
+  }
+ ],
+ "gotSecondResult": true,
+ "texts": "Failed to authenticate: OAuth session expired and could not be refreshed|Failed to authenticate: OAuth session expired and could not be refreshed",
+ "types": {
+  "system/hook_started": 3,
+  "system/hook_response": 3,
+  "system/init": 2,
+  "assistant": 2,
+  "result/success": 2
+ },
+ "end": {
+  "closedAt": 3115,
+  "exit": {
+   "code": 1,
+   "signal": null,
+   "t": 5287
+  },
+  "killed": false,
+  "msAfterClose": 2172,
+  "stderr": ""
+ }
+}

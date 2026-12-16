@@ -1,0 +1,85 @@
+{
+ "name": "holes-build",
+ "version": "2.0.18",
+ "model": "opencode/big-pickle",
+ "timings": {
+  "readyMs": 1246
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "opencode/deepseek-v4.1-flash-free",
+   "optionCount": 11,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "high",
+    "max",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "loose",
+   "optionCount": 3,
+   "sample": [
+    "loose",
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "modes": null,
+ "turns": [
+  {
+   "ms": 3913,
+   "at": 5186,
+   "stopReason": "end_turn",
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 4,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "DONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 5186,
+   "exitedAfterMs": 20,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "setMode": {
+  "configOptions": [
+   "model=opencode/big-pickle",
+   "mode=build"
+  ]
+ },
+ "stderr": "",
+ "wallMs": 5207,
+ "files": {
+  "shellMade": false
+ },
+ "acpProcessesLeft": 0
+}

@@ -1,0 +1,108 @@
+{
+ "name": "load",
+ "version": "1.18.30",
+ "model": "opencode/big-pickle",
+ "timings": {
+  "readyMs": 2648
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 358,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "modes": null,
+ "turns": [
+  {
+   "ms": 4943,
+   "at": 7603,
+   "stopReason": "end_turn",
+   "error": null
+  },
+  {
+   "ms": 4051,
+   "at": 6720,
+   "stopReason": "end_turn",
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "updateKinds": {
+  "available_commands_update": 2,
+  "agent_thought_chunk": 142,
+  "agent_message_chunk": 4,
+  "usage_update": 2,
+  "user_message_chunk": 1
+ },
+ "text": "KIWI-4242",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 7603,
+   "exitedAfterMs": 90,
+   "code": 0,
+   "killed": false
+  },
+  {
+   "closedAt": 6742,
+   "exitedAfterMs": 81,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "stderr": "Error handling request {\n  jsonrpc: \"2.0\",\n  id: 5,\n  method: \"session/load\",\n  params: {\n    sessionId: \"ses_doesnotexist000000000000\",\n    cwd: \"<작업 폴더>\\\\1.18.30-load\",\n    mcpServers: [],\n  },\n} {\n  code: -32603,\n  message:",
+ "load": {
+  "loadSessionCapability": true,
+  "initMs": 1717,
+  "loadMs": 940,
+  "loadAt": 1724,
+  "error": null,
+  "resultKeys": [
+   "configOptions"
+  ],
+  "configOptions": [
+   "model=opencode/big-pickle",
+   "mode=build"
+  ],
+  "replayedUpdates": {
+   "agent_thought_chunk": 1,
+   "agent_message_chunk": 1,
+   "user_message_chunk": 1
+  },
+  "answer": "KIWI-4242",
+  "bogus": {
+   "error": {
+    "code": -32603,
+    "message": "Internal error: OpenCode service failure",
+    "data": {
+     "service": "session"
+    }
+   }
+  }
+ },
+ "wallMs": 14517,
+ "files": {
+  "shellMade": false
+ },
+ "acpProcessesLeft": 0
+}

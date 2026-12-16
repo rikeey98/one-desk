@@ -1,0 +1,122 @@
+{
+ "name": "load",
+ "version": "2.0.18",
+ "model": "opencode/big-pickle",
+ "timings": {
+  "readyMs": 1249
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "opencode/deepseek-v4.1-flash-free",
+   "optionCount": 11,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "high",
+    "max",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "modes": null,
+ "turns": [
+  {
+   "ms": 2927,
+   "at": 4187,
+   "stopReason": "end_turn",
+   "error": null
+  },
+  {
+   "ms": 2846,
+   "at": 3923,
+   "stopReason": "end_turn",
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "updateKinds": {
+  "available_commands_update": 2,
+  "agent_thought_chunk": 7,
+  "agent_message_chunk": 3,
+  "usage_update": 2,
+  "user_message_chunk": 1
+ },
+ "text": "KIWI-4242",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 4187,
+   "exitedAfterMs": 19,
+   "code": 0,
+   "killed": false
+  },
+  {
+   "closedAt": 3927,
+   "exitedAfterMs": 19,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "stderr": "",
+ "load": {
+  "loadSessionCapability": true,
+  "initMs": 421,
+  "loadMs": 640,
+  "loadAt": 431,
+  "error": null,
+  "resultKeys": [
+   "configOptions"
+  ],
+  "configOptions": [
+   "model=opencode/big-pickle",
+   "mode=build"
+  ],
+  "replayedUpdates": {
+   "available_commands_update": 1,
+   "agent_thought_chunk": 1,
+   "agent_message_chunk": 1,
+   "user_message_chunk": 1
+  },
+  "answer": "KIWI-4242",
+  "bogus": {
+   "error": {
+    "code": -32602,
+    "message": "Invalid params: session ses_doesnotexist000000000000 does not belong to cwd: <작업 폴더>\\2.0.18-load",
+    "data": {
+     "sessionId": "ses_doesnotexist000000000000",
+     "cwd": "<작업 폴더>\\2.0.18-load"
+    }
+   }
+  }
+ },
+ "wallMs": 8152,
+ "files": {
+  "shellMade": false
+ },
+ "acpProcessesLeft": 1
+}
