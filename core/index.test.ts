@@ -2306,3 +2306,154 @@ describe('홈 대화 (docs/sdlc/home-conversation/)', () => {
     expect((await core.repos.create({ workspaceId: ws.id, name: 'api', path: dataDir })).name).toBe('api')
   })
 })
+
+/**
+ * agent 프로세스의 수명 (`docs/sdlc/agent-sessions/` spec FR-9·10·27·28). 턴이 끝나도 대화의 프로세스가 남는다 — 그것을 **언제
+ * 내리는가**는 전부 core의 배선 한 줄씩이다. 빠지면 대화를 끝내거나 repo를 지운 뒤에도 프로세스가 유지 시간만큼 남아 그 폴더를
+ * 붙잡는다(Windows에서는 옮기지도 지우지도 못한다).
+ */
+describe('createCore — agent 프로세스의 수명', () => {
+  /** 가짜 claude를 물린 core. 턴이 실제로 돌고 끝난다(Windows에서도 — 런처가 node다) */
+  async function withAgent(fn: (core: Core, dataDir: string) => Promise<void>): Promise<void> {
+    const keys = ['ONE_DESK_AGENT_PATH', 'ONE_DESK_AGENT_LAUNCHER'] as const
+    const previous = keys.map((key) => process.env[key])
+    process.env['ONE_DESK_AGENT_PATH'] = FAKE_AGENT
+    process.env['ONE_DESK_AGENT_LAUNCHER'] = process.execPath
+    const dataDir = makeDataDir()
+    const core = open(dataDir)
+    try {
+      await fn(core, dataDir)
+    } finally {
+      if (cores.includes(core)) close(core)
+      keys.forEach((key, i) => {
+        if (previous[i] === undefined) delete process.env[key]
+        else process.env[key] = previous[i]
+      })
+    }
+  }
+
+  /** 한 턴을 끝까지 돌린다 */
+  async function turn(core: Core, workspaceId: string, cwd: string, internal: { fromSchedule?: boolean } = {}): Promise<Run> {
+    const run = await core.execution.start(
+      { workspaceId, agentKind: 'claude-code', cwd, permission: 'edit', userPrompt: 'x', context: [] }, internal
+    )
+    await vi.waitFor(() => expect(core.runs.get(run.id).endedAt).not.toBeNull(), { timeout: 15_000 })
+    expect(core.runs.get(run.id).status).toBe('succeeded')
+    return run
+  }
+
+  const folder = (dataDir: string, name: string): string => {
+    const path = join(dataDir, name)
+    mkdirSync(path, { recursive: true })
+    return path
+  }
+
+  it('턴이 끝나도 프로세스가 남고, 대화를 끝내면 내려간다 — 다른 대화의 것은 남는다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const first = await turn(core, ws, dataDir)
+      const second = await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(2)
+
+      core.conversations.close(first.id)
+      expect(core.liveAgentProcesses()).toBe(1)
+      core.conversations.close(second.id)
+      expect(core.liveAgentProcesses()).toBe(0)
+    })
+  }, 30_000)
+
+  it('repo를 지우면 그 폴더에서 떠 있던 프로세스만 내려간다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const api = await core.repos.create({ workspaceId: ws, name: 'api', path: folder(dataDir, 'api') })
+      const web = await core.repos.create({ workspaceId: ws, name: 'web', path: folder(dataDir, 'web') })
+      await turn(core, ws, api.path)
+      await turn(core, ws, web.path)
+      expect(core.liveAgentProcesses()).toBe(2)
+
+      core.repos.remove(api.id)
+      expect(core.liveAgentProcesses()).toBe(1)
+      // 남은 것은 web의 것이다
+      core.repos.remove(web.id)
+      expect(core.liveAgentProcesses()).toBe(0)
+    })
+  }, 30_000)
+
+  it('repo의 경로를 바꾸면 옛 경로에서 떠 있던 프로세스가 내려간다 — 이름만 바꾸면 남는다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const api = await core.repos.create({ workspaceId: ws, name: 'api', path: folder(dataDir, 'api') })
+      await turn(core, ws, api.path)
+
+      await core.repos.update({ id: api.id, name: 'api2' })
+      expect(core.liveAgentProcesses()).toBe(1)
+
+      await core.repos.update({ id: api.id, path: folder(dataDir, 'moved') })
+      expect(core.liveAgentProcesses()).toBe(0)
+    })
+  }, 30_000)
+
+  it('workspace를 지우면 그 workspace의 대화에 매인 프로세스만 내려간다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const gone = core.workspaces.create({ name: '지울 것' }).id
+      const kept = core.workspaces.create({ name: '남길 것' }).id
+      await turn(core, gone, dataDir)
+      await turn(core, kept, dataDir)
+      expect(core.liveAgentProcesses()).toBe(2)
+
+      core.workspaces.remove(gone)
+      expect(core.liveAgentProcesses()).toBe(1)
+    })
+  }, 30_000)
+
+  it('정기 실행이 낸 턴은 끝나면 프로세스를 남기지 않는다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      await turn(core, ws, dataDir, { fromSchedule: true })
+      expect(core.liveAgentProcesses()).toBe(0)
+      // 사람이 보낸 턴은 남는다
+      await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(1)
+    })
+  }, 30_000)
+
+  it('유지 시간이 0이면 턴이 끝나는 대로 내린다 — 바꾼 값은 다음에 끝나는 턴부터 따른다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      expect(core.settings.sessionIdleMinutes()).toBe(10)
+      expect(core.settings.setSessionIdleMinutes(0)).toBe(0)
+      await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(0)
+
+      core.settings.setSessionIdleMinutes(5)
+      await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(1)
+    })
+  }, 30_000)
+
+  it('유지 시간은 0~120분의 정수만 받고, 저장한 값은 다시 켜도 남는다', async () => {
+    const dataDir = makeDataDir()
+    const core = open(dataDir)
+    for (const bad of [-1, 121, 1.5, Number.NaN]) {
+      expect(() => core.settings.setSessionIdleMinutes(bad)).toThrow('유지 시간은 0~120분의 정수여야 합니다')
+    }
+    expect(() => core.settings.setSessionIdleMinutes('5' as unknown as number)).toThrow('유지 시간은')
+    expect(core.settings.sessionIdleMinutes()).toBe(10)
+    core.settings.setSessionIdleMinutes(120)
+    close(core)
+
+    const reopened = open(dataDir)
+    expect(reopened.settings.sessionIdleMinutes()).toBe(120)
+    close(reopened)
+  })
+
+  it('앱을 끄면 노는 프로세스까지 끝난다 — 돌아온 순간 떠 있는 것이 없다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(1)
+      close(core)
+      expect(core.liveAgentProcesses()).toBe(0)
+    })
+  }, 30_000)
+})

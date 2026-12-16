@@ -38,7 +38,7 @@ function withIssue(context: ContextItemRef[], issueId: string | null): ContextIt
 }
 
 /** 실행 서비스가 manager에서 쓰는 부분. 로그를 지우는 것은 workspace 삭제의 일이다 */
-export type ExecutionManager = Omit<RunManager, 'removeLogs' | 'liveSessions'>
+export type ExecutionManager = Omit<RunManager, 'removeLogs' | 'liveSessions' | 'retire' | 'retireCwd'>
 
 export interface ExecutionOptions {
   db: Database
@@ -264,6 +264,8 @@ export function createExecutionService(opts: ExecutionOptions) {
     timeoutMs: number | null
     /** 실행 전에 이미 아는 문제를 사용자에게 보이게 한다 (설계 §5-3) */
     preEvents: RunEventInit[]
+    /** 턴이 끝나면 세션 프로세스를 내린다 (agent-sessions FR-9의 5) */
+    retireAfterTurn: boolean
   }): void {
     // **세션은 여기서 고른다 — launch 시점이 아니다 (설계 §3-2).**
     // 실행 중에 예약된 턴은 만들어질 때 앞 턴이 아직 안 끝나 세션 id가 없다.
@@ -342,6 +344,7 @@ export function createExecutionService(opts: ExecutionOptions) {
       executable: spec.executable,
       dialect: spec.dialect,
       env: spec.env,
+      retireAfterTurn: spec.retireAfterTurn,
       // 이 한 줄이 빠지면 MCP가 통째로 꺼진다
       provision: provisionFor({
         workspaceId: spec.workspaceId,
@@ -405,6 +408,8 @@ export function createExecutionService(opts: ExecutionOptions) {
     proposeIssue: boolean
     /** 새 대화의 이름 (scheduled-runs FR-18). 이어 가는 턴은 늘 null이다 */
     title: string | null
+    /** 턴이 끝나면 세션 프로세스를 내린다 — 정기 실행이 낸 턴 (agent-sessions FR-9의 5) */
+    retireAfterTurn: boolean
   }
 
   /**
@@ -559,6 +564,7 @@ export function createExecutionService(opts: ExecutionOptions) {
       conversationId: created.rootRunId ?? created.id,
       resumeFromRootRunId: spec.resumeFromRootRunId,
       timeoutMs: spec.timeoutMs,
+      retireAfterTurn: spec.retireAfterTurn,
       // 맥락에 담았는데 파일을 읽지 못한 asset을 사용자에게 알린다. 조용히 빼면
       // agent가 읽고도 무시했다고 오해한다 (설계 §5-3). run은 실패시키지 않는다.
       preEvents: missing.map((a) => ({
@@ -612,7 +618,8 @@ export function createExecutionService(opts: ExecutionOptions) {
       timeoutMs: input.timeoutMs ?? null,
       issueId,
       proposeIssue: proposeIssueFor(assignedAfter, parentRoot, internal.fromSchedule ?? false, input.workspaceId),
-      title: internal.title ?? null
+      title: internal.title ?? null,
+      retireAfterTurn: internal.fromSchedule ?? false
     })
   }
 
@@ -670,7 +677,8 @@ export function createExecutionService(opts: ExecutionOptions) {
       timeoutMs: source.timeoutMs,
       issueId: null,
       proposeIssue: proposeIssueFor(assigned, rootId, internal.fromSchedule ?? false, source.workspaceId),
-      title: null
+      title: null,
+      retireAfterTurn: internal.fromSchedule ?? false
     })
   }
 

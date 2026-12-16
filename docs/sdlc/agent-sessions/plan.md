@@ -594,3 +594,23 @@ failed — 종료 코드가 0이어도"(conversation-fixes FR-12를 FR-4가 뒤�
   - 찾을 글이 달라 건너뛴 하나("최소 버전을 1.4.0으로")는 고쳐서 다시 돌려 잡혔다.
 - **재지 않은 것**: 진짜 `opencode acp`로 세션을 통째로 도는 것(8단계의 `realOpencode`). 이 단계의 세션은 가짜로만 돌았다 — 줄의
   모양은 4단계의 진짜 픽스처가, 가짜가 진짜와 뜻이 다른 호출을 거부하는 것은 가짜 자신이 지킨다.
+
+### 6단계 — 수명과 화면 (2026-12-16, **core 부분만 — 진행 중**)
+
+**한 것 (core)**
+
+- `setting.ts` — `agents.session.idleMinutes`(0~120의 정수, 기본 10). `core.settings.sessionIdleMinutes`·`setSessionIdleMinutes`.
+  manager의 `sessionIdleMs`가 턴이 끝날 때마다 그 값을 읽는다(바꾼 값은 다음에 끝나는 턴부터).
+- `manager.retire(conversationId)`·`retireCwd(matches)`, `StartSpec.retireAfterTurn`(필수 — 정기 실행의 `fromSchedule`이 흐른다).
+- `core/index.ts`의 내리는 계기: 대화 끝내기 · workspace 삭제 · repo 삭제 · repo 경로/실행 환경 변경.
+- `core.liveAgentProcesses()`.
+- 테스트: `manager.test`(retire 둘 · retireCwd · retireAfterTurn · Windows 전용 "노는 프로세스의 손자"), `index.test`의
+  "agent 프로세스의 수명" 8개. `pnpm typecheck`·`lint` 깨끗, `pnpm test` 4075 통과 / 62 건너뜀.
+
+**남은 것 (이 단계)**
+
+- IPC 네 자리(`shared/channels.ts`·`client.ts`·`electron/preload.ts`·`electron/ipc/settings.ts`)와 `AppInfo.liveAgentProcesses`
+  (`electron/ipc/app.ts`).
+- `SettingsPanel` 앱 탭의 절 `agent 프로세스`(초안 state는 `SettingsPanel`이 쥔다), `AgentActivityPanel`의 `떠 있는 프로세스 N`.
+- 그 둘의 테스트(`SettingsPanel.test`·`AgentActivityPanel.test`), 이 단계의 변이(아직 하나도 돌리지 않았다 — 특히 `index.ts`의
+  배선 다섯 줄과 repo 실행 환경 변경 갈래, `resume`의 `retireAfterTurn`), e2e 전체.

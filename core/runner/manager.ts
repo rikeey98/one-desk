@@ -101,6 +101,11 @@ export interface StartSpec {
    * 저장할 run을 아는 것은 run을 띄우는 쪽이다.
    */
   onSession?: (runId: string, sessionId: string) => void
+  /**
+   * 이 턴이 끝나면 프로세스를 내린다 — 정기 실행이 낸 턴이다(다음 회차는 몇 시간 뒤다, agent-sessions FR-9의 5). **필수다** —
+   * 선택이면 실행 서비스가 빠뜨려도 조용히 컴파일되고 정기 실행마다 프로세스가 유지 시간만큼 남는다.
+   */
+  retireAfterTurn: boolean
 }
 
 /**
@@ -460,7 +465,7 @@ export function createRunManager(opts: RunManagerOptions) {
       if (lease) {
         const alive = !killed && (turnStarted ? end !== null && end.kind === 'reported' : true)
         // 살아 있지만 다시 쓰면 안 되는 프로세스는 정리해서 내린다 — 다음 턴은 새 프로세스가 잇는다
-        if (alive && end?.kind === 'reported' && end.retire) lease.discard('graceful')
+        if (alive && (spec.retireAfterTurn || (end?.kind === 'reported' && end.retire))) lease.discard('graceful')
         else if (alive) lease.release()
         else lease.discard('kill')
       }
@@ -503,12 +508,25 @@ export function createRunManager(opts: RunManagerOptions) {
     pool.disposeAll('kill-sync')
   }
 
+  /**
+   * 그 대화의 프로세스를 내린다 — 놀고 있으면 지금(stdin을 닫고 유예 뒤 트리 종료), 턴을 도는 중이면 그 턴이 끝날 때
+   * (agent-sessions FR-9의 4). 대화를 끝냈거나 그 workspace를 지웠을 때 부른다. 없는 대화면 아무 일도 없다.
+   */
+  function retire(conversationId: string): void {
+    pool.retire(conversationId)
+  }
+
+  /** 작업 디렉토리가 조건에 맞는 프로세스를 내린다 — 그 repo를 지웠거나 경로·실행 환경을 바꿨다 (FR-9의 4) */
+  function retireCwd(matches: (cwd: string) => boolean): void {
+    pool.retireWhere((info) => matches(info.meta.cwd))
+  }
+
   /** 지금 떠 있는 세션 프로세스의 수 — 턴을 도는 것(busy)과 다음 턴을 기다리는 것(idle) (spec NFR-4) */
   function liveSessions(): { busy: number; idle: number } {
     return pool.count()
   }
 
-  return { start, cancel, cancelAll, isRunning, liveSessions, logPathFor, rawLogPathFor, removeLogs }
+  return { start, cancel, cancelAll, retire, retireCwd, isRunning, liveSessions, logPathFor, rawLogPathFor, removeLogs }
 }
 
 export type RunManager = ReturnType<typeof createRunManager>

@@ -40,7 +40,6 @@ import { createProposalRepository } from './db/repositories/proposal'
 import { createProposalService } from './proposals/service'
 import { createRunManager } from './runner/manager'
 import { createExecutionService } from './execution'
-import { DEFAULT_IDLE_MS } from './runner/session/pool'
 import { claudeCodeAdapter } from './runner/adapters/claudeCode'
 import { opencodeAdapter } from './runner/adapters/opencode'
 import { resolveAgentPath } from './runner/agentPath'
@@ -52,6 +51,7 @@ import { createConfigFiles } from './app/configFiles'
 import { listDistros } from './wsl/distros'
 import { folderStartOf } from './wsl/folderStart'
 import { isWslUnc, parseWslPath } from '@shared/wslPath'
+import { pathKey } from '@shared/repoPath'
 import { killSession, killSessionSync } from './wsl/kill'
 import { LAUNCHER_FILE } from './wsl/launch'
 import type { AgentDefaults } from './runner/agentPath'
@@ -460,9 +460,16 @@ export function createCore(opts: CoreOptions) {
       planUsage = usage
       emitter.emit(PLAN_USAGE, usage)
     },
-    // 대화마다 프로세스가 턴 사이에 남는다 (docs/sdlc/agent-sessions/ FR-9). 설정 화면의 값은 6단계에서 잇는다
-    sessionIdleMs: () => DEFAULT_IDLE_MS
+    // 대화마다 프로세스가 턴 사이에 남는다 (docs/sdlc/agent-sessions/ FR-9·27). 턴이 끝날 때마다 묻는다 — 설정을 바꾸면 다음에
+    // 끝나는 턴부터 따른다(이미 놀고 있는 프로세스의 타이머는 그대로다)
+    sessionIdleMs: () => settings.sessionIdleMinutes() * 60_000
   })
+
+  /** 그 경로를 작업 디렉토리로 떠 있는 agent 프로세스를 내린다 — repo를 지웠거나 경로·실행 환경을 바꿨다 (agent-sessions FR-9의 4) */
+  const retireSessionsAt = (path: string): void => {
+    const key = pathKey(path)
+    manager.retireCwd((cwd) => pathKey(cwd) === key)
+  }
 
   /**
    * `@` 파일 참조 (docs/sdlc/input-triggers/). 피커의 검색과 보낼 때의 해석이 **같은 서비스**다 —
@@ -647,6 +654,8 @@ export function createCore(opts: CoreOptions) {
         }
         const result = workspaces.remove(id)
         for (const repo of owned) terminal.killRepo(repo.id)
+        // 그 workspace의 대화에 매인 agent 프로세스도 내린다 — 도는 턴은 위에서 멈췄다 (agent-sessions FR-9의 4)
+        for (const root of new Set(ownedRuns.map((run) => run.rootRunId ?? run.id))) manager.retire(root)
         void manager.removeLogs(runIds)
         return result
       },
@@ -739,10 +748,13 @@ export function createCore(opts: CoreOptions) {
 
       /** 지운 repo의 셸을 끝낸다 (terminal-spec FR-10) */
       remove(id: string) {
-        let workspaceId: string | null = null
-        try { workspaceId = repos.get(id).workspaceId } catch (err) { if (!(err instanceof NotFoundError)) throw err }
+        let removed: Repo | null = null
+        try { removed = repos.get(id) } catch (err) { if (!(err instanceof NotFoundError)) throw err }
+        const workspaceId = removed?.workspaceId ?? null
         const result = repos.remove(id)
         terminal.killRepo(id)
+        // 그 폴더에서 떠 있는 agent 프로세스도 내린다 — 남으면 지운 repo의 폴더를 붙잡는다 (agent-sessions FR-9의 4)
+        if (removed) retireSessionsAt(removed.path)
         // 그 repo를 쓰던 정기 실행을 끈다 — 지우지 않는다 (scheduled-runs FR-21). 외래키가 repo_id를 null로 만들었다
         if (workspaceId !== null) schedules.disableMissingRepo(workspaceId)
         return result
@@ -810,6 +822,9 @@ export function createCore(opts: CoreOptions) {
           terminal.killRepo(updated.id)
           commands.invalidate(updated.path)
         }
+        // 옛 경로·옛 환경에서 떠 있는 agent 프로세스를 내린다 — 다음 턴은 새 자리에서 새로 뜬다 (agent-sessions FR-9의 4).
+        // 서명(cwd·실행 환경)이 달라 어차피 다시 뜨지만, 그 대화에 다음 턴이 없으면 옛 폴더를 유지 시간만큼 붙잡는다
+        if (updated.agentEnv !== before.agentEnv || updated.path !== before.path) retireSessionsAt(before.path)
         if (updated.path !== before.path) {
           // 옛 경로에서 계속 돌면 칸의 repo와 셸의 디렉토리가 갈린다 (terminal-spec FR-10)
           terminal.killRepo(updated.id)
@@ -865,6 +880,12 @@ export function createCore(opts: CoreOptions) {
         settings.setTerminalShell(trimmed === '' ? null : trimmed)
         return this.terminalShell()
       },
+
+      /** 노는 agent 프로세스의 유지 시간(분) (agent-sessions FR-27). 0이면 턴이 끝나는 대로 내린다 */
+      sessionIdleMinutes: (): number => settings.sessionIdleMinutes(),
+
+      /** 검증은 저장소가 한다 — 범위 밖이면 던진다. 지금 놀고 있는 프로세스는 건드리지 않는다 */
+      setSessionIdleMinutes: (minutes: number): number => settings.setSessionIdleMinutes(minutes),
 
       /** CLI 기본 경로 — workspace가 비워 둔 agent에 쓴다 (`docs/sdlc/agent-path-default/`). */
       agentPaths: (): AgentPaths => settings.agentPaths(),
@@ -956,6 +977,15 @@ export function createCore(opts: CoreOptions) {
     paths: (): AppPaths => ({ dataDir: opts.dataDir, dbFile, logDir }),
 
     /**
+     * 지금 떠 있는 agent 프로세스의 수 — 턴을 도는 것과 다음 턴을 기다리는 것 (agent-sessions FR-28). 에이전트 현황 패널이 열 때
+     * 한 번 읽는다. push하지 않는다.
+     */
+    liveAgentProcesses(): number {
+      const live = manager.liveSessions()
+      return live.busy + live.idle
+    },
+
+    /**
      * 에이전트 현황 패널의 설정 파일 (docs/sdlc/agent-status/ FR-6~9). 렌더러는 (종류, repo id)만 넘긴다 — `pathOf`가 그것을
      * 검증해 경로로 바꾸고, 여는 것은 electron이다(`paths`·`reveal.ts`와 같은 구조).
      */
@@ -1010,6 +1040,8 @@ export function createCore(opts: CoreOptions) {
       /** 대화를 끝낸다. 확인도 겸하므로 배지에서 내려간다 (spec FR-12). */
       close(rootRunId: string): Run {
         const closed = runs.close(rootRunId)
+        // 끝낸 대화의 agent 프로세스를 내린다 — 놀고 있으면 지금, 도는 턴이 있으면 그 턴 뒤에 (agent-sessions FR-9의 4)
+        manager.retire(rootRunId)
         emitter.emit(RUN_UPDATE, closed)
         emitInbox()
         return closed

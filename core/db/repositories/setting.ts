@@ -32,6 +32,18 @@ export const DEFAULT_WSL_GLOBAL_ROOTS = ['~/.claude/skills']
 /** 코드 칸 터미널의 셸 경로를 담는 키 (docs/sdlc/code-editor/terminal-spec.md FR-11) */
 export const TERMINAL_SHELL_KEY = 'terminal.shell'
 
+/**
+ * 노는 agent 프로세스를 얼마나 두나 — 분 (docs/sdlc/agent-sessions/ FR-27). **0이면 턴이 끝나는 대로 내린다.**
+ * 상한을 두는 것은 Windows에서 떠 있는 프로세스가 작업 디렉토리를 붙잡기 때문이다 — 그동안 그 폴더를 옮기거나 지울 수 없다.
+ */
+export const SESSION_IDLE_MINUTES_KEY = 'agents.session.idleMinutes'
+export const DEFAULT_SESSION_IDLE_MINUTES = 10
+export const MAX_SESSION_IDLE_MINUTES = 120
+
+export function isValidIdleMinutes(n: unknown): n is number {
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= MAX_SESSION_IDLE_MINUTES
+}
+
 /** agent 종류별 글로벌 asset 경로 */
 export interface GlobalRoots {
   claude: string[]
@@ -157,6 +169,25 @@ export function createSettingRepository(db: Database, homeDir: string) {
       db.insert(appSetting).values({ key: AGENT_PATH_CLAUDE_WSL_KEY, value })
         .onConflictDoUpdate({ target: appSetting.key, set: { value } }).run()
       return this.wslClaudePath()
+    },
+
+    /** 노는 agent 프로세스의 유지 시간(분). 값이 없거나 망가졌으면 기본값이다 — 빈 문자열이 0(곧바로 내림)으로 읽히면 안 된다 */
+    sessionIdleMinutes(): number {
+      const row = db.select().from(appSetting).where(eq(appSetting.key, SESSION_IDLE_MINUTES_KEY)).get()
+      const text = (row?.value ?? '').trim()
+      if (text === '') return DEFAULT_SESSION_IDLE_MINUTES
+      const n = Number(text)
+      return isValidIdleMinutes(n) ? n : DEFAULT_SESSION_IDLE_MINUTES
+    },
+
+    setSessionIdleMinutes(n: number): number {
+      if (!isValidIdleMinutes(n)) {
+        throw new Error(`유지 시간은 0~${MAX_SESSION_IDLE_MINUTES}분의 정수여야 합니다: ${n}`)
+      }
+      const value = String(n)
+      db.insert(appSetting).values({ key: SESSION_IDLE_MINUTES_KEY, value })
+        .onConflictDoUpdate({ target: appSetting.key, set: { value } }).run()
+      return n
     },
 
     /** 터미널 셸 경로(FR-11). 비었으면 null — 기본 셸을 쓴다. 파일이 있는지는 core가 본다(저장소는 파일시스템을 모른다) */

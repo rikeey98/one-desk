@@ -124,6 +124,7 @@ function spec(scenario: string) {
     dialect: null,
     env: HOST_ENV,
     provision: provisionOf(),
+    retireAfterTurn: false,
     // 가짜 CLI를 실행 파일로 주입한다
     executable: process.execPath,
     extraArgs: [FAKE, '--scenario', scenario]
@@ -571,6 +572,67 @@ describe('RunManager — 대화마다 프로세스 하나', () => {
     } finally { cleanup() }
   })
 
+  it('대화의 프로세스를 내린다(retire) — 놀고 있으면 지금, 그 대화의 것만', async () => {
+    const { manager, cleanup } = keeping()
+    const rec = counting()
+    try {
+      await manager.start(turnOf('success', 'r-1', rec.provision))
+      await manager.start({ ...turnOf('success', 'r-2', rec.provision), conversationId: 'c-2' })
+      manager.retire('c-1')
+      // 풀에서는 곧바로 빠진다 — 프로세스는 stdin이 닫혀 스스로 끝난다
+      expect(manager.liveSessions()).toEqual({ busy: 0, idle: 1 })
+      await vi.waitFor(() => expect(rec.count('release')).toBe(1))
+      // 없는 대화는 아무 일도 없다
+      manager.retire('c-없음')
+      expect(manager.liveSessions()).toEqual({ busy: 0, idle: 1 })
+    } finally { cleanup() }
+  })
+
+  it('도는 턴이 있는 대화를 내리면 그 턴은 끝까지 돌고, 끝난 뒤에 내려간다', async () => {
+    const { manager, cleanup } = keeping()
+    const rec = counting()
+    try {
+      await withEnv({ ONE_DESK_FAKE_DELAY_MS: '300' }, async () => {
+        const running = manager.start(turnOf('success', 'r-1', rec.provision))
+        await vi.waitFor(() => expect(manager.liveSessions()).toEqual({ busy: 1, idle: 0 }))
+        manager.retire('c-1')
+        expect(manager.liveSessions()).toEqual({ busy: 1, idle: 0 })
+        expect((await running).status).toBe('succeeded')
+        expect(manager.liveSessions()).toEqual({ busy: 0, idle: 0 })
+      })
+    } finally { cleanup() }
+  })
+
+  it('작업 디렉토리로 골라 내린다(retireCwd) — 다른 폴더의 프로세스는 남는다', async () => {
+    const { manager, dir, cleanup } = keeping()
+    const rec = counting()
+    try {
+      const other = resolve(dir, 'other')
+      mkdirSync(other)
+      await manager.start(turnOf('success', 'r-1', rec.provision))
+      await manager.start({ ...turnOf('success', 'r-2', rec.provision), conversationId: 'c-2', cwd: other })
+      const asked: string[] = []
+      manager.retireCwd((cwd) => { asked.push(cwd); return cwd === other })
+      expect(asked.sort()).toEqual([process.cwd(), other].sort())
+      expect(manager.liveSessions()).toEqual({ busy: 0, idle: 1 })
+      // 남은 것은 다른 폴더의 대화다 — 그 대화의 다음 턴은 프로세스를 다시 쓴다
+      await manager.start(turnOf('success', 'r-3', rec.provision))
+      expect(rec.count('prepare')).toBe(2)
+    } finally { cleanup() }
+  })
+
+  it('턴 뒤에 내리라고 한 턴(retireAfterTurn)은 유지 시간이 있어도 프로세스를 남기지 않는다', async () => {
+    // 정기 실행이 낸 턴이다 — 다음 회차는 몇 시간 뒤다 (FR-9의 5)
+    const { manager, cleanup } = keeping()
+    const rec = counting()
+    try {
+      const outcome = await manager.start({ ...turnOf('success', 'r-1', rec.provision), retireAfterTurn: true })
+      expect(outcome.status).toBe('succeeded')
+      expect(manager.liveSessions()).toEqual({ busy: 0, idle: 0 })
+      await vi.waitFor(() => expect(rec.count('release')).toBe(1))
+    } finally { cleanup() }
+  })
+
   it('앱 종료(cancelAll)는 노는 프로세스까지 끝낸다 (FR-10)', async () => {
     const { manager, cleanup } = keeping()
     const rec = counting()
@@ -720,6 +782,43 @@ describe.runIf(process.platform === 'win32')('RunManager.cancelAll — 실제 Wi
 
       expect(alive(grandchild!)).toBe(false)
       expect((await run).status).toBe('canceled')
+    } finally {
+      cleanup()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('턴을 끝내고 놀고 있는 프로세스의 손자도 돌아오기 전에 죽인다 (agent-sessions FR-10)', async () => {
+    // 떠 있는 세션은 턴이 끝나도 남는다 — 그 프로세스가 띄워 둔 dev 서버가 앱을 끈 뒤에 남으면 안 된다.
+    // 노는 프로세스를 stdin만 닫아 내리면(정리해서 내리기) 직계는 끝나도 손자가 남는다
+    const dir = mkdtempSync(resolve(tmpdir(), 'one-desk-shutdown-idle-'))
+    const pidFile = resolve(dir, 'grandchild.pid')
+    const script = resolve(dir, 'fake-cli.mjs')
+    writeFileSync(script, [
+      "import { spawn } from 'node:child_process'",
+      "import { writeFileSync } from 'node:fs'",
+      'let done = false',
+      "process.stdin.on('data', () => {",
+      '  if (done) return',
+      '  done = true',
+      "  const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: true, windowsHide: true })",
+      `  writeFileSync(${JSON.stringify(pidFile)}, String(g.pid))`,
+      `  process.stdout.write(${JSON.stringify(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: '끝남', session_id: 's' }) + '\n')})`,
+      '})',
+      // stdin이 닫혀도 끝나지 않는다 — 정리해서 내리기로는 못 끝내는 프로세스다
+      'setInterval(() => {}, 1000)'
+    ].join('\n'))
+    const { manager, cleanup } = makeManager({ sessionIdleMs: () => 60_000 })
+    try {
+      const outcome = await manager.start({ ...spec('shutdown-idle'), extraArgs: [script] })
+      expect(outcome.status).toBe('succeeded')
+      expect(manager.liveSessions()).toEqual({ busy: 0, idle: 1 })
+      grandchild = Number(readFileSync(pidFile, 'utf8'))
+      expect(alive(grandchild)).toBe(true)
+
+      manager.cancelAll()
+
+      expect(alive(grandchild)).toBe(false)
     } finally {
       cleanup()
       rmSync(dir, { recursive: true, force: true })
