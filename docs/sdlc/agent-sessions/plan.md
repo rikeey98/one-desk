@@ -1,7 +1,8 @@
 # Plan: 대화마다 떠 있는 agent 프로세스
 
 - spec: `spec.md` (승인 2026-12-16 — "승인, plan 쓰기". §7의 여덟 결정은 기본값 그대로)
-- 상태: **초안 — 승인 전.** 코드는 한 줄도 바꾸지 않았다.
+- 상태: **진행 중** (2026-12-16, 사용자 "기본값으로 진행" — spec §7의 9를 기본값으로 승인했고, 그 말을 이 plan으로 구현을 시작하라는
+  뜻으로 읽었다). 단계별 기록은 §6.
 - 작성일: 2026-12-16
 - 브랜치: `feat/agent-sessions` (worktree `.claude/worktrees/agent-sessions`)
 
@@ -180,7 +181,7 @@ PROBE_FAKE=1 node probes/acp-session-probe.cjs <opencode.exe> <빈 폴더> menti
 ```
 
 남은 것은 둘이고 구현을 막지 않는다: 2.0.18(가짜 모델을 못 붙인다 — spec §6의 10), `acp`가 생긴 1.x 버전(FR-23은 1.18.30으로 둔다).
-**spec §7의 9(2.x에서 `subagent`·`question`을 뺀다)는 새 결정이라 5단계 전에 승인이 있어야 한다.**
+spec §7의 9(2.x에서 `subagent`·`question`을 뺀다)는 2026-12-16에 기본값으로 승인됐다.
 
 ### 1단계 — 뼈대: 풀과 세션 인터페이스, 동작은 그대로
 
@@ -327,4 +328,47 @@ PROBE_FAKE=1 node probes/acp-session-probe.cjs <opencode.exe> <빈 폴더> menti
 
 ## 6. 구현 기록
 
-(구현하며 채운다 — 달라진 것, 단계별 커밋, 완료 증명, 변이 결과.)
+기준선(구현 전, 2026-12-16): typecheck·lint 통과, 단위 테스트 3857 통과 · 62 건너뜀(파일 218 + 4).
+
+### 1단계 — 뼈대 (2026-12-16)
+
+더한 것: `core/runner/session/{types,pool,process,oneShot}.ts`, `pool.test.ts`(22개). 고친 것: `manager.ts`가 풀을 쥐고
+`start`가 `acquire → runTurn → release/discard`를 탄다. `StartSpec.conversationId`(필수), `execution.ts`가 뿌리 run id를 넘긴다.
+결과: typecheck·lint 통과, 단위 테스트 3882 통과 · 62 건너뜀.
+
+**plan과 달라진 것.**
+
+- `TurnEnd`의 두 갈래가 모두 `exitCode`·`stderr`를 싣는다(`RunOutcome.exitCode`·실패 이유가 거기서 온다). `reported`의 `exitCode`는
+  프로세스가 살아 있으면 null이다.
+- 임시 one-shot 세션은 "늘 `died`"가 아니라 **종료 코드 0이면 `reported`, 그 밖이면 `died`**로 끝난다. `judgeStatus`의 새 규칙
+  (`died`는 무엇으로 끝났든 실패 — FR-4)을 1단계부터 그대로 쓰려는 것이다. 늘 `died`면 판정에 "one-shot이면 종료 코드를 본다"는
+  갈래가 하나 더 필요하고 7단계에서 지워야 한다. 결과는 예전 판정과 같다(기존 manager·execution·index 테스트가 그대로 초록).
+- `session/process.ts`를 더했다 — stderr 모으기 · spawn 오류 글 · 끝내는 두 길(비동기 트리 종료 / 앱 종료의 동기 종료). 세 세션
+  (one-shot · claude · acp)이 같이 쓴다.
+- `pool.acquire`가 꼬리표(`meta` — 지금은 cwd)를 받는다. `retireWhere`가 그것으로 고른다(6단계의 repo 삭제·경로 변경).
+- `AgentSession.dispose`는 늘 동기다(기다리는 것은 풀이 `onExit`으로 한다 — 15초 상한 `RETIRE_WAIT_MS`).
+- 멈추기는 `manager`의 `requestStop` 하나다: `interrupt()` → 5초(`INTERRUPT_GRACE_MS`) → `dispose('kill')`. one-shot의
+  `interrupt`는 지금의 트리 종료 그대로라 유예가 하는 일이 없다 — 3·5단계의 세션이 쓴다.
+- 기존 테스트에서 고친 것은 둘이다: `manager.test`의 `spec()`에 `conversationId`를 더했고(필수 필드), "서로 다른 run 두 개는
+  동시에 돈다"가 두 run에 서로 다른 대화 id를 넘긴다(같은 대화의 두 턴은 풀이 거부한다). `judgeStatus` 표는 새 입력 모양으로 옮기고
+  셋을 더했다(종료 코드 0으로 죽은 턴 · 세션이 직접 말한 상태 · 살아 있는 프로세스의 보고).
+
+**변이 (17개 중 15개가 처음부터 잡혔고, 살아남은 둘은 테스트를 더해 잡았다).**
+
+| 변이 | 잡은 테스트 |
+|---|---|
+| 풀이 서명을 비교하지 않는다 | pool: 서명이 다르면 내린 뒤에 새로 띄운다 |
+| 풀이 늘 새로 연다 | pool: 같은 서명의 다음 턴은 그 프로세스를 다시 쓴다 |
+| 내린 프로세스를 기다리지 않고 띄운다 | pool: 앞 프로세스가 끝나기 전에는 띄우지 않는다 |
+| 도는 대화의 얻기를 거부하지 않는다 | pool: 도는 중·띄우는 중인 대화의 얻기는 거부한다 |
+| 띄우다 던져도 항목을 남긴다 | pool: 띄우다 던지면 항목이 남지 않는다 |
+| 상한을 보지 않는다 | pool: 가장 오래 논 것부터 내린다 |
+| 다시 쓸 때 유지 타이머를 끄지 않는다 | **살아남음** → pool: 다시 놀기 시작하면 유지 시간을 처음부터 센다(더함) |
+| 유지 시간 0을 놀린다 | pool: 유지 시간이 0이면 턴이 끝나는 대로 내린다 |
+| 노는 중 죽은 프로세스를 풀에 둔다 | pool: 스스로 죽으면 풀에서 빠진다 |
+| `disposeAll`이 도는 것만 끝낸다 | pool: 도는 것과 노는 것을 전부 끝낸다 |
+| 띄우는 중의 전부 내리기를 잊는다 | pool: 뜨는 대로 끝내고 그 얻기는 실패한다 |
+| `died`를 성공으로 친다 | manager: judgeStatus 표 + exit 1·신호 종료 테스트 12개 |
+| `cancelAll`이 풀을 내리지 않는다 / 비동기로 끝낸다 | manager: 돌아오기 전에 손자까지 죽인다(Windows) · 동기 그룹 KILL(WSL) |
+| 취소·시간 초과가 멈추라고 말하지 않는다 | manager: 취소·타임아웃 테스트 |
+| execution이 대화 id 대신 턴 id를 넘긴다 | **살아남음** → execution: 예약 턴의 `conversationId`가 뿌리 id다(더함) |

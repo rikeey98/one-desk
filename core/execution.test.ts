@@ -965,6 +965,9 @@ describe('ExecutionService', () => {
     ctrl.finish(first.id, 'sess-1', 'canceled')
     await vi.waitFor(() => expect(ctrl.started(second.id)).toBe(true))
     expect(ctrl.sessionIdFor(second.id)).toBe('sess-1')
+    // 두 턴은 같은 대화의 세션 프로세스에서 돈다 — 뿌리 run id가 그 열쇠다 (agent-sessions FR-1)
+    expect(ctrl.conversationFor(first.id)).toBe(first.id)
+    expect(ctrl.conversationFor(second.id)).toBe(first.id)
 
     ctrl.finish(second.id, 'sess-1', 'failed')
     await vi.waitFor(() => expect(local.runs.get(second.id).status).toBe('failed'))
@@ -1883,6 +1886,8 @@ function createPerRunManager() {
   // manager.start()에 넘어온 실행 환경 (wsl-support FR-8) — 배선이 빠지면 WSL repo의 run이 Windows에서 돈다
   const envs = new Map<string, StartSpec['env']>()
   const launchers = new Map<string, StartSpec['launcher']>()
+  // manager.start()에 넘어온 대화 id (agent-sessions FR-1) — 턴 id가 넘어가면 턴마다 프로세스를 새로 띄운다
+  const conversations = new Map<string, string>()
   // manager.cancel()이 불린 run. 실제 manager처럼 프로세스를 죽이지는 않는다 —
   // 끝나는 순간은 테스트가 finish()로 정한다.
   const cancelRequests: string[] = []
@@ -1895,6 +1900,7 @@ function createPerRunManager() {
       resumeSessionIds.set(spec.runId, spec.resumeSessionId)
       envs.set(spec.runId, spec.env)
       launchers.set(spec.runId, spec.launcher)
+      conversations.set(spec.runId, spec.conversationId)
       return new Promise<RunOutcome>((r) => settlers.set(spec.runId, r))
     },
     cancel: (runId) => { cancelRequests.push(runId) },
@@ -1908,6 +1914,7 @@ function createPerRunManager() {
     sessionIdFor: (runId: string) => resumeSessionIds.get(runId) ?? null,
     envFor: (runId: string) => envs.get(runId),
     launcherFor: (runId: string) => launchers.get(runId),
+    conversationFor: (runId: string) => conversations.get(runId),
     cancelRequests,
     finish(runId: string, sessionId: string | null = null, status: RunOutcome['status'] = 'succeeded') {
       const settle = settlers.get(runId)

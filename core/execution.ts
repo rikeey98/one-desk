@@ -222,6 +222,8 @@ export function createExecutionService(opts: ExecutionOptions) {
     /** wsl이면 런처 둘의 Linux 경로와 pidfile의 Windows 경로 (FR-10·18) */
     launcher: StartSpec['launcher']
     mcp: McpRunConfig | null
+    /** 이 턴의 대화 — 뿌리 run id. 세션 프로세스가 여기에 매인다 (agent-sessions FR-1) */
+    conversationId: string
     /** 이어받을 대화. null이면 새 세션이다 */
     resumeFromRootRunId: string | null
     timeoutMs: number | null
@@ -298,6 +300,7 @@ export function createExecutionService(opts: ExecutionOptions) {
     // 여기서 await하지 않는다. 종료 처리는 아래 체인이 맡는다.
     void opts.manager.start({
       runId,
+      conversationId: spec.conversationId,
       agentKind: spec.agentKind,
       cwd: spec.cwd,
       model: spec.model,
@@ -615,6 +618,7 @@ export function createExecutionService(opts: ExecutionOptions) {
       env,
       launcher,
       mcp,
+      conversationId: created.rootRunId ?? created.id,
       resumeFromRootRunId: spec.resumeFromRootRunId,
       timeoutMs: spec.timeoutMs,
       // 맥락에 담았는데 파일을 읽지 못한 asset을 사용자에게 알린다. 조용히 빼면

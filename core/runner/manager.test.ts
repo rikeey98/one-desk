@@ -60,6 +60,8 @@ function makeManager(
 function spec(scenario: string) {
   return {
     runId: `r-${scenario}`,
+    // 턴마다 다른 대화다 — 한 프로세스를 나눠 쓰는 것을 보는 테스트는 따로 넘긴다
+    conversationId: `c-${scenario}`,
     agentKind: 'claude-code' as const,
     cwd: process.cwd(),
     model: null,
@@ -140,8 +142,9 @@ describe('RunManager', () => {
     // 되돌아가는 회귀를 잡지 못한다. 서로 다른 두 run이 같은 순간에 살아 있는지를
     // 봐야 한다 — 회귀하면 두 번째부터 '이미 실행 중인 run입니다'로 거부된다.
     const { manager, cleanup } = makeManager()
-    const first = manager.start({ ...spec('slow'), runId: 'r-slow-a' })
-    const second = manager.start({ ...spec('slow'), runId: 'r-slow-b' })
+    // 서로 다른 대화다 — 같은 대화의 두 턴은 대기열이 겹치지 않게 하고, 풀도 거부한다
+    const first = manager.start({ ...spec('slow'), runId: 'r-slow-a', conversationId: 'c-slow-a' })
+    const second = manager.start({ ...spec('slow'), runId: 'r-slow-b', conversationId: 'c-slow-b' })
     // 거부되면 아래 waitFor가 끝나기 전에 unhandled rejection으로 새 나간다.
     // 먼저 붙잡아 두면 실패가 "둘 다 안 돈다"라는 단언으로 드러난다.
     const settled = Promise.allSettled([first, second])
@@ -552,16 +555,24 @@ describe('RunManager — WSL 실행 환경 (docs/sdlc/wsl-support/ FR-8·FR-9)',
  * 한 플랫폼에서만 검증된다.
  */
 describe('judgeStatus', () => {
-  const base = { canceled: false, timedOut: false, exitCode: 0, reportedStatus: null } as const
+  /** 턴이 끝났다는 말을 들었다 — 턴마다 끝나는 세션은 종료 코드 0이 그 말이다 */
+  const ended = { kind: 'reported', status: null, exitCode: 0, stderr: '' } as const
+  const died = (exitCode: number | null) => ({ kind: 'died', exitCode, stderr: '' }) as const
+  const base = { canceled: false, timedOut: false, end: ended, reportedStatus: null } as const
 
   it('어댑터가 succeeded를 보고해도 종료 코드가 0이 아니면 failed다', () => {
     // opencode는 text 줄마다 succeeded를 합성한다(설계 §7). 보고를 먼저 보면
     // 중간 텍스트를 낸 뒤 exit 1로 죽은 run이 성공이 된다.
-    expect(judgeStatus({ ...base, exitCode: 1, reportedStatus: 'succeeded' })).toBe('failed')
+    expect(judgeStatus({ ...base, end: died(1), reportedStatus: 'succeeded' })).toBe('failed')
   })
 
   it('신호로 죽어 종료 코드가 null이면 succeeded 보고가 있어도 failed다', () => {
-    expect(judgeStatus({ ...base, exitCode: null, reportedStatus: 'succeeded' })).toBe('failed')
+    expect(judgeStatus({ ...base, end: died(null), reportedStatus: 'succeeded' })).toBe('failed')
+  })
+
+  it('턴 도중 죽은 프로세스는 종료 코드가 0이어도 failed다 (agent-sessions FR-4)', () => {
+    // 떠 있는 세션은 턴이 끝나도 프로세스가 산다 — 턴이 끝났다는 말 없이 끝난 프로세스는 무엇으로 끝났든 실패다
+    expect(judgeStatus({ ...base, end: died(0), reportedStatus: 'succeeded' })).toBe('failed')
   })
 
   it('정상 종료면 어댑터의 보고가 이긴다 — claude의 is_error는 exit 0이어도 실패다', () => {
@@ -569,12 +580,23 @@ describe('judgeStatus', () => {
     expect(judgeStatus({ ...base, reportedStatus: 'succeeded' })).toBe('succeeded')
   })
 
+  it('세션이 직접 말한 상태가 이벤트의 보고보다 먼저다', () => {
+    const end = { kind: 'reported', status: 'failed', exitCode: null, stderr: '' } as const
+    expect(judgeStatus({ ...base, end, reportedStatus: 'succeeded' })).toBe('failed')
+  })
+
+  it('턴이 끝났다는 말을 들었으면 프로세스가 살아 있어도(종료 코드 null) 보고대로다', () => {
+    const end = { kind: 'reported', status: null, exitCode: null, stderr: '' } as const
+    expect(judgeStatus({ ...base, end, reportedStatus: 'succeeded' })).toBe('succeeded')
+    expect(judgeStatus({ ...base, end })).toBe('succeeded')
+  })
+
   it('정상 종료에 보고가 없으면 succeeded다', () => {
     expect(judgeStatus(base)).toBe('succeeded')
   })
 
   it('취소가 타임아웃보다, 타임아웃이 종료 코드보다 먼저다', () => {
-    expect(judgeStatus({ ...base, canceled: true, timedOut: true, exitCode: null })).toBe('canceled')
+    expect(judgeStatus({ ...base, canceled: true, timedOut: true, end: died(null) })).toBe('canceled')
     expect(judgeStatus({ ...base, timedOut: true, reportedStatus: 'succeeded' })).toBe('failed')
   })
 })
