@@ -1434,7 +1434,7 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/background-wait/` | 답을 낸 뒤 백그라운드 작업을 기다리는 턴 — spec. claude -p가 `result` 뒤에도 프로세스를 붙잡는 실측(§0), 이유를 보여 주기만 하는 결정(§2·§3), 재지 않은 것(§0) |
 | `docs/sdlc/opencode-v2/` | OpenCode 2.x CLI 지원 — intent·spec·plan과 `probes/`(실측 스크립트·원본 출력). 2.x의 권한 통로와 규칙이 붙는 순서(spec 0-1 — 구멍 둘과 막는 방법), action 이름과 `ask`가 새는 실측(0-2), 줄 모양(0-3), 2.0.18과 다른 점과 확인할 길이 없는 이유(0-5), 방언과 긍정 확인(§2), 규칙·두 자리·agent 고정·확인(FR-4~9), 확인할 수 없는 바이너리는 전체 허용만(FR-8a·§5의 4 — 사용자 결정). plan에 0단계 실측·변이 표·완료 증명 |
 | `docs/sdlc/opencode-acp/` | `opencode acp` 첫 실측 — intent와 `probes/`. Orca가 OpenCode를 띄우는 방식, ACP가 주는 것, 권한 물음이 빠짐없이 오는가·편집 전 내용·세 버전의 차이. **구현 없음** |
-| `docs/sdlc/agent-sessions/` | 대화마다 떠 있는 agent 프로세스(claude는 stream-json 입력, OpenCode는 `acp`) — intent·spec(**승인 전, 구현 없음**)과 `probes/`. claude 양방향 모드 실측(§0-1 — `init`은 입력 뒤·턴마다, `@`는 여전히 권한 밖에서 펼친다), acp 둘째 실측(§0-3 — 취소·`session/load`·MCP·프로젝트 `default_agent` 구멍과 `mode=build`), 서명과 상태(§2), 뒤집는 결정(§5), 기본값을 고른 결정 여덟(§7) |
+| `docs/sdlc/agent-sessions/` | 대화마다 떠 있는 agent 프로세스(claude는 stream-json 입력, OpenCode는 `acp`) — intent·spec(승인 2026-12-16)·plan(**승인 전, 구현 없음**)과 `probes/`. claude 양방향 모드 실측(§0-1 — `init`은 입력 뒤·턴마다, `@`는 여전히 권한 밖에서 펼친다), acp 둘째 실측(§0-3 — 취소·`session/load`·MCP·프로젝트 `default_agent` 구멍과 `mode=build`), 서명과 상태(§2), 뒤집는 결정(§5), 기본값을 고른 결정 여덟(§7) |
 | `docs/backlog.md` | **백로그** — 설계를 바꾸지 않고 할 수 있는데 아직 손대지 않은 작업. 착수하면 `docs/sdlc/<기능>/`로 뗀다 |
 | `docs/ideas.md` | **아이디어 창고** — 하기로 정하지 않은 생각을 던져 두는 곳. 할 일이 아니다. 꺼내 쓰면 백로그나 `docs/sdlc/`로 옮기고 지운다 |
 | `docs/windows-setup.md` | **Windows 개발 환경 이관 가이드** — 빌드 도구(VS 2022 고정), 앱 데이터 옮기기와 경로 재지정(§4), Windows에서 다르게 도는 것(§5), git이 안 실어 나르는 것(§6) |
