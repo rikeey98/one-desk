@@ -125,7 +125,7 @@ function errorLineOf(out: string): string | null {
 async function runTurn(ctx: TestContext, permission: Permission, prompt: string, project?: unknown): Promise<Turn> {
   if (project) writeFileSync(join(dir, 'opencode.json'), JSON.stringify(project))
   const verified = await opencodeAdapter.verifyRunnable({
-    executable, cwd: dir, permission, dialect, model: MODEL, effort: null, resumeSessionId: null
+    executable, cwd: dir, permission, dialect
   })
   if (!verified.ok) return { verified, out: '', completed: [] }
 

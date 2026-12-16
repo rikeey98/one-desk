@@ -207,11 +207,6 @@ export const UNVERIFIABLE_NOTE = '전체 허용만 실행됩니다 — 읽기 �
 
 const DEBUG_AGENTS = ['debug', 'agents', '--standalone']
 
-/** 세션이 없을 때의 출력(2.3.2 — `SessionNotFoundError` / `Session not found`) */
-function sessionMissing(result: CliResult): boolean {
-  return /SessionNotFoundError|Session not found/i.test(`${result.stdout}\n${result.stderr}`)
-}
-
 export interface OpencodeV2Verifier {
   /** 실행 직전 확인 (FR-8·8a·14). `env`는 run과 같은 환경이다 */
   verify(input: VerifyRunnableInput, env: Record<string, string>): Promise<PreflightResult>
@@ -258,11 +253,6 @@ export function createOpencodeV2Verifier(exec: CliExec = defaultCliExec): Openco
     },
 
     async verify(input, env) {
-      // 2.x는 variant를 `model#variant`로만 넘긴다 — 붙일 모델이 없으면 조용히 버리지 않는다 (FR-10)
-      if (input.effort && !input.model) {
-        return { ok: false, reason: 'OpenCode 2.x에서 variant를 쓰려면 모델을 지정하세요 — variant는 모델 이름에 붙여 넘깁니다.' }
-      }
-
       const { capability, result } = await ask(input.executable, input.cwd, env)
       if (capability === null) return { ok: false, reason: V2_UNREADABLE }
       if (capability === 'unverifiable') {
@@ -271,21 +261,6 @@ export function createOpencodeV2Verifier(exec: CliExec = defaultCliExec): Openco
       } else {
         const judged = judgeV2Agents(result?.stdout ?? '', opencodeV2Rules(input.permission))
         if (!judged.ok) return judged
-      }
-
-      if (input.resumeSessionId) {
-        // 2.3.2의 `--session`은 없는 id로 새 세션을 만든다 — 대화가 말없이 처음부터 시작한다 (FR-14)
-        const session = await exec({
-          executable: input.executable,
-          args: ['api', '--standalone', 'session.get', '--param', `sessionID=${input.resumeSessionId}`],
-          cwd: input.cwd,
-          env
-        })
-        if (session.exitCode !== 0) {
-          return sessionMissing(session)
-            ? { ok: false, reason: '이어받을 세션이 없습니다. OpenCode에 그 세션이 남아 있지 않습니다 — 새 대화로 시작하세요.' }
-            : { ok: false, reason: 'OpenCode에서 이어받을 세션을 확인하지 못했습니다.' }
-        }
       }
       return { ok: true }
     }

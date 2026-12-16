@@ -531,3 +531,66 @@ failed — 종료 코드가 0이어도"(conversation-fixes FR-12를 FR-4가 뒤�
 - 변이 72개(번역기 54 · 클라이언트 18): 69개 잡힘. 처음에 살아남은 둘은 고쳤다 — "공백뿐인 생각도 낸다"(테스트가 `finish`의
   반환값만 보고 있었다), "빈 줄도 줄이다"(줄 분할기가 이미 거르는 것을 클라이언트가 한 번 더 걸렀다 — 그 줄을 지웠다).
   남은 하나("거부 문구가 있어도 물음 공지를 쓴다")는 두 갈래의 문구가 같아 결과가 같다.
+
+### 5단계 — opencode 세션 (2026-12-16)
+
+**만든 것**
+
+- `core/runner/session/acpSession.ts` — `createAcpSession(codec, spec, deps, timing)`. `opencode acp` 하나를 띄워 대화 하나를 맡는다.
+  `acpPromptText`(FR-19), `PREPARE_TIMEOUT_MS`(30초, FR-24), `DISPOSE_GRACE_MS`(5초), `ACP_MODE`(`build`, FR-13).
+- `core/runner/adapters/opencode.ts` — `opencodeAcpCommand`(명령은 `acp` 하나, 권한은 `run`을 띄우던 때와 같은 환경변수),
+  `opencodeConfigFingerprint`, `sessionSignature`, `openSession`. 최소 버전 1.18.30.
+- `core/runner/fixtures/fake-opencode-acp.mjs` — 가짜의 ACP 모드. `fake-opencode.mjs`가 `acp` 인자를 받으면 이리로 온다. 진짜와 뜻이
+  다른 호출(권한 환경변수 없이 뜸 · fs/terminal 능력을 켬 · `mcpServers`를 줌 · 2.x에서 `mode=build` 없이 프롬프트)은 exit 2다.
+- `core/context/assemble.ts` — `slashCommands`(필수). opencode의 지시는 `/`로 시작해도 슬래시 갈래를 타지 않는다(FR-19).
+- `core/runner/permission.ts` — `OPENCODE_V2_FULL_DENIED`(`subagent`·`question`, FR-7a — spec §7의 9를 사용자가 "기본값으로 진행"으로 승인).
+- 지운 것: 실행 서비스의 `verifyRunnable` 옵션과 `provisionFor`의 확인, `opencode.verify.ts`의 세션 확인(`api session.get`)과
+  "모델 없는 variant" 검사(variant는 이제 세션이 옵션 목록으로 본다).
+
+**계획과 달라진 것**
+
+1. **handshake는 프로세스를 띄울 때가 아니라 첫 턴 안에서 한다.** opencode는 세션을 열 때 MCP 서버에 붙는데 MCP 토큰은 턴이 도는
+   동안에만 유효하다(FR-16) — 띄울 때 열면 붙지 못한다. 덤으로 handshake의 줄이 그 턴의 원본 로그에 남고, handshake의 실패가 그 턴의
+   실패 이유가 된다. 그래서 준비 중의 멈추기는 `session/cancel`이 아니라 프로세스를 끝낸다(말할 세션이 아직 없다).
+2. **이어받을 때 agent가 되풀이하는 지난 대화는 원본 로그에 쓰지 않는다.** `session/load`는 지난 대화를 `session/update`로 전부 다시
+   보낸다 — 그대로 쓰면 이을 때마다 대화 전체가 그 턴의 `raw.jsonl`에 다시 쌓인다. 프롬프트를 보내기 전의 `session/update` 줄만 건너뛴다
+   (응답 줄은 남는다).
+3. **실행 직전 확인의 입력이 줄었다** — `{executable, cwd, permission, dialect}`. 모델·variant·세션 id는 확인이 아니라 세션이 본다:
+   없는 variant는 옵션 목록으로("이 모델의 variant는 low · medium · high입니다 — ultra은(는) 없습니다."), 없는 세션은 `session/load`의
+   거부로. opencode-v2 FR-9a(2.3.2의 `--session`이 없는 id로 새 세션을 만든다)는 그 인자를 쓰지 않으므로 사라졌다.
+4. **전역 설정 폴더는 `~/.config/opencode`다** — 1.18.30(`debug paths`)·2.3.2(`debug paths config`) 둘 다, Windows에서도(실측).
+   `XDG_CONFIG_HOME`이 있으면 그 아래다. 2.x의 지문만 전역을 본다(1.x는 새 프로세스만 설정을 읽는다 — 그때 프로젝트 지문이 잡는다).
+5. **`opencode.command.test`·`opencode.v2.test`는 그대로 뒀다.** 옛 `buildCommand`가 7단계까지 남으므로 그 테스트도 같이 지운다.
+   새 모양은 `opencode.session.test`(명령·지문·서명·띄우기 직전 확인)가 본다.
+6. **manager의 판정·실패 이유 테스트를 프로세스 없는 세션으로 다시 썼다**(`scriptedAdapter`). 그 테스트들은 opencode의 `run` 줄을 내는
+   한 번짜리 스크립트로 manager의 규칙을 보고 있었다 — CLI의 모양과 떼어 놓았다. 진짜 어댑터 + 가짜 `acp`로 manager를 도는 것은
+   새 describe "RunManager — opencode 세션"이다.
+7. **가짜를 복사해 쓰는 테스트는 옆 파일도 같이 옮겨야 한다**(`index.test`의 `withV2`) — `fake-opencode.mjs`가
+   `fake-opencode-acp.mjs`를 상대 경로로 불러온다. 빠지면 `--version`조차 못 떠 인증이 `unknown`이 된다.
+
+**사용자가 보게 되는 것 (이 단계)**
+
+- OpenCode 최소 버전이 1.4.0 → **1.18.30**이다. 그 사이의 버전은 실행 전에 막힌다.
+- OpenCode의 생각 시간과 하위 에이전트의 걸린 시간은 **우리 시계로 잰다**(ACP의 줄에는 시각이 없다) — `events.e2e`의 카드가
+  `34초`(CLI가 준 값)에서 `1초`(가짜가 쉰 1.2초)가 됐다.
+- 1.x 전체 허용에서 `--dangerously-skip-permissions`가 사라졌다. 권한은 `OPENCODE_PERMISSION`의 `"*": "allow"`와 15개 키가 연다 —
+  그래도 물음이 오면 거부하고 공지를 남긴다(FR-15).
+- 2.x 전체 허용에서 하위 에이전트(`subagent`)와 묻는 도구(`question`)가 없다(FR-7a).
+- OpenCode에서 `/…`로 시작하는 지시는 글자 그대로 간다(슬래시 커맨드로 펼치지 않는다 — 피커도 원래 OpenCode에서는 꺼져 있다).
+- OpenCode 대화의 둘째 턴부터는 프로세스를 다시 띄우지 않는다. 모델·variant를 바꿔도 그렇다(권한·작업 디렉토리·프로젝트 설정이
+  바뀌면 다시 띄우고 다시 확인한다).
+
+**확인**
+
+- `pnpm typecheck` 오류 0, `pnpm lint` 깨끗, `pnpm test` 4062 통과 / 62 건너뜀(4단계 4001 + 61).
+- `pnpm test:e2e` 전체 93 통과 / 4 건너뜀 / 실패 0 (3단계 뒤로 처음 다시 돌린 전체다 — 3단계가 고친 `events.e2e`도 여기서 확인됐다).
+  그 뒤에 고친 것(가짜의 스위치 셋 · 아래 중복 판정 한 줄)은 OpenCode를 쓰는 e2e 다섯(`events`·`opencode-v2`·`workspace-defaults`·
+  `agent-setup`·`agent-status`, 13개)을 다시 빌드해 돌렸다.
+- 변이 61개(세션 35 · 어댑터 20 · 조립·권한 6): 처음에 54개 잡힘. 남은 일곱:
+  - 고친 것 다섯 — "권한 물음을 공지로 남기지 않는다"(거부하면 실패 줄 없이 오류로 끝나는 2.0.18 모양을 가짜에 더했다 —
+    `ONE_DESK_FAKE_ACP_ASK=abort`), "모르는 요청에 답을 준다"(`ONE_DESK_FAKE_ACP_ASK_FS`), "유예 뒤에도 끝내지 않는다"
+    (`ONE_DESK_FAKE_ACP_STAY`), 슬래시 배선 둘(`execution.test`의 "슬래시로 시작하는 지시는 claude에서만…").
+  - 코드에서 지운 것 하나 — "프롬프트 전의 update도 번역한다". 번역기가 프롬프트를 보낼 때 서므로 같은 판정을 두 번 하고 있었다.
+  - 찾을 글이 달라 건너뛴 하나("최소 버전을 1.4.0으로")는 고쳐서 다시 돌려 잡혔다.
+- **재지 않은 것**: 진짜 `opencode acp`로 세션을 통째로 도는 것(8단계의 `realOpencode`). 이 단계의 세션은 가짜로만 돌았다 — 줄의
+  모양은 4단계의 진짜 픽스처가, 가짜가 진짜와 뜻이 다른 호출을 거부하는 것은 가짜 자신이 지킨다.

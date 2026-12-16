@@ -56,21 +56,16 @@ export interface ResolvedRunSpec {
   dialect: OpencodeDialect | null
 }
 
-/** 실행 직전 마지막 확인에 필요한 것. preflight는 cwd를 받지 않는다. */
+/**
+ * 실행 직전 마지막 확인에 필요한 것 — 세션 프로세스를 띄우기 직전에 어댑터가 스스로 한다(`openSession`, agent-sessions FR-14).
+ * preflight는 cwd를 받지 않는다.
+ */
 export interface VerifyRunnableInput {
   executable: string
   cwd: string
   permission: Permission
   /** opencode의 방언 (opencode-v2 spec FR-3). claude는 null이다. 필수다 — `ResolvedRunSpec.dialect`와 같은 이유 */
   dialect: OpencodeDialect | null
-  /** 모델과 variant — 2.x는 variant를 `model#variant`로만 넘길 수 있어, 모델 없는 variant를 실행 전에 막는다 (FR-10) */
-  model: string | null
-  effort: string | null
-  /**
-   * 이어 갈 세션 — **launch 시점에 이미 아는 것만** (FR-14). 앞 턴이 아직 돌고 있어 세션이 없으면 null이다(그 세션은 지금
-   * 쓰이는 중이라 없을 수 없다). 2.x의 `--session`은 없는 id로 새 세션을 만들 수 있어 실행 전에 있는지 본다.
-   */
-  resumeSessionId: string | null
 }
 
 export interface SpawnSpec {
@@ -118,11 +113,9 @@ export interface AgentAdapter {
    */
   parsePlanUsage?(line: string): Omit<PlanUsage, 'observedAt'> | null
   /**
-   * preflight를 통과한 뒤, 실제로 쓸 cwd와 권한으로 마지막 확인을 한다.
-   *
-   * **필요한 어댑터만 구현한다.** claude는 권한 플래그를 우리가 전부 소유하므로
-   * 합쳐질 남의 설정이 없다. OpenCode는 설정이 병합되고 그중 일부는 우리가
-   * 이길 수 없어(설계 §2-3) 이 단계가 필요하다.
+   * 실제로 쓸 cwd와 권한으로 하는 마지막 확인. **실행 서비스가 부르지 않는다** — 어댑터가 세션 프로세스를 띄우기 직전에 스스로
+   * 부른다(`openSession`, agent-sessions FR-14). 필요한 어댑터만 구현한다: claude는 권한 플래그를 우리가 전부 소유하므로 합쳐질
+   * 남의 설정이 없다. OpenCode는 설정이 병합되고 그중 일부는 우리가 이길 수 없다.
    */
   verifyRunnable?(input: VerifyRunnableInput): Promise<PreflightResult>
   /**

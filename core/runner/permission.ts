@@ -146,6 +146,9 @@ const rule = (action: string, effect: OpencodeRule['effect']): OpencodeRule => (
  */
 const OPENCODE_V2_READ_ACTIONS = ['read', 'grep', 'glob', 'webfetch', 'websearch']
 
+/** 전체 허용에서도 없는 2.x 도구 — 세션에 매달 수 없거나(subagent) 답할 사람이 없다(question) */
+export const OPENCODE_V2_FULL_DENIED = ['subagent', 'question'] as const
+
 /**
  * 권한 단계를 opencode 2.x의 규칙 목록으로 바꾼다 (opencode-v2 spec FR-4).
  *
@@ -154,10 +157,13 @@ const OPENCODE_V2_READ_ACTIONS = ['read', 'grep', 'glob', 'webfetch', 'websearch
  *
  * - `edit` 하나가 edit·write 두 도구를 연다(실측). 편집 허용에도 `shell`·`execute`는 없다 (전체 설계 §7).
  * - one-desk MCP 도구는 action이 `<서버>_<도구>`다 — 와일드카드로 그 서버만 연다(1.x의 `ONE_DESK_MCP_KEY`와 같은 모양).
- * - 전체 허용은 `* allow` 하나다. `--auto`를 붙이지 않는다(FR-7) — 권한의 출처가 이 목록 하나다.
+ * - 전체 허용은 `* allow`에 **`subagent`·`question` 둘만 뺀다**(`docs/sdlc/agent-sessions/` spec FR-7a·§7의 9, 2026-12-16 사용자 결정).
+ *   2.x의 `subagent`는 백그라운드라 부모의 턴이 끝난 뒤에 끝을 알리는 줄 없이 부모의 글이 온다 — 턴에 매달 수 없다.
+ *   `question`은 물을 사람이 없어 어차피 실패하는 도구다. deny는 그 도구를 모델에게서 지운다(셸·편집은 그대로 — 실측).
+ *   권한을 넓히는 것이 아니라 좁히는 것이다. `--auto`를 붙이지 않는다(FR-7) — 권한의 출처가 이 목록 하나다.
  */
 export function opencodeV2Rules(permission: Permission): OpencodeRule[] {
-  if (permission === 'full') return [rule('*', 'allow')]
+  if (permission === 'full') return [rule('*', 'allow'), ...OPENCODE_V2_FULL_DENIED.map((action) => rule(action, 'deny'))]
   const rules = [
     rule('*', 'deny'),
     ...OPENCODE_V2_READ_ACTIONS.map((action) => rule(action, 'allow')),

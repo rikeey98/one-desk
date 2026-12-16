@@ -14,7 +14,7 @@ import { asLinuxPackage, USER_LD_LIBRARY_PATH } from '../fixtures/linuxPackageEn
 
 const input: VerifyRunnableInput = {
   executable: '/bin/opencode', cwd: '/tmp/work', permission: 'edit',
-  dialect: 'v1', model: null, effort: null, resumeSessionId: null
+  dialect: 'v1'
 }
 
 /** 우리가 edit 권한으로 보내는 것 — 긍정 확인은 이것이 그대로 돌아와야 통과한다 */
@@ -239,7 +239,7 @@ describe('2.x 확인기 (opencode-v2 spec FR-8·8a·10·14)', () => {
 
   const v2Input = (over: Partial<VerifyRunnableInput> = {}): VerifyRunnableInput => ({
     executable: realFile(), cwd: '/tmp/work', permission: 'read_only',
-    dialect: 'v2', model: null, effort: null, resumeSessionId: null, ...over
+    dialect: 'v2', ...over
   })
 
   const ok = (stdout: string): CliResult => ({ exitCode: 0, stdout, stderr: '' })
@@ -322,54 +322,11 @@ describe('2.x 확인기 (opencode-v2 spec FR-8·8a·10·14)', () => {
     expect(exec).toHaveBeenCalledTimes(3)
   })
 
-  it('variant만 있고 모델이 없으면 묻기 전에 막는다 (FR-10)', async () => {
+  it('묻는 것은 한 번이다 — 세션이 있는지는 보지 않는다 (없는 세션은 session/load가 거부한다, agent-sessions plan 5단계)', async () => {
     const exec = execWith({ agents: goodAgents('read_only') })
-    const result = await createOpencodeV2Verifier(exec).verify(v2Input({ effort: 'high' }), {})
-    expect(result.ok).toBe(false)
-    expect(result.reason).toContain('모델')
-    expect(exec).not.toHaveBeenCalled()
-  })
-
-  describe('이어 가는 턴의 세션 (FR-14)', () => {
-    const MISSING: CliResult = {
-      exitCode: 1,
-      stdout: '{"_tag":"SessionNotFoundError","sessionID":"ses_x","message":"Session not found: ses_x"}',
-      stderr: 'HTTP 404 Not Found'
-    }
-
-    it('세션이 있으면 통과하고, 사설 서버로 그 id를 묻는다', async () => {
-      const exec = execWith({ agents: goodAgents('read_only'), session: ok('{"data":{"id":"ses_x"}}') })
-      const result = await createOpencodeV2Verifier(exec).verify(v2Input({ resumeSessionId: 'ses_x' }), {})
-      expect(result).toEqual({ ok: true })
-      expect(exec.mock.calls[1]![0].args).toEqual(['api', '--standalone', 'session.get', '--param', 'sessionID=ses_x'])
-    })
-
-    it('세션이 없으면 실행을 막는다 — 2.3.2는 없는 id로 새 세션을 만든다', async () => {
-      const exec = execWith({ agents: goodAgents('read_only'), session: MISSING })
-      const result = await createOpencodeV2Verifier(exec).verify(v2Input({ resumeSessionId: 'ses_x' }), {})
-      expect(result.ok).toBe(false)
-      expect(result.reason).toContain('이어받을 세션이 없습니다')
-    })
-
-    it('세션 조회가 다른 이유로 실패해도 막는다', async () => {
-      const exec = execWith({ agents: goodAgents('read_only'), session: { exitCode: null, stdout: '', stderr: '' } })
-      const result = await createOpencodeV2Verifier(exec).verify(v2Input({ resumeSessionId: 'ses_x' }), {})
-      expect(result.ok).toBe(false)
-      expect(result.reason).toContain('확인하지 못했습니다')
-    })
-
-    it('확인할 수 없는 바이너리도 세션은 본다', async () => {
-      const exec = execWith({ agents: UNVERIFIABLE, session: MISSING })
-      const result = await createOpencodeV2Verifier(exec).verify(v2Input({ permission: 'full', resumeSessionId: 'ses_x' }), {})
-      expect(result.ok).toBe(false)
-      expect(result.reason).toContain('이어받을 세션이 없습니다')
-    })
-
-    it('이을 세션이 없으면 묻지 않는다', async () => {
-      const exec = execWith({ agents: goodAgents('read_only') })
-      await createOpencodeV2Verifier(exec).verify(v2Input(), {})
-      expect(exec).toHaveBeenCalledTimes(1)
-    })
+    await createOpencodeV2Verifier(exec).verify(v2Input(), {})
+    expect(exec).toHaveBeenCalledTimes(1)
+    expect(exec.mock.calls[0]![0].args).toEqual(['debug', 'agents', '--standalone'])
   })
 })
 
@@ -394,7 +351,7 @@ describe('opencodeAdapter.verifyRunnable — 기본 probe', () => {
     try {
       // cwd는 지우지 않는 곳을 준다 — 자식이 잡으면 Windows에서 rmSync가 EBUSY로 죽는다.
       const result = await opencodeAdapter.verifyRunnable({
-        executable: file, cwd: tmpdir(), permission: 'edit', dialect: 'v1', model: null, effort: null, resumeSessionId: null
+        executable: file, cwd: tmpdir(), permission: 'edit', dialect: 'v1'
       })
       expect(result.ok).toBe(false)
       expect(result.reason).toContain('webfetch')
@@ -422,7 +379,7 @@ describe('opencodeAdapter.verifyRunnable — 기본 probe', () => {
     try {
       const started = Date.now()
       const result = await opencodeAdapter.verifyRunnable({
-        executable: file, cwd: tmpdir(), permission: 'read_only', dialect: 'v2', model: null, effort: null, resumeSessionId: null
+        executable: file, cwd: tmpdir(), permission: 'read_only', dialect: 'v2'
       })
       expect(result).toEqual({ ok: true })
       expect(Date.now() - started).toBeLessThan(10_000)

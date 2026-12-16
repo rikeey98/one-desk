@@ -12,10 +12,11 @@ import type { GroupKiller } from '../wsl/kill'
 import type { RunEvent, RunEventInit, RunUsage } from '@shared/events'
 import { emptyUsage } from './adapters/common'
 import type { PlanUsage } from '@shared/models'
-import type { Provision, SessionLauncher } from './session/types'
-import type { McpRunConfig } from './types'
+import type { AgentSession, Provision, SessionLauncher, SessionSpec, SignatureInput, TurnEnd, TurnSink, TurnSpec } from './session/types'
+import type { AgentAdapter, McpRunConfig } from './types'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
+const FAKE_OPENCODE = resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures/fake-opencode.mjs')
 const FAKE = resolve(HERE, 'fixtures/fake-claude.mjs')
 
 /** close가 **끝난** 원본 로그의 경로. 아래 껍데기가 적는다 */
@@ -44,7 +45,7 @@ vi.mock('./logWriter', async (importOriginal) => {
 })
 
 function makeManager(
-  extra: Partial<Pick<RunManagerOptions, 'onError' | 'rawLogMaxBytes' | 'onPlanUsage' | 'killGroup' | 'killGroupSync' | 'sessionIdleMs' | 'interruptGraceMs'>> = {}
+  extra: Partial<Pick<RunManagerOptions, 'adapters' | 'onError' | 'rawLogMaxBytes' | 'onPlanUsage' | 'killGroup' | 'killGroupSync' | 'sessionIdleMs' | 'interruptGraceMs'>> = {}
 ) {
   const dir = mkdtempSync(resolve(tmpdir(), 'one-desk-run-'))
   const events: RunEvent[] = []
@@ -59,6 +60,34 @@ function makeManager(
     ...extra
   })
   return { manager, events, dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+/**
+ * 프로세스 없는 세션 — 턴이 무엇을 내고 어떻게 끝나는지를 그 자리에서 적는다. **manager의 규칙**(실패 이유 고르기·판정·방언
+ * 나르기)을 CLI의 모양과 떼어 본다. 세션이 줄을 어떻게 읽는지는 세션의 테스트가 본다.
+ */
+function scriptedAdapter(
+  play: (turn: TurnSpec, sink: TurnSink) => TurnEnd | Promise<TurnEnd>,
+  seen: { opened?: SessionSpec[]; signed?: SignatureInput[] } = {}
+): AgentAdapter {
+  return {
+    ...claudeCodeAdapter,
+    kind: 'opencode',
+    sessionSignature: (input) => {
+      seen.signed?.push(input)
+      return 'scripted'
+    },
+    openSession: async (opened): Promise<AgentSession> => {
+      seen.opened?.push(opened)
+      return {
+        pid: undefined,
+        runTurn: async (turn, sink) => play(turn, sink),
+        interrupt() {},
+        dispose() {},
+        onExit() {}
+      }
+    }
+  }
 }
 
 /** 준비할 것을 그대로 돌려주는 준비 — 무엇을 언제 불렀는지는 따로 보는 테스트가 적는다 */
@@ -991,20 +1020,32 @@ function withScript(script: FakeScript, managerOptions: Parameters<typeof makeMa
  * 판정과 실패 이유를 실제 spawn으로 본다 (spec FR-12·FR-13).
  */
 describe('RunManager — 판정과 실패 이유', () => {
-  const ocText = (text: string) => ({ type: 'text', sessionID: 'ses_x', part: { type: 'text', text } })
-  const ocError = (message: string) => ({
-    type: 'error', sessionID: 'ses_x',
-    error: { name: 'APIError', data: { message } }
-  })
-
-  it('opencode가 텍스트를 낸 뒤 exit 1로 끝나면 failed다', async () => {
-    const t = withScript({ lines: [ocText('중간까지 했습니다')], exitCode: 1 })
+  /** 프로세스 없는 opencode 세션 하나로 한 턴을 돌린다 */
+  async function played(
+    play: (turn: TurnSpec, sink: TurnSink) => TurnEnd, extra: { preEvents?: RunEventInit[] } = {}
+  ) {
+    const made = makeManager({ adapters: { 'claude-code': claudeCodeAdapter, opencode: scriptedAdapter(play) } })
     try {
-      const outcome = await t.run('opencode')
-      expect(outcome.status).toBe('failed')
-      // 결과 텍스트는 버리지 않는다 — 어디까지 했는지는 여전히 쓸모 있다.
-      expect(outcome.resultText).toBe('중간까지 했습니다')
-    } finally { t.cleanup() }
+      const outcome = await made.manager.start({
+        ...spec('judge'), agentKind: 'opencode', dialect: 'v1', ...(extra.preEvents ? { preEvents: extra.preEvents } : {})
+      })
+      return { outcome, events: made.events }
+    } finally { made.cleanup() }
+  }
+  const text = (turn: TurnSpec, value: string): RunEventInit => ({ type: 'text', runId: turn.runId, at: 1, text: value })
+  const error = (turn: TurnSpec, message: string): RunEventInit => ({ type: 'error', runId: turn.runId, at: 1, message })
+  const reported = (status: 'failed' | null, stderr = ''): TurnEnd => ({ kind: 'reported', status, exitCode: null, stderr })
+
+  it('글을 낸 뒤 턴 도중 죽은 세션은 failed다 — 그 글은 기록에 남는다', async () => {
+    const { outcome, events } = await played((turn, sink) => {
+      sink.event(text(turn, '중간까지 했습니다'), false)
+      return { kind: 'died', exitCode: 1, stderr: '' }
+    })
+    expect(outcome.status).toBe('failed')
+    expect(outcome.exitCode).toBe(1)
+    // 끝났다고 말한 적이 없어 답은 없다 — 어디까지 했는지는 기록의 글이 말한다
+    expect(outcome.resultText).toBeNull()
+    expect(events.some((e) => e.type === 'text' && e.text === '중간까지 했습니다')).toBe(true)
   })
 
   it('claude가 성공 result를 낸 뒤 프로세스가 비정상 종료해도 그 턴은 succeeded다', async () => {
@@ -1030,18 +1071,24 @@ describe('RunManager — 판정과 실패 이유', () => {
     } finally { t.cleanup() }
   })
 
-  it('실패하면 errorMessage는 마지막 error 이벤트의 메시지다 — stderr보다 먼저다', async () => {
-    // json 모드의 opencode는 오류를 stderr가 아니라 stdout의 error 줄로 낸다.
-    const t = withScript({
-      lines: [ocError('첫 오류'), ocText('중간'), ocError('Error from provider: 403')],
-      stderr: 'stderr에 남은 것',
-      exitCode: 1
+  it('실패하면 errorMessage는 세션이 실패 이유라고 한 마지막 error 이벤트의 글이다 — stderr보다 먼저다', async () => {
+    // opencode는 오류를 stderr가 아니라 프로토콜로 말한다 — 세션이 그 글을 실패 이유로 넘긴다.
+    const { outcome } = await played((turn, sink) => {
+      sink.event(error(turn, '첫 오류'), true)
+      sink.event(text(turn, '중간'), false)
+      sink.event(error(turn, 'Error from provider: 403'), true)
+      return reported('failed', 'stderr에 남은 것')
     })
-    try {
-      const outcome = await t.run('opencode')
-      expect(outcome.status).toBe('failed')
-      expect(outcome.errorMessage).toBe('Error from provider: 403')
-    } finally { t.cleanup() }
+    expect(outcome.status).toBe('failed')
+    expect(outcome.errorMessage).toBe('Error from provider: 403')
+  })
+
+  it('세션이 실패 이유가 아니라고 한 error 이벤트는 stderr를 가리지 않는다', async () => {
+    const { outcome } = await played((turn, sink) => {
+      sink.event(error(turn, '경고일 뿐'), false)
+      return reported('failed', 'stderr에 남은 것')
+    })
+    expect(outcome.errorMessage).toBe('stderr에 남은 것')
   })
 
   it('claude의 MCP 연결 경고는 실패 이유가 되지 않는다 — 진짜 원인(stderr)을 가리면 안 된다', async () => {
@@ -1069,22 +1116,21 @@ describe('RunManager — 판정과 실패 이유', () => {
     } finally { t.cleanup() }
   })
 
-  it('error 이벤트가 없으면 errorMessage는 stderr 앞 2000자다', async () => {
-    const t = withScript({ lines: [], stderr: 'x'.repeat(2500), exitCode: 1 })
-    try {
-      const outcome = await t.run('opencode')
-      expect(outcome.errorMessage).toBe('x'.repeat(2000))
-    } finally { t.cleanup() }
+  it('error 이벤트가 없으면 errorMessage는 세션이 쥔 stderr다', async () => {
+    // 앞 2000자만 쥐는 것은 세션의 일이다(`collectStderr`)
+    const { outcome } = await played(() => reported('failed', 'x'.repeat(2000)))
+    expect(outcome.errorMessage).toBe('x'.repeat(2000))
   })
 
   it('성공이면 error 이벤트가 있어도 errorMessage를 채우지 않는다', async () => {
-    // claude의 MCP 연결 실패처럼 run을 실패시키지 않는 경고가 error로 온다.
-    const t = withScript({ lines: [ocError('경고일 뿐'), ocText('다 했습니다')], exitCode: 0 })
-    try {
-      const outcome = await t.run('opencode')
-      expect(outcome.status).toBe('succeeded')
-      expect(outcome.errorMessage).toBeNull()
-    } finally { t.cleanup() }
+    const { outcome } = await played((turn, sink) => {
+      sink.event(error(turn, '경고일 뿐'), true)
+      sink.event({ type: 'result', runId: turn.runId, at: 2, status: 'succeeded', resultText: '다 했습니다', sessionId: 's', needsAnswer: false }, false)
+      return reported(null)
+    })
+    expect(outcome.status).toBe('succeeded')
+    expect(outcome.resultText).toBe('다 했습니다')
+    expect(outcome.errorMessage).toBeNull()
   })
 
   it('spawn조차 못 하면 그 오류가 실패 이유다', async () => {
@@ -1113,13 +1159,10 @@ describe('RunManager — 판정과 실패 이유', () => {
   it('실행 전에 흘린 error(preEvents)는 실패 이유가 되지 않는다', async () => {
     // 맥락 파일을 못 읽었다는 알림은 run을 실패시키지 않는 경고다 (core/execution.ts).
     // 이것이 실패 이유 자리를 차지하면 진짜 원인(stderr)이 가려진다.
-    const t = withScript({ lines: [], stderr: '진짜 원인', exitCode: 1 })
-    try {
-      const outcome = await t.run('opencode', {
-        preEvents: [{ type: 'error', runId: 'r-judge', at: 0, message: '맥락 파일을 읽을 수 없어 빠졌습니다' }]
-      })
-      expect(outcome.errorMessage).toBe('진짜 원인')
-    } finally { t.cleanup() }
+    const { outcome } = await played(() => reported('failed', '진짜 원인'), {
+      preEvents: [{ type: 'error', runId: 'r-judge', at: 0, message: '맥락 파일을 읽을 수 없어 빠졌습니다' }]
+    })
+    expect(outcome.errorMessage).toBe('진짜 원인')
   })
 })
 
@@ -1345,33 +1388,103 @@ describe('mergeUsage', () => {
 })
 
 describe('manager는 방언을 나르기만 한다 (opencode-v2 FR-3)', () => {
-  it('StartSpec의 dialect가 어댑터의 buildCommand에 그대로 도착한다', async () => {
-    // 이 한 줄이 빠지면 opencode 어댑터가 방언을 모른 채 명령을 만든다 — 2.x에 1.x의 권한 통로를 쓰면 권한이 무시된다.
-    const dir = mkdtempSync(resolve(tmpdir(), 'one-desk-run-'))
-    const seen: unknown[] = []
-    const manager = createRunManager({
-      adapters: {
-        'claude-code': claudeCodeAdapter,
-        opencode: {
-          ...opencodeAdapter,
-          buildCommand: (built) => {
-            seen.push(built.dialect)
-            // 가짜 CLI로 곧바로 끝낸다 — 여기서 보는 것은 인자가 도착했는가뿐이다
-            return { cmd: process.execPath, args: [FAKE, '--scenario', 'ok'], env: { ...process.env } as Record<string, string>, cwd: process.cwd() }
-          }
-        }
-      },
-      logDir: dir,
-      onEvent: () => {},
-      onError: consoleErrorSink,
-      onPlanUsage: () => {},
-      sessionIdleMs: () => 0
-    })
+  it('StartSpec의 dialect가 서명과 세션을 띄우는 자리에 그대로 도착한다', async () => {
+    // 이 한 줄이 빠지면 opencode 어댑터가 방언을 모른 채 프로세스를 띄운다 — 2.x에 1.x의 권한 통로를 쓰면 권한이 무시된다.
+    const seen = { opened: [] as SessionSpec[], signed: [] as SignatureInput[] }
+    const adapter = scriptedAdapter(() => ({ kind: 'reported', status: 'failed', exitCode: null, stderr: '' }), seen)
+    const made = makeManager({ adapters: { 'claude-code': claudeCodeAdapter, opencode: adapter } })
     try {
-      await manager.start({ ...spec('ok'), agentKind: 'opencode', dialect: 'v2', extraArgs: undefined })
-      expect(seen).toEqual(['v2'])
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+      await made.manager.start({ ...spec('ok'), agentKind: 'opencode', dialect: 'v2', model: 'opencode/big-pickle', effort: 'high' })
+      expect(seen.signed.map((s) => s.dialect)).toEqual(['v2'])
+      expect(seen.opened.map((s) => s.dialect)).toEqual(['v2'])
+      expect(seen.opened[0]).toMatchObject({ agentKind: 'opencode', permission: 'edit', conversationId: 'c-ok' })
+    } finally { made.cleanup() }
+  })
+})
+
+/**
+ * opencode도 대화마다 프로세스 하나다 (`docs/sdlc/agent-sessions/` FR-2·8·14). 진짜 어댑터와 가짜 `opencode acp`로 본다 —
+ * 실행 직전 확인(`debug config`)부터 세션까지 실제로 띄운다. 가짜는 `.mjs`라 런처(node)를 물린다(e2e 드라이버와 같다).
+ */
+describe('RunManager — opencode 세션', () => {
+  const LAUNCHER = { ONE_DESK_AGENT_LAUNCHER: process.execPath }
+  const turnOf = (runId: string, extra: Partial<ReturnType<typeof spec>> & { prompt?: string } = {}) => ({
+    ...spec('oc'), runId, conversationId: 'c-oc', agentKind: 'opencode' as const, dialect: 'v1' as const,
+    executable: FAKE_OPENCODE, extraArgs: undefined, ...extra
+  })
+  function keeping() {
+    const made = makeManager({ sessionIdleMs: () => 60_000 })
+    return { ...made, cleanup: () => { made.manager.cancelAll(); made.cleanup() } }
+  }
+  const pidIn = (text: string | null) => /pid:(\d+)/.exec(text ?? '')?.[1]
+
+  it('두 턴이 한 프로세스에서 돌고, 세션 id와 그 턴의 비용이 남는다', async () => {
+    const { manager, cleanup } = keeping()
+    try {
+      await withEnv({ ...LAUNCHER, ONE_DESK_FAKE_PID: '1' }, async () => {
+        const first = await manager.start(turnOf('r-1'))
+        expect(first).toMatchObject({ status: 'succeeded', externalSessionId: 'ses_fake000000000000000000000', exitCode: null, errorMessage: null })
+        expect(first.resultText).toContain('가짜 OpenCode가 처리했습니다')
+        expect(manager.liveSessions()).toEqual({ busy: 0, idle: 1 })
+
+        const second = await manager.start(turnOf('r-2'))
+        expect(pidIn(second.resultText)).toBeDefined()
+        expect(pidIn(second.resultText)).toBe(pidIn(first.resultText))
+        // 가짜의 누적 비용은 0.02다 — 턴의 몫만 적는다
+        expect(first.usage?.costUsd).toBeCloseTo(0.01)
+        expect(second.usage?.costUsd).toBeCloseTo(0.01)
+        expect(second.usage).toMatchObject({ inputTokens: 3815, outputTokens: 31, contextTokens: 3877, contextWindow: 200000 })
+      })
+    } finally { cleanup() }
+  })
+
+  it('취소는 도는 턴만 멈춘다 — 프로세스는 남아 다음 턴을 받는다', async () => {
+    const { manager, events, cleanup } = keeping()
+    try {
+      await withEnv({ ...LAUNCHER, ONE_DESK_FAKE_PID: '1' }, async () => {
+        const running = manager.start(turnOf('r-1', { prompt: '[오래] 돌아라' }))
+        await vi.waitFor(() => expect(events.some((e) => e.runId === 'r-1' && e.type === 'tool_result')).toBe(true), { timeout: 15_000 })
+        manager.cancel('r-1')
+        const canceled = await running
+        expect(canceled).toMatchObject({ status: 'canceled', errorMessage: null })
+        expect(manager.liveSessions()).toEqual({ busy: 0, idle: 1 })
+
+        const next = await manager.start(turnOf('r-2', { prompt: '이어서' }))
+        expect(next.status).toBe('succeeded')
+        expect(next.resultText).toContain('이어서')
+        expect(manager.liveSessions()).toEqual({ busy: 0, idle: 1 })
+      })
+    } finally { cleanup() }
+  }, 30_000)
+
+  it('모델과 variant가 턴마다 프로세스에 닿는다 — 모델이 바뀌어도 다시 띄우지 않는다', async () => {
+    const { manager, cleanup } = keeping()
+    try {
+      await withEnv({ ...LAUNCHER, ONE_DESK_FAKE_PID: '1' }, async () => {
+        const first = await manager.start(turnOf('r-1', { model: 'opencode/big-pickle', effort: 'high' } as never))
+        const second = await manager.start(turnOf('r-2', { model: 'opencode/beam-free' } as never))
+        expect(first.status).toBe('succeeded')
+        expect(second.status).toBe('succeeded')
+        expect(pidIn(second.resultText)).toBe(pidIn(first.resultText))
+        // 없는 variant는 그 턴만 실패한다 — 프로세스는 남는다
+        const third = await manager.start(turnOf('r-3', { effort: 'ultra' } as never))
+        expect(third).toMatchObject({ status: 'failed', errorMessage: '이 모델의 variant는 low · medium · high입니다 — ultra은(는) 없습니다.' })
+        expect(manager.liveSessions()).toEqual({ busy: 0, idle: 1 })
+      })
+    } finally { cleanup() }
+  })
+
+  it('실행 직전 확인이 막으면 프로세스를 띄우지 않고 그 글로 실패한다 (FR-14)', async () => {
+    // 가짜의 `debug config`는 받은 OPENCODE_PERMISSION을 그대로 돌려준다 — 방언이 2.x면 확인이 `debug agents`를 묻고,
+    // 1.x 가짜는 그것을 모른다(배열이 아닌 답) → 확인이 막는다
+    const { manager, cleanup } = keeping()
+    try {
+      await withEnv(LAUNCHER, async () => {
+        // 띄우지 못한 턴은 시작이 그 글로 거부된다 — 실행 서비스가 그 글을 실패 이유로 적는다
+        await expect(manager.start(turnOf('r-1', { dialect: 'v2' } as never)))
+          .rejects.toThrow('OpenCode의 권한을 확인하지 못했습니다')
+        expect(manager.liveSessions()).toEqual({ busy: 0, idle: 0 })
+      })
+    } finally { cleanup() }
   })
 })

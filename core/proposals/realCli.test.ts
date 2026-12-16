@@ -82,7 +82,7 @@ async function turn(userPrompt: string): Promise<{ tools: string[]; proposals: n
   const p = await prepareInTurn(host, {
     runId: root.id, rootRunId: root.id, workspaceId, permission: 'read_only', agentKind: 'claude-code', dialect: null, env: HOST_ENV
   })
-  const prompt = assemblePrompt({ repos: [repo], issues: [], memos: [], assets: [], userPrompt, proposeIssue: true })
+  const prompt = assemblePrompt({ repos: [repo], issues: [], memos: [], assets: [], userPrompt, proposeIssue: true, slashCommands: true })
   const { args } = claudeCodeAdapter.buildCommand({
     runId: root.id, cwd: dir, model: null, effort: null, permission: 'read_only', prompt, resumeSessionId: null,
     executable: 'claude', mcp: { serverName: MCP_SERVER_NAME, configFile: p.configFile, token: p.token, url: p.url },

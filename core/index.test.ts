@@ -1307,6 +1307,8 @@ describe('core.workspaces.checkAgents', () => {
         const dataDir = makeDataDir()
         const script = join(dataDir, 'fake-opencode.mjs')
         writeFileSync(script, readFileSync(FAKE_OPENCODE, 'utf8'), { mode: 0o755 })
+        // 가짜의 acp 모드는 옆 파일이다 — 같이 옮긴다(상대 경로로 불러온다)
+        writeFileSync(join(dataDir, 'fake-opencode-acp.mjs'), readFileSync(join(dirname(FAKE_OPENCODE), 'fake-opencode-acp.mjs'), 'utf8'))
         const vars = { ONE_DESK_AGENT_LAUNCHER: process.execPath, ONE_DESK_FAKE_STEP_MS: '1', ...env }
         const previous = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]))
         Object.assign(process.env, vars)

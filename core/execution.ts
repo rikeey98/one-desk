@@ -8,7 +8,7 @@ import type { FileService, ResolvedMentions } from './files/service'
 import type { FinishRunInput, RunRepository } from './db/repositories/run'
 import type { RunManager } from './runner/manager'
 import type { RunQueue } from './runner/queue'
-import type { McpRunConfig, OpencodeDialect, PreflightResult, VerifyRunnableInput } from './runner/types'
+import type { McpRunConfig, OpencodeDialect, PreflightResult } from './runner/types'
 import type { Provision } from './runner/session/types'
 import { MCP_SERVER_NAME, type McpHost } from './mcp/host'
 import { consoleErrorSink, NotFoundError, type ErrorSink } from './errors'
@@ -52,14 +52,6 @@ export interface ExecutionOptions {
   onError?: ErrorSink
   /** cwd까지 받는다 — 판정이 repo(실행 환경)마다 다르다 (wsl-support FR-13) */
   resolveExecutable: (agentKind: AgentKind, workspaceId: string, cwd: string) => Promise<PreflightResult>
-  /**
-   * preflight 뒤 마지막 확인. 어댑터가 구현했을 때만 불린다.
-   * 실행 파일 탐색과 달리 cwd와 권한이 있어야 하는 검사라 자리가 따로다.
-   */
-  verifyRunnable?: (
-    agentKind: AgentKind,
-    input: VerifyRunnableInput
-  ) => Promise<PreflightResult>
   /** run 행이 바뀔 때마다 불린다. 시작 이후의 상태 변화는 이 경로로만 알 수 있다. */
   onRunUpdate?: (run: Run) => void
   /** 테스트에서 가짜 CLI를 주입하는 통로 */
@@ -153,7 +145,7 @@ export function createExecutionService(opts: ExecutionOptions) {
    * run마다 준비하고 포기하는 모든 자리에서 폐기했다(한 자리라도 빠지면 끝난 run의 토큰이 살았다). 지금 폐기하는 자리는
    * 프로세스가 끝나는 한 곳이다.
    *
-   * 순서는 실행 직전 확인 → MCP → WSL 런처다. 확인되지 않은 프로세스가 포트를 열게 하지 않는다.
+   * 순서는 MCP → WSL 런처다. 실행 직전 확인(opencode)은 이 뒤, 어댑터가 프로세스를 띄우기 직전에 스스로 한다(FR-14).
    */
   function provisionFor(input: {
     workspaceId: string
@@ -162,15 +154,9 @@ export function createExecutionService(opts: ExecutionOptions) {
     permission: Permission
     dialect: OpencodeDialect | null
     env: ProcessEnvSpec
-    verify: VerifyRunnableInput
   }): Provision {
     return {
       async prepare(instanceId) {
-        if (opts.verifyRunnable) {
-          const verified = await opts.verifyRunnable(input.agentKind, input.verify)
-          if (!verified.ok) throw new Error(verified.reason ?? '실행 전 확인에 실패했습니다.')
-        }
-
         let mcp: McpRunConfig | null = null
         if (opts.mcp) {
           try {
@@ -356,18 +342,14 @@ export function createExecutionService(opts: ExecutionOptions) {
       executable: spec.executable,
       dialect: spec.dialect,
       env: spec.env,
-      // 이 한 줄이 빠지면 MCP가 통째로 꺼진다. 실행 직전 확인은 **지금 고른 세션**으로 한다 — 앞 턴이 끝난 뒤라 정확하다
+      // 이 한 줄이 빠지면 MCP가 통째로 꺼진다
       provision: provisionFor({
         workspaceId: spec.workspaceId,
         rootRunId: spec.conversationId,
         agentKind: spec.agentKind,
         permission: spec.permission,
         dialect: spec.dialect,
-        env: spec.env,
-        verify: {
-          executable: spec.executable, cwd: spec.cwd, permission: spec.permission, dialect: spec.dialect,
-          model: spec.model, effort: spec.effort, resumeSessionId
-        }
+        env: spec.env
       }),
       timeoutMs: spec.timeoutMs,
       // 세션 id를 도는 중에 남긴다 (spec FR-16). 종료 기록만 기다리면 첫 턴이 도는 중
@@ -484,7 +466,9 @@ export function createExecutionService(opts: ExecutionOptions) {
       repos, issues, memos, assets: resolved, userPrompt: spec.userPrompt,
       files: mentions.files.map((f) => ({ repoName: f.repoName, path: f.path, content: f.content })),
       resolvedMentions: mentions.resolvedStarts,
-      proposeIssue: spec.proposeIssue
+      proposeIssue: spec.proposeIssue,
+      // opencode에는 슬래시 커맨드를 맨 앞에 두지 않는다 (agent-sessions FR-19)
+      slashCommands: spec.agentKind !== 'opencode'
     })
     // 기록은 멘션마다 한 행이다 (FR-15). 요청의 맥락에는 file이 올 수 없다(collectContext가 막는다).
     const context: ContextItemRef[] = [

@@ -18,8 +18,8 @@ import { waitConvStatus } from './dock'
  * 거기에만 있고 정규화 로그(`stream.jsonl`)에는 없다(E1·E3). 가짜 CLI의 출력은 결정적이라 같은 작업
  * 디렉토리에서 한 번 더 돌려 기대값을 만든다.
  *
- * opencode 쪽은 `--thinking` 배선을 잡는다 — 가짜 opencode는 그 플래그가 있을 때만 생각 줄을 낸다(실제
- * run 루프처럼, plan 다듬은 것 6). 어댑터가 플래그를 빼면 `생각 · 2초`가 없다.
+ * opencode 쪽은 `opencode acp`의 줄(조각·도구 세 줄)이 같은 화면이 되는지를 본다 (docs/sdlc/agent-sessions/ FR-20).
+ * 가짜 opencode는 생각 조각 둘을 2초 간격으로 낸다 — ACP는 생각의 시각을 주지 않아 첫·마지막 조각으로 잰다.
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -170,8 +170,8 @@ describe('대화가 버리던 데이터', () => {
 
     await turn.getByRole('button', { name: '자세히' }).click()
 
-    // 생각 — opencode는 시각을 준다: CLI가 잰 정확한 시간이라 "약"이 없다(FR-40·48). 어댑터가
-    // `--thinking`을 빼면 가짜 opencode가 생각 줄을 내지 않아 이 줄이 없다(FR-21).
+    // 생각 — 첫 조각에서 마지막 조각까지를 우리가 잰 시간이라 "약"이 없다(FR-40·48, agent-sessions FR-20).
+    // 조각 둘이 생각 하나로 이어 붙는다.
     await turn.getByRole('button', { name: '생각 · 2초', exact: true }).click()
     expect(await turn.locator('.tl-reasoning-body').textContent())
       .toBe('만료 경계가 의심스럽다. **테스트부터** 돌려 본다.')
@@ -197,7 +197,8 @@ describe('대화가 버리던 데이터', () => {
 
     // 하위 에이전트 — OpenCode는 하위 세션의 활동을 내보내지 않는다. 카드는 그렇다고 말한다(FR-49).
     const card = turn.getByRole('button', { name: '하위 에이전트 로그인 흐름 조사' })
-    expect(await card.textContent()).toContain('34초 · claude-fake-5')
+    // 걸린 시간은 도구가 시작해서 끝날 때까지 우리가 잰 것이다 — ACP의 줄에는 시각이 없다. 가짜는 1.2초를 쉰다
+    expect(await card.textContent()).toContain('1초 · claude-fake-5')
     await card.click()
     await turn.getByText('OpenCode는 하위 에이전트의 활동을 보내지 않습니다')
       .waitFor({ state: 'visible', timeout: 5_000 })

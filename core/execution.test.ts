@@ -15,7 +15,7 @@ import { createRunQueue } from './runner/queue'
 import { claudeCodeAdapter } from './runner/adapters/claudeCode'
 import { createExecutionService, type ExecutionManager, type ExecutionOptions } from './execution'
 import type { AgentKind, Run } from '@shared/models'
-import type { PreflightResult, VerifyRunnableInput } from './runner/types'
+import type { PreflightResult } from './runner/types'
 import type { McpHost } from './mcp/host'
 import { consoleErrorSink, type ErrorSink } from './errors'
 import { createFileService, type FileService } from './files/service'
@@ -37,11 +37,6 @@ interface SetupOptions {
   mcp?: McpHost
   /** core가 삼킨 오류를 흘려보낼 곳을 재현하는 통로 */
   onError?: ErrorSink
-  /** 어댑터의 마지막 확인을 물리는 통로. 없으면 부르지 않는다 */
-  verifyRunnable?: (
-    agentKind: AgentKind,
-    input: VerifyRunnableInput
-  ) => Promise<PreflightResult>
   /** `@` 파일 참조의 해석 (docs/sdlc/input-triggers/). 없으면 멘션이 전부 중화된다 */
   files?: Pick<FileService, 'resolveMentions'>
   /** WSL 런처 (wsl-support FR-10). 없으면 WSL repo의 run은 시작 전에 실패한다 */
@@ -75,7 +70,6 @@ function setup(options: SetupOptions = {}) {
     db, runs, manager, queue,
     ...(options.mcp ? { mcp: options.mcp } : {}),
     ...(options.onError ? { onError: options.onError } : {}),
-    ...(options.verifyRunnable ? { verifyRunnable: options.verifyRunnable } : {}),
     ...(options.files ? { files: options.files } : {}),
     ...(options.wsl ? { wsl: options.wsl } : {}),
     home: homeId ? { workspaceId: homeId, cwd: homeCwd } : null,
@@ -108,35 +102,8 @@ describe('ExecutionService', () => {
     })
   }
 
-  it('실행 직전 확인(verifyRunnable)이 거부하면 프로세스를 띄우지 않고 실패로 끝난다', async () => {
-    const verifyRunnable = vi.fn(async () => ({
-      ok: false, reason: "bash 권한이 '물어보기'로 남아 있어 실행할 수 없습니다."
-    }))
-    const fake = fakeHost()
-    const local = setup({ verifyRunnable, mcp: fake.host })
-    try {
-      const run = await local.service.start({
-        workspaceId: local.workspaceId,
-        agentKind: 'opencode' as const,
-        cwd: process.cwd(),
-        permission: 'edit' as const,
-        userPrompt: '고쳐줘',
-        context: []
-      })
-      await vi.waitFor(() => expect(local.runs.get(run.id).status).toBe('failed'))
-
-      const saved = local.runs.get(run.id)
-      expect(saved.errorMessage).toContain('물어보기')
-      // 확인은 세션 프로세스를 띄울 때다 (agent-sessions FR-16a) — 슬롯을 받은 뒤라 시작 시각이 있다
-      expect(saved.startedAt).toBeTypeOf('number')
-      // 확인되지 않은 프로세스는 포트를 열지 않는다 — MCP 준비보다 확인이 먼저다
-      expect(fake.prepared).toEqual([])
-      expect(fake.turns).toEqual([])
-      await vi.waitFor(() => expect(local.queue.snapshot().running).toBe(0))
-    } finally {
-      rmSync(local.logDir, { recursive: true, force: true })
-    }
-  })
+  // 실행 직전 확인(opencode)은 실행 서비스의 일이 아니다 — 어댑터가 세션 프로세스를 띄우기 직전에 스스로 한다
+  // (agent-sessions FR-14, `opencode.session.test`). 띄우는 동안의 취소·실패는 manager의 테스트가 본다.
 
   describe('방언과 세션이 preflight에서 실행까지 흐른다 (opencode-v2 FR-3·FR-14)', () => {
     /** 받은 StartSpec을 적어 두고 곧바로 끝나는 manager */
@@ -161,12 +128,11 @@ describe('ExecutionService', () => {
       }
     }
 
-    it('preflight가 정한 방언이 실행 직전 확인과 manager.start에 그대로 도착한다', async () => {
+    it('preflight가 정한 방언이 manager.start에 그대로 도착한다', async () => {
       // 한 자리라도 null이나 다른 값으로 바뀌면 그 길만 2.x를 1.x 방식으로 띄운다 — 권한이 통째로 무시된다.
       const rec = recordingManager()
-      const verifyRunnable = vi.fn<(kind: AgentKind, input: VerifyRunnableInput) => Promise<PreflightResult>>(async () => ({ ok: true }))
       const local = setup({
-        manager: rec.manager, verifyRunnable,
+        manager: rec.manager,
         preflight: async () => ({ ok: true, executable: process.execPath, dialect: 'v2' })
       })
       try {
@@ -176,7 +142,6 @@ describe('ExecutionService', () => {
         })
         await vi.waitFor(() => expect(local.runs.get(run.id).status).toBe('succeeded'))
 
-        expect(verifyRunnable.mock.calls[0]![1]).toMatchObject({ dialect: 'v2', model: 'opencode/big-pickle', effort: 'high' })
         expect(rec.specs).toEqual([{ dialect: 'v2', resumeSessionId: null }])
       } finally {
         rmSync(local.logDir, { recursive: true, force: true })
@@ -202,12 +167,11 @@ describe('ExecutionService', () => {
       }
     })
 
-    it('이어 가는 턴은 고른 세션 id를 실행 직전 확인에 넘긴다', async () => {
-      // 2.x의 --session은 없는 id로 새 세션을 만들 수 있다 — 확인이 그 id를 받아야 실행 전에 막는다.
+    it('이어 가는 턴은 고른 세션 id를 manager.start에 넘긴다', async () => {
+      // 프로세스를 새로 띄우는 턴이 그 id로 세션을 이어받는다(`session/load`) — 없는 세션이면 agent가 거부한다.
       const rec = recordingManager()
-      const verifyRunnable = vi.fn<(kind: AgentKind, input: VerifyRunnableInput) => Promise<PreflightResult>>(async () => ({ ok: true }))
       const local = setup({
-        manager: rec.manager, verifyRunnable,
+        manager: rec.manager,
         preflight: async () => ({ ok: true, executable: process.execPath, dialect: 'v2' })
       })
       try {
@@ -220,19 +184,12 @@ describe('ExecutionService', () => {
         const second = await local.service.resume({ conversationId: first.id, permission: 'full', userPrompt: '이어서', context: [] })
         await vi.waitFor(() => expect(local.runs.get(second.id).status).toBe('succeeded'))
 
-        expect(verifyRunnable.mock.calls[0]![1]).toMatchObject({ resumeSessionId: null })
-        expect(verifyRunnable.mock.calls[1]![1]).toMatchObject({ resumeSessionId: 'ses-known', dialect: 'v2' })
+        expect(rec.specs[0]).toEqual({ dialect: 'v2', resumeSessionId: null })
         expect(rec.specs[1]).toEqual({ dialect: 'v2', resumeSessionId: 'ses-known' })
       } finally {
         rmSync(local.logDir, { recursive: true, force: true })
       }
     })
-  })
-
-  it('verifyRunnable이 없으면 그대로 진행한다', async () => {
-    // claude 어댑터는 구현하지 않는다. 기본 setup에는 통로가 없다.
-    const run = await startBase()
-    expect(ctx.runs.get(run.id).status).not.toBe('failed')
   })
 
   it('맥락에 담은 authored asset의 본문이 프롬프트에 실린다', async () => {
@@ -304,6 +261,20 @@ describe('ExecutionService', () => {
     expect(error!.message).toContain('사라짐')
     // run 자체는 실패시키지 않는다 — 나머지 맥락으로 할 수 있는 일이 있다.
     expect(ctx.runs.get(run.id).status).not.toBe('failed')
+  })
+
+  it('슬래시로 시작하는 지시는 claude에서만 커맨드 자리(맨 앞)에 선다 — opencode에서는 지시문이다 (agent-sessions FR-19)', async () => {
+    // opencode는 `/`로 시작하는 프롬프트를 제 커맨드로 돌리고, 모르는 커맨드면 모델을 부르지 않고 끝낸다 — 지시가 사라진다
+    const startAs = (agentKind: AgentKind) => ctx.service.start({
+      workspaceId: ctx.workspaceId, agentKind, cwd: process.cwd(), permission: 'edit',
+      userPrompt: '/review 고쳐줘', context: [{ type: 'issue', id: ctx.issueId }]
+    })
+    const claude = await startAs('claude-code')
+    expect(claude.assembledPrompt.startsWith('/review 고쳐줘')).toBe(true)
+
+    const opencode = await startAs('opencode')
+    expect(opencode.assembledPrompt.startsWith('/')).toBe(false)
+    expect(opencode.assembledPrompt).toContain('<task>\n/review 고쳐줘\n</task>')
   })
 
   it('맥락을 조립해 assembledPrompt에 담고 run을 저장한다', async () => {
@@ -1067,12 +1038,10 @@ describe('ExecutionService', () => {
     it('실행 파일을 확인하는 동안 취소하면 뒤 단계 없이 canceled로 끝난다', async () => {
       const gate = createGate<PreflightResult>()
       const ctrl = createPerRunManager()
-      // 뒤 단계가 불리는지 보려고 둘 다 물린다 — 취소된 run이 `opencode debug config`를
-      // 띄우거나 MCP 토큰을 받는 낭비가 없어야 한다.
-      const verifyRunnable = vi.fn(async () => ({ ok: true }))
+      // 뒤 단계가 불리는지 본다 — 취소된 run이 MCP 토큰을 받는 낭비가 없어야 한다.
       const fake = fakeHost()
       const local = setup({
-        manager: ctrl.manager, preflight: gate.wait, limit: 1, verifyRunnable, mcp: fake.host
+        manager: ctrl.manager, preflight: gate.wait, limit: 1, mcp: fake.host
       })
 
       const launching = startIn(local)
@@ -1088,7 +1057,6 @@ describe('ExecutionService', () => {
       // 시작한 적이 없다 — 대표 턴 규칙(FR-1)이 건너뛰는 "시작하지 못하고 취소된 턴"이다.
       expect(run.startedAt).toBeNull()
       expect(ctrl.started(id)).toBe(false)
-      expect(verifyRunnable).not.toHaveBeenCalled()
       expect(fake.prepared).toEqual([])
       expect(local.queue.snapshot()).toEqual({ running: 0, limit: 1, waiting: 0 })
       // 사용자가 스스로 한 일이고 이 대화에 다른 활성 턴이 없다 — 뿌리에 찍는다 (FR-8).
@@ -1096,42 +1064,8 @@ describe('ExecutionService', () => {
       rmSync(local.logDir, { recursive: true, force: true })
     })
 
-    // 아래 넷은 launch가 아니라 **세션 프로세스를 띄우는 동안**의 취소다 (agent-sessions FR-16a) — 실행 직전 확인과 MCP 준비가
-    // 그리로 옮겨 갔다. run은 이미 슬롯을 받아 running이고, 취소는 manager에 닿는다.
-    it('실행 직전 확인(verifyRunnable) 중에 취소하면 턴을 보내지 않고 canceled로 끝난다', async () => {
-      const gate = createGate<PreflightResult>()
-      const fake = fakeHost()
-      const local = setup({ verifyRunnable: gate.wait, mcp: fake.host })
-
-      const run = await startIn(local)
-      expect(run.status).toBe('running')
-      await vi.waitFor(() => expect(gate.entered()).toBe(true))
-
-      local.service.cancel(run.id)
-      gate.release({ ok: true })
-      await vi.waitFor(() => expect(local.runs.get(run.id).status).toBe('canceled'))
-
-      // 턴을 연 적이 없다 — 그 토큰으로는 아무것도 못 읽었다. 받은 토큰은 폐기됐다
-      expect(fake.turns).toEqual([])
-      await vi.waitFor(() => expect(fake.released).toEqual(fake.prepared))
-      expect(local.queue.snapshot().running).toBe(0)
-      rmSync(local.logDir, { recursive: true, force: true })
-    })
-
-    it('실행 직전 확인이 거부해도 취소 요청이 있으면 취소로 끝난다', async () => {
-      const gate = createGate<PreflightResult>()
-      const local = setup({ verifyRunnable: gate.wait })
-
-      const run = await startIn(local)
-      await vi.waitFor(() => expect(gate.entered()).toBe(true))
-      local.service.cancel(run.id)
-      gate.release({ ok: false, reason: "bash 권한이 '물어보기'로 남아 있습니다." })
-
-      await vi.waitFor(() => expect(local.runs.get(run.id).status).toBe('canceled'))
-      expect(local.runs.get(run.id).errorMessage).toBeNull()
-      rmSync(local.logDir, { recursive: true, force: true })
-    })
-
+    // 아래는 launch가 아니라 **세션 프로세스를 띄우는 동안**의 취소다 (agent-sessions FR-16a) — MCP 준비가 그리로 옮겨 갔다.
+    // run은 이미 슬롯을 받아 running이고, 취소는 manager에 닿는다.
     it('MCP 준비가 실패해도 취소 요청이 있으면 취소로 끝나고 토큰은 한 번만 폐기한다', async () => {
       const gate = createGate<void>()
       const fake = fakeHost()

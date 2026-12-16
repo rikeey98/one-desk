@@ -4,6 +4,7 @@
 // `.mcpServers.onedesk`를 하드코딩해 상수 하나 바뀌자 e2e가 통째로 깨졌고,
 // 단위 테스트는 전부 초록이었다.
 import { join } from 'node:path'
+import { runAcp } from './fake-opencode-acp.mjs'
 
 const sessionId = 'ses_fake000000000000000000000'
 const delay = Number(process.env.ONE_DESK_FAKE_DELAY_MS ?? 0)
@@ -30,6 +31,13 @@ function runV2(args) {
   if (has('--version')) {
     process.stdout.write(`opencode v${fakeVersion}\n`)
     process.exit(0)
+  }
+
+  // 세션 프로세스 — one-desk는 OpenCode와 `opencode acp`로 말한다 (docs/sdlc/agent-sessions/)
+  if (args[0] === 'acp') {
+    runAcp('v2', fakeVersion)
+    runV2.active = true
+    return
   }
 
   if (args[0] === 'debug' && args[1] === 'agents') {
@@ -151,6 +159,10 @@ function emitV2(input, thinking) {
   next(0)
 }
 
+// 1.x의 세션 프로세스 (docs/sdlc/agent-sessions/). 2.x는 위(runV2)가 맡았다
+const acpV1 = !runV2.active && process.argv.slice(2)[0] === 'acp'
+if (acpV1) runAcp('v1', '1.18.30')
+
 // `opencode debug config` 흉내. verifyRunnable이 실행 직전에 이걸 부른다 —
 // 여기서 NDJSON을 뱉으면 JSON.parse가 깨져 모든 run이 거부된다.
 if (process.argv.includes('debug') && process.argv.includes('config')) {
@@ -175,8 +187,8 @@ const at = () => Date.now()
 let prompt = ''
 process.stdin.on('data', (chunk) => { prompt += chunk })
 process.stdin.on('end', () => {
-  // 2.x 모드의 run은 위(runV2)가 맡았다 — 1.x의 줄을 같이 내지 않는다
-  if (runV2.active) return
+  // 2.x 모드의 run과 acp 모드는 위가 맡았다 — 1.x의 줄을 같이 내지 않는다
+  if (runV2.active || acpV1) return
   if (process.env.ONE_DESK_FAKE_SCRIPT === 'events') {
     runEvents()
     return

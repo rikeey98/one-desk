@@ -36,6 +36,13 @@ export interface AssembleInput {
    * 빠뜨려도 조용히 거짓으로 돈다(`resolveAgentPath`의 앱 기본값과 같은 이유). 판정은 `shouldProposeIssue`가 한다
    */
   proposeIssue: boolean
+  /**
+   * 이 agent가 지시문 맨 앞의 슬래시 커맨드를 받는가 (`docs/sdlc/agent-sessions/` spec FR-19). claude는 받는다 — 그래서 커맨드를
+   * 맨 앞에 둔다. **opencode는 아니다**: `opencode acp`는 `/`로 시작하는 프롬프트를 커맨드로 돌리고, 모르는 커맨드면 모델을
+   * 부르지 않고 턴을 끝낸다. OpenCode 슬래시 커맨드를 정식으로 들이기 전까지는 글자로 넘긴다(맥락이 앞에 오면 글자다).
+   * **필수다** — 선택이면 호출 자리가 빠뜨려도 조용히 컴파일되고 그 길의 지시가 사라진다.
+   */
+  slashCommands: boolean
 }
 
 /**
@@ -136,7 +143,7 @@ export function assemblePrompt(input: AssembleInput): string {
   // 위치는 그대로이고, `@`가 없으면 글자 하나 바뀌지 않는다.
   const userPrompt = rewriteMentions(input.userPrompt, new Set(input.resolvedMentions ?? []))
   const trimmedPrompt = userPrompt.trimStart()
-  if (trimmedPrompt.startsWith('/')) {
+  if (input.slashCommands && trimmedPrompt.startsWith('/')) {
     const slashParts = [trimmedPrompt]
     if (contextBlock) slashParts.push(contextBlock)
     slashParts.push(...guides(input))

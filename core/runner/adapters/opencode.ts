@@ -1,5 +1,7 @@
+import { statSync } from 'node:fs'
 import { access, constants, stat } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { execFile, type ChildProcess } from 'node:child_process'
 import { promisify } from 'node:util'
 import type {
@@ -20,6 +22,8 @@ import {
 } from './opencode.verify'
 import type { Permission } from '@shared/models'
 import type { RunEventInit } from '@shared/events'
+import { createAcpSession, type AcpCodec } from '../session/acpSession'
+import type { AgentSession, SessionDeps, SessionSpec, SignatureInput } from '../session/types'
 
 type RawEvent = RunEventInit
 
@@ -153,14 +157,11 @@ const FIRST_UNSUPPORTED_MAJOR = 3
 const MIN_SUPPORTED_V2: readonly [number, number, number] = [2, 0, 18]
 
 /**
- * 지원하는 가장 낮은 버전. `buildCommand`가 붙이는 옵션 중 가장 늦게 생긴 것이 정한다:
- * `--thinking`(늘 붙인다, conversation-events FR-21)은 1.1.50, 전체 허용의
- * `--dangerously-skip-permissions`는 **1.4.0**에서 생겼다(1.3.17의 `run.ts`에는 없다). 1.0.0부터
- * CLI가 yargs `.strict()`라 모르는 옵션이면 **이유 없이 도움말만** 찍고 exit 1로 끝난다 — 그래서
- * 실행 전에(preflight) 이유를 말하며 막는다(리뷰 반영 2026-09-27, 2026-10-02 1.4.0으로 올림).
- * 옵션을 하나 더 붙이면 그 옵션이 생긴 버전을 여기서 다시 본다.
+ * 지원하는 가장 낮은 1.x (`docs/sdlc/agent-sessions/` spec FR-23). one-desk는 OpenCode와 `opencode acp`로 말하는데, 그 응답의
+ * 모양(세션 옵션·도구 줄·사용량)을 본 것이 1.18.30부터다. 그 아래 버전은 `acp`가 있더라도 같은 모양으로 답하는지 확인한 적이 없다 —
+ * 내리려면 그 바이너리로 `realOpencode` 묶음을 돌린다. (예전의 1.4.0은 `run`에 붙이던 옵션이 정한 값이었다.)
  */
-const MIN_SUPPORTED: readonly [number, number, number] = [1, 4, 0]
+const MIN_SUPPORTED: readonly [number, number, number] = [1, 18, 30]
 
 /** 버전 출력은 즉시 온다. 매달린 CLI가 설정 화면을 붙잡지 않게 넉넉히만 준다 */
 const VERSION_TIMEOUT_MS = 5_000
@@ -221,8 +222,8 @@ function judgeVersion(executable: string, output: string | null): VersionVerdict
     return {
       dialect,
       rejected:
-        `OpenCode ${parsed.version} CLI는 너무 오래됐습니다 — one-desk가 붙여 실행하는 옵션` +
-        `(--thinking·--dangerously-skip-permissions)을 ${min} 전 버전은 몰라 실행을 시작하자마자 거부합니다. ` +
+        `OpenCode ${parsed.version} CLI는 너무 오래됐습니다 — one-desk가 OpenCode와 대화하는 방식(opencode acp)을 ` +
+        `${min} 전 버전에서는 확인한 적이 없습니다. ` +
         `${min} 이상으로 올리거나 설정의 CLI 경로를 새 실행 파일로 바꾸세요: ${executable}`
     }
   }
@@ -356,6 +357,54 @@ function buildV2Command(spec: ResolvedRunSpec): SpawnSpec {
   return { cmd: spec.executable, args, env, cwd: spec.cwd }
 }
 
+/**
+ * 세션 프로세스의 명령 (`docs/sdlc/agent-sessions/` spec FR-12·17). `opencode acp` 하나다 — 모델·variant·세션은 인자가 아니라
+ * 프로토콜로 간다. **권한의 환경은 `run`을 띄우던 때와 같은 값이다**: 1.x는 `OPENCODE_PERMISSION`, 2.x는
+ * `OPENCODE_CONFIG_CONTENT`의 규칙 목록. 전체 허용에 붙이던 자동 승인 플래그는 없다 — 전부 allow라 물을 것이 없고, 그래도
+ * 물음이 오면 세션이 거부한다(FR-15). MCP 설정만 파일로 간다(토큰이 든다 — ACP의 `mcpServers`로 주지 않는다).
+ */
+export function opencodeAcpCommand(spec: SessionSpec): SpawnSpec {
+  // 방언을 모르면 만들지 않는다 — 조용히 1.x로 떨어지면 2.x가 권한 없이 돈다 (opencode-v2 FR-3)
+  if (spec.dialect === null) throw new Error(NO_DIALECT)
+  let env: Record<string, string>
+  if (spec.dialect === 'v2') {
+    env = v2Env(spec.permission)
+  } else {
+    env = withLoopbackBypass(userProcessEnv(process.env))
+    env['OPENCODE_PERMISSION'] = JSON.stringify(opencodePermissionConfig(spec.permission))
+  }
+  if (spec.mcp) env['OPENCODE_CONFIG'] = spec.mcp.configFile
+  return { cmd: spec.executable, args: ['acp'], env, cwd: spec.cwd }
+}
+
+const ACP_CODEC: AcpCodec = { command: opencodeAcpCommand }
+
+/** OpenCode의 전역 설정 폴더 — 1.18.30·2.3.2 모두 `~/.config/opencode`다(`debug paths` 실측, Windows 포함) */
+function globalConfigDir(): string {
+  const xdg = process.env['XDG_CONFIG_HOME']
+  return join(xdg && xdg !== '' ? xdg : join(homedir(), '.config'), 'opencode')
+}
+
+/**
+ * 설정의 지문 (`docs/sdlc/agent-sessions/` spec FR-14). 실행 직전 확인은 프로세스를 띄울 때 한 번뿐이라, 설정이 바뀌면 다시
+ * 띄워 다시 확인해야 한다 — 그 "바뀌었다"가 이것이다. 크기와 mtime만 본다(stat 몇 번 — 턴마다 잰다). 없는 파일은 `-`다.
+ *
+ * 2.x는 전역 설정까지 넣는다 — 떠 있는 2.x 프로세스는 설정을 다시 읽는다(spec §0-4). 1.x는 새 프로세스만 읽지만 그 프로세스가
+ * 읽을 프로젝트 설정은 같은 이유로 본다.
+ */
+export function opencodeConfigFingerprint(cwd: string, dialect: OpencodeDialect | null, globalDir: string = globalConfigDir()): string {
+  const paths = [join(cwd, 'opencode.json'), join(cwd, 'opencode.jsonc'), join(cwd, '.opencode')]
+  if (dialect === 'v2') paths.push(join(globalDir, 'opencode.json'), join(globalDir, 'opencode.jsonc'))
+  return paths.map((path) => {
+    try {
+      const info = statSync(path)
+      return `${info.size}:${info.mtimeMs}`
+    } catch {
+      return '-'
+    }
+  }).join('|')
+}
+
 // `: AgentAdapter`가 아니라 `satisfies`인 이유는 claudeCode.ts와 같다 —
 // preflight의 두 번째 인자(opts)가 테스트의 이음매인데, 인터페이스로 표기하면
 // 타입에서 잘려 테스트가 부를 수 없다.
@@ -409,6 +458,31 @@ export const opencodeAdapter = {
     const verdict = await (opts.versionGate ?? defaultVersionGate)(executable)
     if (verdict.rejected) return { ok: false, reason: verdict.rejected }
     return { ok: true, executable, dialect: verdict.dialect }
+  },
+
+  /**
+   * 서명 (spec §2-2) — 띄울 때 정해져 바꿀 수 없는 것. **모델과 variant는 없다**: 턴마다 프로토콜로 맞춘다(FR-22).
+   * 설정의 지문이 들어 있어 프로젝트 설정이 바뀌면 다시 띄우고 다시 확인한다(FR-14).
+   */
+  sessionSignature(input: SignatureInput): string {
+    return JSON.stringify([
+      input.executable, input.env, input.cwd, input.permission, input.dialect,
+      opencodeConfigFingerprint(input.cwd, input.dialect)
+    ])
+  },
+
+  /**
+   * 세션 프로세스를 띄운다. **띄우기 직전에** 해결된 권한을 확인한다(FR-14) — 확인되지 않은 프로세스가 뜨지 않는다.
+   * 던진 글이 그 턴의 실패 이유다.
+   */
+  async openSession(
+    spec: SessionSpec, deps: SessionDeps, probe: ConfigProbe = defaultProbe, v2: OpencodeV2Verifier = defaultV2Verifier
+  ): Promise<AgentSession> {
+    const verified = await opencodeAdapter.verifyRunnable(
+      { executable: spec.executable, cwd: spec.cwd, permission: spec.permission, dialect: spec.dialect }, probe, v2
+    )
+    if (!verified.ok) throw new Error(verified.reason ?? '실행 전 확인에 실패했습니다.')
+    return createAcpSession(ACP_CODEC, spec, deps)
   },
 
   buildCommand(spec: ResolvedRunSpec): SpawnSpec {

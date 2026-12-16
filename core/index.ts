@@ -533,10 +533,6 @@ export function createCore(opts: CoreOptions) {
     home: { workspaceId: homeWorkspaceId, cwd: homeCwd },
     // 설정 화면·probe와 같은 판정이다 (wsl-support FR-7·13)
     resolveExecutable: (agentKind, workspaceId, cwd) => preflightFor(agentKind, workspaceId, cwd),
-    verifyRunnable: async (agentKind, input) => {
-      const adapter = adapters[agentKind]
-      return adapter.verifyRunnable ? adapter.verifyRunnable(input) : { ok: true }
-    },
     onRunUpdate: (run) => {
       emitter.emit(RUN_UPDATE, run)
       // 종료·취소·확인 표시가 전부 이 경로를 지난다.
