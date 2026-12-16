@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_d823aa3afffe1fw34g77W7Wspl","update":{"sessionUpdate":"agent_message_chunk","messageId":"msg_27dc58720001hZDKN2cwNisv88","content":{"type":"text","text":"AF"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_d823aa3afffe1fw34g77W7Wspl","update":{"sessionUpdate":"agent_message_chunk","messageId":"msg_27dc58720001hZDKN2cwNisv88","content":{"type":"text","text":"TER"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_d823aa3afffe1fw34g77W7Wspl","update":{"sessionUpdate":"usage_update","used":14127,"size":200000,"cost":{"amount":0,"currency":"USD"}}}}
+{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn","usage":{"inputTokens":815,"outputTokens":13,"totalTokens":14154,"thoughtTokens":14,"cachedReadTokens":13312},"_meta":{}}}

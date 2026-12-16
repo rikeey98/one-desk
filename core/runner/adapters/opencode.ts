@@ -13,33 +13,16 @@ import {
   emptyUsage, reasoningText, stripNeedsAnswer, summarize, toolResultText, withLoopbackBypass
 } from './common'
 import {
-  opencodeDeniedNotice, opencodeInnerFailure, opencodeInputPath, opencodeToolDetail
+  opencodeDeniedNotice, opencodeToolEffect, opencodeInnerFailure, opencodeInputPath, opencodeToolDetail
 } from './opencode.detail'
 import {
   createOpencodeV2Verifier, judgeV1Config, UNVERIFIABLE_NOTE, type OpencodeV2Verifier
 } from './opencode.verify'
 import type { Permission } from '@shared/models'
-import type { RunEventInit, ToolEffect } from '@shared/events'
+import type { RunEventInit } from '@shared/events'
 
 type RawEvent = RunEventInit
 
-/**
- * 도구 이름 → 효과. **소문자다** — claude는 `Edit`, opencode는 `edit`이다.
- * 어느 도구가 파일을 쓰는지 아는 것은 어댑터의 책임이다 (전체 설계 §329).
- * `apply_patch`는 파일을 쓰는데도 빠져 있어 `other`로 떨어졌다(conversation-events FR-27).
- */
-const TOOL_EFFECTS: Record<string, ToolEffect> = {
-  read: 'read', glob: 'read', grep: 'read', list: 'read',
-  webfetch: 'read', websearch: 'read', lsp: 'read',
-  write: 'write', edit: 'write', patch: 'write', apply_patch: 'write',
-  bash: 'execute',
-  // 2.x (opencode-v2 spec FR-17): 셸의 이름이 shell이고, execute는 도구를 부르는 JS 코드를 돌린다
-  shell: 'execute', execute: 'execute'
-}
-
-function toolEffect(name: string): ToolEffect {
-  return TOOL_EFFECTS[name] ?? 'other'
-}
 
 function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
@@ -562,7 +545,7 @@ export const opencodeAdapter = {
         const events: RawEvent[] = [
           {
             type: 'tool_use', runId, at, toolUseId, name,
-            effect: toolEffect(name),
+            effect: opencodeToolEffect(name),
             targetPaths: targetPaths(state['input']),
             input: state['input'],
             ...src

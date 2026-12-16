@@ -9,7 +9,7 @@
  * 파싱 실패로 run을 죽이지도 않는다 — detail이 없을 뿐 요약과 출력은 그대로 남는다.
  */
 
-import { isCount, type NoticeKind, type PatchHunk, type ToolDetail } from '@shared/events'
+import { isCount, type NoticeKind, type PatchHunk, type ToolDetail, type ToolEffect } from '@shared/events'
 import { capEditFiles, type EditFileInput } from './common'
 
 /** 공지 이벤트의 payload. 어댑터가 runId·at·messageId를 얹는다 */
@@ -132,6 +132,24 @@ function search(count: unknown, unit: 'matches' | 'files', truncated: unknown): 
 }
 
 /** 도구 입력의 파일 경로 — 1.x는 `filePath`, 2.x는 `path`다 (opencode-v2 spec FR-15). 없으면 null */
+/**
+ * 도구 이름 → 효과. **소문자다** — claude는 `Edit`, opencode는 `edit`이다.
+ * 어느 도구가 파일을 쓰는지 아는 것은 어댑터의 책임이다 (전체 설계 §329).
+ * `apply_patch`는 파일을 쓰는데도 빠져 있어 `other`로 떨어졌다(conversation-events FR-27).
+ */
+const TOOL_EFFECTS: Record<string, ToolEffect> = {
+  read: 'read', glob: 'read', grep: 'read', list: 'read',
+  webfetch: 'read', websearch: 'read', lsp: 'read',
+  write: 'write', edit: 'write', patch: 'write', apply_patch: 'write',
+  bash: 'execute',
+  // 2.x (opencode-v2 spec FR-17): 셸의 이름이 shell이고, execute는 도구를 부르는 JS 코드를 돌린다
+  shell: 'execute', execute: 'execute'
+}
+
+export function opencodeToolEffect(name: string): ToolEffect {
+  return TOOL_EFFECTS[name] ?? 'other'
+}
+
 export function opencodeInputPath(input: unknown): string | null {
   const obj = record(input)
   return str(obj?.['filePath']) ?? str(obj?.['path'])

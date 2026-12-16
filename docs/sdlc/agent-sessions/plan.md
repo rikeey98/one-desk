@@ -491,3 +491,43 @@ failed — 종료 코드가 0이어도"(conversation-fixes FR-12를 FR-4가 뒤�
 제어 응답 2밀리초 · `result` 8밀리초 안에 끝났고, stdin을 닫으면 150밀리초 안에 종료 코드 0으로 끝났다. 멈추는 시점을 지시 뒤
 0~2,500밀리초로 바꿔 스무 번(`init` 앞·뒤 포함): 턴마다 `result`가 정확히 하나였고(`result_index`가 1씩 는다) 턴 밖의 줄이 없었다.
 처음 한 번의 실패는 임시 테스트의 문법 실수(세미콜론 없는 줄 뒤의 괄호)였다. **진짜 모델로는 돌리지 않았다** — 8단계의 `realCli`다.
+
+### 4단계 — ACP 클라이언트와 번역 (2026-12-16)
+
+순수한 두 모듈이다 — 프로세스를 띄우지 않고 아직 어디에도 배선하지 않았다(사용자에게 달라진 것 없음).
+
+**만든 것**
+
+- `core/runner/acp/client.ts` — 줄 단위 JSON-RPC. `request`(시간 제한은 선택 — 턴은 끝없이 기다린다)·`notify`·`onNotification`·
+  `onRequest`·`onLine`(파싱 전의 줄, FR-21)·`close`(기다리던 요청을 `AcpClosedError`로 푼다). 오류는 `AcpRpcError`·`AcpTimeoutError`·
+  `AcpClosedError` 셋으로 갈린다 — 세션이 "실패 이유"·"프로세스를 내린다"·"죽음"을 가르는 재료다.
+- `core/runner/acp/translate.ts` — `createAcpTranslator({ runId, dialect, costBefore, now })` → `begin`·`update`·`asked`·`finish`·`abort`·`cost`.
+- `core/runner/fixtures/opencode-acp/` — 진짜 줄 14개 파일(1.18.30·2.0.18·2.3.2). `probes/make-acp-fixtures.cjs`가 실측 기록에서 뜬다.
+  원본과 다른 점 셋(경로 가리기 · 2,000자 넘는 문자열 줄임 · `available_commands_update` 빼기)은 그 폴더의 README에 있다.
+- 도구 이름 → 효과 표가 `opencode.ts`에서 `opencode.detail.ts`로 옮겨 갔다(`opencodeToolEffect`) — 번역기와 `parseLine`이 같이 쓴다.
+
+**계획과 달라진 것**
+
+1. `finish(response)`가 `finish(response, { sessionId, interrupted })`다. **시키지 않은 `cancelled`는 실패다**(FR-4) — 번역기가 가르려면
+   우리가 멈췄는지를 알아야 한다. 멈춘 턴에 오류 카드("턴을 끝까지 돌지 못했습니다")가 서면 안 되기도 한다.
+2. `asked(toolCallId)`가 늘었다(FR-15). 권한 물음을 거부한 도구의 공지는 **그 도구가 실패로 끝나는 자리에, 끝나지 않으면 턴의 끝에 한 번**
+   선다. 세션이 물음을 받는 순간 따로 내면 실패 줄의 공지(오류 문구로 알아본 것)와 겹친다. 2.0.18은 거부하면 프롬프트가 오류로 끝나
+   실패 줄이 아예 없다 — 그 픽스처(`2.0.18-ask-reject`)가 턴 끝의 공지를 고정한다.
+3. **2.x 하위 세션의 조각은 버린다.** 자식의 글이 부모 세션의 이름으로 오고 표식은 `_meta`의 `opencode/child-session`뿐이다
+   (`2.3.2-subagent` 실측) — 섞으면 자식의 말이 부모의 답이 된다. FR-7a가 그 도구를 끄므로 올 일이 없어야 하는 줄의 안전망이다.
+4. **턴 앞의 누적 비용을 모르면 그 턴의 비용도 모른다(null)** — 이어받은 세션의 첫 턴이다. 처음 본 값을 기준으로 삼으면 그 값이 이미
+   이 턴의 몫을 품어 0이 되고, 0은 "안 썼다"는 거짓말이다. 비용 갱신을 한 번도 못 본 턴도 null이다. `cost.amount`가 세션 누적이라는
+   것은 여전히 재지 못했다(무료·가짜 모델은 늘 0이다) — 8단계의 진짜 CLI에서 본다.
+5. 압축 공지는 `status: completed`만 낸다. 실측한 값은 `started`·`failed`뿐이라 **끝난 압축의 값은 추정이다**.
+6. 1.x의 `tool_call`에는 `name`이 없어 그때의 `title`이 도구 이름이다(뒤의 title은 명령·파일 이름으로 바뀐다). `tool_call` 없이 온
+   update는 이름이 빈 도구다 — title을 이름 자리에 세우지 않는다.
+
+**확인**
+
+- `pnpm typecheck` 오류 0, `pnpm lint` 깨끗, `pnpm test` 4001 통과 / 62 건너뜀(3단계 3934 + 67).
+- `run`을 읽던 때와 같은 모양인지: `opencode-v2/shapes-2.3.2.jsonl`을 `parseLine`으로 읽은 이벤트와 read·edit·shell의
+  `tool_use`·`tool_result`, 편집 세부, 글·사용량·결과의 **필드 이름**을 나란히 비교한다(`translate.test`의 마지막 describe).
+  1.x 쪽은 나란히 놓을 `run` 픽스처가 같은 도구로 없어 비교하지 않았다.
+- 변이 72개(번역기 54 · 클라이언트 18): 69개 잡힘. 처음에 살아남은 둘은 고쳤다 — "공백뿐인 생각도 낸다"(테스트가 `finish`의
+  반환값만 보고 있었다), "빈 줄도 줄이다"(줄 분할기가 이미 거르는 것을 클라이언트가 한 번 더 걸렀다 — 그 줄을 지웠다).
+  남은 하나("거부 문구가 있어도 물음 공지를 쓴다")는 두 갈래의 문구가 같아 결과가 같다.
