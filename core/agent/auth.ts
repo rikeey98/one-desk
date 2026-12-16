@@ -102,10 +102,17 @@ async function opencodeAuth(executable: string, run: RunCli, dialect: OpencodeDi
   const problem = launchProblem(out)
   if (problem) return unknown(`자격 증명을 조회하지 못했습니다 (${problem})`)
 
-  // 2.x는 자격 증명이 없으면 이 한 줄을 찍는다(2.0.18·2.3.2 실측). 있을 때의 모양은 실측하지 못했다 — 못 읽으면 아래에서
-  // unknown이다("0개"라고 하지 않는다).
-  if (dialect === 'v2' && /No authenticated integrations/i.test(stripAnsi(out.stdout))) {
-    return { state: 'none', hint: '`opencode auth login`으로 provider에 로그인하세요.' }
+  if (dialect === 'v2') {
+    const text = stripAnsi(out.stdout)
+    // 자격 증명이 없으면 이 한 줄이다(2.0.18·2.3.2 실측).
+    if (/No authenticated integrations/i.test(text)) {
+      return { state: 'none', hint: '`opencode auth login`으로 provider에 로그인하세요.' }
+    }
+    // 있으면 줄마다 `<provider>  <방법>  stored|environment`다 — 1.x의 "N credentials" 줄이 없다(2.0.18·2.3.2 실측,
+    // 2026-12-16). 환경변수로만 잡힌 것(`environment`)도 실행에 쓰이므로 센다. 못 읽으면 아래에서 unknown이다.
+    if (/^\S.*\s{2,}\S.*\s{2,}(?:stored|environment)\s*$/im.test(text)) {
+      return { state: 'ok', method: null, plan: null }
+    }
   }
 
   const match = /(\d+)\s+credentials?/i.exec(stripAnsi(out.stdout))

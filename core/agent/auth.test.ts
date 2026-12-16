@@ -219,9 +219,24 @@ describe('checkAuth — opencode 2.x (docs/sdlc/opencode-v2/ FR-11·23)', () => 
     if (auth.state === 'none') expect(auth.hint).toContain('opencode auth login')
   })
 
-  it('읽지 못한 출력은 unknown이다 — 로그인된 2.x의 모양은 실측하지 못했다', async () => {
+  // 2.3.2·2.0.18 실측(2026-12-16, 격리한 XDG_DATA_HOME에 가짜 자격 증명) — 줄마다 provider · 방법 · 출처, CRLF.
+  it.each([
+    ['API 키 하나', 'Anthropic  API key                     stored\r\n'],
+    ['여럿', 'Anthropic       OAuth                       stored\r\nGitHub Copilot  OAuth                       stored\r\nOpenRouter      API key                     stored\r\n'],
+    ['환경변수뿐', 'Anthropic  ANTHROPIC_API_KEY           environment\r\n']
+  ])('로그인된 2.x의 목록(%s)은 ok다', async (_, stdout) => {
+    const { run } = stub(ok(stdout))
+    expect(await checkAuth('opencode', '/bin/opencode', run, 'v2')).toEqual({ state: 'ok', method: null, plan: null })
+  })
+
+  it('출처 칸이 없는 줄은 읽지 못한 출력이다 — unknown', async () => {
     const { run } = stub(ok('OpenRouter  api key\nAnthropic  oauth\n'))
     expect((await checkAuth('opencode', '/bin/opencode', run, 'v2')).state).toBe('unknown')
+  })
+
+  it('1.x 방언에서는 2.x 목록을 ok로 읽지 않는다', async () => {
+    const { run } = stub(ok('Anthropic  API key                     stored\r\n'))
+    expect((await checkAuth('opencode', '/bin/opencode', run, 'v1')).state).toBe('unknown')
   })
 
   it('1.x는 그대로 옵션 없이 묻는다', async () => {
