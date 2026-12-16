@@ -106,11 +106,12 @@ describe('ExecutionService', () => {
     })
   }
 
-  it('verifyRunnable이 거부하면 run이 시작하지 않고 실패로 끝난다', async () => {
+  it('실행 직전 확인(verifyRunnable)이 거부하면 프로세스를 띄우지 않고 실패로 끝난다', async () => {
     const verifyRunnable = vi.fn(async () => ({
       ok: false, reason: "bash 권한이 '물어보기'로 남아 있어 실행할 수 없습니다."
     }))
-    const local = setup({ verifyRunnable })
+    const fake = fakeHost()
+    const local = setup({ verifyRunnable, mcp: fake.host })
     try {
       const run = await local.service.start({
         workspaceId: local.workspaceId,
@@ -120,41 +121,16 @@ describe('ExecutionService', () => {
         userPrompt: '고쳐줘',
         context: []
       })
+      await vi.waitFor(() => expect(local.runs.get(run.id).status).toBe('failed'))
 
       const saved = local.runs.get(run.id)
-      expect(saved.status).toBe('failed')
       expect(saved.errorMessage).toContain('물어보기')
-      // preflight 실패와 같은 성질 — 슬롯을 잡은 적이 없다.
-      expect(saved.startedAt).toBeNull()
-    } finally {
-      rmSync(local.logDir, { recursive: true, force: true })
-    }
-  })
-
-  it('verifyRunnable에 실제로 쓸 실행 파일·cwd·권한을 넘긴다', async () => {
-    // 이걸 빠뜨리면 실행할 때와 다른 조건을 검사하게 되어 검사가 무의미해진다.
-    const verifyRunnable = vi.fn(async () => ({ ok: true }))
-    const local = setup({ verifyRunnable })
-    try {
-      await local.service.start({
-        workspaceId: local.workspaceId,
-        agentKind: 'opencode' as const,
-        cwd: process.cwd(),
-        permission: 'read_only' as const,
-        userPrompt: '봐줘',
-        context: []
-      })
-
-      expect(verifyRunnable).toHaveBeenCalledWith('opencode', {
-        executable: process.execPath,
-        cwd: process.cwd(),
-        permission: 'read_only',
-        // preflight가 방언을 싣지 않았다 — null이다 (opencode-v2 FR-3)
-        dialect: null,
-        model: null,
-        effort: null,
-        resumeSessionId: null
-      })
+      // 확인은 세션 프로세스를 띄울 때다 (agent-sessions FR-16a) — 슬롯을 받은 뒤라 시작 시각이 있다
+      expect(saved.startedAt).toBeTypeOf('number')
+      // 확인되지 않은 프로세스는 포트를 열지 않는다 — MCP 준비보다 확인이 먼저다
+      expect(fake.prepared).toEqual([])
+      expect(fake.turns).toEqual([])
+      await vi.waitFor(() => expect(local.queue.snapshot().running).toBe(0))
     } finally {
       rmSync(local.logDir, { recursive: true, force: true })
     }
@@ -169,12 +145,12 @@ describe('ExecutionService', () => {
         manager: {
           logPathFor: (id: string) => resolve(tmpdir(), `one-desk-dialect-${id}.jsonl`),
           rawLogPathFor: (id: string) => resolve(tmpdir(), `one-desk-dialect-${id}.raw.jsonl`),
-          start: async (spec: { dialect: unknown; resumeSessionId: string | null }) => {
+          start: (spec: StartSpec) => {
             specs.push({ dialect: spec.dialect, resumeSessionId: spec.resumeSessionId })
-            return {
+            return provisioned(spec, async () => ({
               status: 'succeeded' as const, resultText: '끝', externalSessionId: 'ses-known',
               needsAnswer: false, exitCode: 0, errorMessage: null, logPath: 'x', usage: null
-            }
+            }))
           },
           cancel: () => {},
           cancelAll: () => {},
@@ -224,7 +200,7 @@ describe('ExecutionService', () => {
       }
     })
 
-    it('이어 가는 턴은 이미 아는 세션 id를 실행 직전 확인에 넘긴다', async () => {
+    it('이어 가는 턴은 고른 세션 id를 실행 직전 확인에 넘긴다', async () => {
       // 2.x의 --session은 없는 id로 새 세션을 만들 수 있다 — 확인이 그 id를 받아야 실행 전에 막는다.
       const rec = recordingManager()
       const verifyRunnable = vi.fn<(kind: AgentKind, input: VerifyRunnableInput) => Promise<PreflightResult>>(async () => ({ ok: true }))
@@ -1118,39 +1094,39 @@ describe('ExecutionService', () => {
       rmSync(local.logDir, { recursive: true, force: true })
     })
 
-    it('실행 전 확인(verifyRunnable) 중에 취소하면 MCP를 준비하지 않고 canceled로 끝난다', async () => {
+    // 아래 넷은 launch가 아니라 **세션 프로세스를 띄우는 동안**의 취소다 (agent-sessions FR-16a) — 실행 직전 확인과 MCP 준비가
+    // 그리로 옮겨 갔다. run은 이미 슬롯을 받아 running이고, 취소는 manager에 닿는다.
+    it('실행 직전 확인(verifyRunnable) 중에 취소하면 턴을 보내지 않고 canceled로 끝난다', async () => {
       const gate = createGate<PreflightResult>()
-      const ctrl = createPerRunManager()
       const fake = fakeHost()
-      const local = setup({ manager: ctrl.manager, verifyRunnable: gate.wait, mcp: fake.host })
+      const local = setup({ verifyRunnable: gate.wait, mcp: fake.host })
 
-      const launching = startIn(local)
+      const run = await startIn(local)
+      expect(run.status).toBe('running')
       await vi.waitFor(() => expect(gate.entered()).toBe(true))
-      const id = local.updates[0]!.id
 
-      local.service.cancel(id)
+      local.service.cancel(run.id)
       gate.release({ ok: true })
-      const run = await launching
+      await vi.waitFor(() => expect(local.runs.get(run.id).status).toBe('canceled'))
 
-      expect(run.status).toBe('canceled')
-      expect(run.startedAt).toBeNull()
-      expect(ctrl.started(id)).toBe(false)
-      expect(fake.prepared).toEqual([])
+      // 턴을 연 적이 없다 — 그 토큰으로는 아무것도 못 읽었다. 받은 토큰은 폐기됐다
+      expect(fake.turns).toEqual([])
+      await vi.waitFor(() => expect(fake.released).toEqual(fake.prepared))
+      expect(local.queue.snapshot().running).toBe(0)
       rmSync(local.logDir, { recursive: true, force: true })
     })
 
-    it('실행 전 확인이 거부해도 취소 요청이 있으면 취소로 끝난다', async () => {
+    it('실행 직전 확인이 거부해도 취소 요청이 있으면 취소로 끝난다', async () => {
       const gate = createGate<PreflightResult>()
       const local = setup({ verifyRunnable: gate.wait })
 
-      const launching = startIn(local)
+      const run = await startIn(local)
       await vi.waitFor(() => expect(gate.entered()).toBe(true))
-      local.service.cancel(local.updates[0]!.id)
+      local.service.cancel(run.id)
       gate.release({ ok: false, reason: "bash 권한이 '물어보기'로 남아 있습니다." })
 
-      const run = await launching
-      expect(run.status).toBe('canceled')
-      expect(run.errorMessage).toBeNull()
+      await vi.waitFor(() => expect(local.runs.get(run.id).status).toBe('canceled'))
+      expect(local.runs.get(run.id).errorMessage).toBeNull()
       rmSync(local.logDir, { recursive: true, force: true })
     })
 
@@ -1162,27 +1138,26 @@ describe('ExecutionService', () => {
         ...inner,
         async prepare(input: Parameters<McpHost['prepare']>[0]) {
           await gate.wait()
-          throw new Error(`포트를 열지 못했습니다 (${input.runId})`)
+          throw new Error(`포트를 열지 못했습니다 (${input.instanceId})`)
         }
       } as McpHost
       const local = setup({ mcp: host })
 
-      const launching = startIn(local)
+      const run = await startIn(local)
       await vi.waitFor(() => expect(gate.entered()).toBe(true))
-      const id = local.updates[0]!.id
-      local.service.cancel(id)
+      local.service.cancel(run.id)
       gate.release()
 
-      const run = await launching
-      expect(run.status).toBe('canceled')
-      expect(run.errorMessage).toBeNull()
-      expect(fake.released).toEqual([id])
+      await vi.waitFor(() => expect(local.runs.get(run.id).status).toBe('canceled'))
+      expect(local.runs.get(run.id).errorMessage).toBeNull()
+      // 등록됐는지 모르니 방어적으로 한 번 폐기한다 — 두 번은 아니다
+      expect(fake.released).toHaveLength(1)
       rmSync(local.logDir, { recursive: true, force: true })
     })
 
     it('MCP를 준비하는 동안 취소하면 받은 토큰을 폐기하고 canceled로 끝난다', async () => {
-      // prepare()가 끝나면 토큰이 이미 등록돼 있다. 폐기하지 않으면 시작도 못 한
-      // run의 토큰으로 workspace를 계속 읽고 쓸 수 있다 (releaseMcp 참고).
+      // prepare()가 끝나면 토큰이 이미 등록돼 있다. 폐기하지 않으면 턴을 보내지도 못한
+      // 프로세스의 토큰이 남는다.
       const gate = createGate<void>()
       const fake = fakeHost()
       const inner = fake.host
@@ -1193,21 +1168,18 @@ describe('ExecutionService', () => {
           return inner.prepare(input)
         }
       } as McpHost
-      const ctrl = createPerRunManager()
-      const local = setup({ manager: ctrl.manager, mcp: host })
+      const local = setup({ mcp: host })
 
-      const launching = startIn(local)
+      const run = await startIn(local)
       await vi.waitFor(() => expect(gate.entered()).toBe(true))
-      const id = local.updates[0]!.id
 
-      local.service.cancel(id)
+      local.service.cancel(run.id)
       gate.release()
-      const run = await launching
+      await vi.waitFor(() => expect(local.runs.get(run.id).status).toBe('canceled'))
 
-      expect(run.status).toBe('canceled')
-      expect(ctrl.started(id)).toBe(false)
-      expect(fake.prepared).toEqual([id])
-      expect(fake.released).toEqual([id])
+      expect(fake.prepared).toHaveLength(1)
+      expect(fake.turns).toEqual([])
+      await vi.waitFor(() => expect(fake.released).toEqual(fake.prepared))
       expect(local.queue.snapshot().running).toBe(0)
       rmSync(local.logDir, { recursive: true, force: true })
     })
@@ -1239,14 +1211,7 @@ describe('ExecutionService', () => {
       const preflightFails = setup({ preflight: async () => ({ ok: false, reason: 'claude가 없다' }) })
       cases.push({ name: '실행 파일 확인 실패', local: preflightFails, status: 'failed' })
 
-      const verifyFails = setup({ verifyRunnable: async () => ({ ok: false, reason: "'물어보기'가 남았다" }) })
-      cases.push({ name: '실행 전 확인 실패', local: verifyFails, status: 'failed' })
-
-      const broken = fakeHost()
-      broken.fail()
-      const mcpFails = setup({ mcp: broken.host })
-      cases.push({ name: 'MCP 준비 실패', local: mcpFails, status: 'failed' })
-
+      // 실행 직전 확인·MCP 준비의 실패는 launch의 출구가 아니다 — 세션 프로세스를 띄울 때다 (agent-sessions FR-16a)
       for (const c of cases) {
         const run = await startIn(c.local)
         expect(run.status, c.name).toBe(c.status)
@@ -1683,12 +1648,15 @@ describe('MCP 배선', () => {
     const seen: string[][] = []
     const manager = {
       logPathFor: (id: string) => `/tmp/${id}.jsonl`,
-      async start(spec: { mcp?: { configFile: string } | null; executable: string }) {
-        seen.push(spec.mcp ? ['mcp', spec.mcp.configFile] : ['no-mcp'])
-        return {
-          status: 'succeeded' as const, resultText: null, externalSessionId: null,
-          needsAnswer: false, exitCode: 0, errorMessage: null, logPath: '/tmp/x'
-        }
+      start(spec: StartSpec) {
+        // 설정은 턴에 실려 오지 않는다 — manager가 프로세스를 띄울 때 준비물에서 받는다 (agent-sessions FR-16a)
+        return provisioned(spec, async (prepared) => {
+          seen.push(prepared.mcp ? ['mcp', prepared.mcp.configFile] : ['no-mcp'])
+          return {
+            status: 'succeeded' as const, resultText: null, externalSessionId: null,
+            needsAnswer: false, exitCode: 0, errorMessage: null, logPath: '/tmp/x'
+          }
+        })
       },
       cancel() {}, cancelAll() {}, isRunning: () => false
     }
@@ -1698,8 +1666,8 @@ describe('MCP 배선', () => {
       workspaceId: ctx2.workspaceId, agentKind: 'claude-code', cwd: process.cwd(),
       permission: 'edit', userPrompt: 'x', context: []
     })
+    await vi.waitFor(() => expect(seen).toEqual([['mcp', `/tmp/${run.id}.json`]]))
     expect(fake.prepared).toEqual([run.id])
-    expect(seen).toEqual([['mcp', `/tmp/${run.id}.json`]])
     rmSync(ctx2.logDir, { recursive: true, force: true })
   })
 
@@ -1723,7 +1691,7 @@ describe('MCP 배선', () => {
     rmSync(ctx2.logDir, { recursive: true, force: true })
   })
 
-  it('run이 끝나면 토큰을 폐기한다', async () => {
+  it('프로세스가 끝나면 토큰을 폐기한다 — 턴이 도는 동안만 열려 있었다', async () => {
     const fake = fakeHost()
     const ctx2 = setup({ mcp: fake.host })
     const run = await ctx2.service.start({
@@ -1731,26 +1699,33 @@ describe('MCP 배선', () => {
       permission: 'edit', userPrompt: 'x', context: []
     })
     await vi.waitFor(() => expect(ctx2.runs.get(run.id).endedAt).toBeTypeOf('number'))
-    await vi.waitFor(() => expect(fake.released).toEqual([run.id]))
+    expect(fake.prepared).toHaveLength(1)
+    // 토큰의 열쇠는 run이 아니라 프로세스다 — run id와 다른 새 값이다 (agent-sessions FR-16)
+    expect(fake.prepared).not.toEqual([run.id])
+    expect(fake.turns).toEqual([{ runId: run.id, rootRunId: run.id }])
+    expect(fake.openTurns()).toEqual([])
+    await vi.waitFor(() => expect(fake.released).toEqual(fake.prepared))
     rmSync(ctx2.logDir, { recursive: true, force: true })
   })
 
-  it('유령 run이 되어도 토큰을 폐기한다', async () => {
-    // 슬롯을 돌려주는 자리가 곧 토큰을 폐기하는 자리다. 하나라도 빠지면 끝난
-    // run의 토큰으로 workspace를 계속 읽고 쓸 수 있다.
+  it('유령 run은 토큰을 만들지 않는다 — 슬롯만 돌려준다', async () => {
+    // 준비는 세션 프로세스를 띄울 때다. 시작 기록에 실패한 run은 거기까지 가지 않는다.
     const fake = fakeHost()
     const ctx2 = setup({
       mcp: fake.host,
+      onError: () => {},
       wrapRuns: (runs) => ({
         ...runs,
         markStarted: () => { throw new Error('행이 사라졌다') }
       })
     })
-    const run = await ctx2.service.start({
+    await ctx2.service.start({
       workspaceId: ctx2.workspaceId, agentKind: 'claude-code', cwd: process.cwd(),
       permission: 'edit', userPrompt: 'x', context: []
     })
-    await vi.waitFor(() => expect(fake.released).toEqual([run.id]))
+    expect(ctx2.queue.snapshot().running).toBe(0)
+    expect(fake.prepared).toEqual([])
+    expect(fake.released).toEqual([])
     rmSync(ctx2.logDir, { recursive: true, force: true })
   })
 
@@ -1763,13 +1738,17 @@ describe('MCP 배선', () => {
       workspaceId: ctx2.workspaceId, agentKind: 'claude-code', cwd: process.cwd(),
       permission: 'edit', userPrompt: 'x', context: []
     })
-    expect(run.status).toBe('failed')
-    expect(run.startedAt).toBeNull()
-    expect(run.errorMessage).toContain('MCP')
-    // 슬롯을 잡았다 놓지도 않았다
-    expect(ctx2.queue.snapshot().running).toBe(0)
+    await vi.waitFor(() => expect(ctx2.runs.get(run.id).status).toBe('failed'))
+    const stored = ctx2.runs.get(run.id)
+    expect(stored.errorMessage).toContain('MCP 서버를 준비하지 못했습니다')
+    expect(stored.errorMessage).toContain('포트를 열지 못했습니다')
+    // 프로세스가 뜨지 않았다 — 답도 종료 코드도 없다
+    expect(stored.resultText).toBeNull()
+    expect(stored.exitCode).toBeNull()
+    // 슬롯은 돌아온다
+    await vi.waitFor(() => expect(ctx2.queue.snapshot().running).toBe(0))
     // prepare()가 토큰을 등록한 뒤 설정 파일 쓰기에서 실패했을 수 있다 — 방어적으로도 폐기를 시도한다.
-    expect(fake.released).toEqual([run.id])
+    expect(fake.released).toHaveLength(1)
     rmSync(ctx2.logDir, { recursive: true, force: true })
   })
 
@@ -1794,10 +1773,8 @@ describe('MCP 배선', () => {
     rmSync(ctx2.logDir, { recursive: true, force: true })
   })
 
-  it('대기 중인 run을 취소해도 토큰을 폐기한다', async () => {
-    // prepare()는 enqueue보다 먼저 끝나므로, 큐에 슬롯을 쥔 적이 없는 대기
-    // 중인 run도 이미 토큰을 쥐고 있을 수 있다. "슬롯을 돌려주는 자리"로만
-    // 규칙을 좁히면 cancel()의 이 분기가 새어나간다.
+  it('대기 중인 run은 토큰을 쥐지 않는다 — 준비는 슬롯을 받은 뒤다', async () => {
+    // 예전에는 enqueue 앞에서 준비해, 슬롯을 쥔 적 없는 대기 run도 토큰을 쥐었다. 지금은 프로세스를 띄울 때다.
     const fake = fakeHost()
     const ctx2 = setup({ mcp: fake.host, limit: 1 })
     const first = await ctx2.service.start({
@@ -1809,12 +1786,15 @@ describe('MCP 배선', () => {
       permission: 'edit', userPrompt: '대기', context: []
     })
     expect(waiting.status).toBe('pending')
-    expect(fake.prepared).toEqual([first.id, waiting.id])
 
     ctx2.service.cancel(waiting.id)
+    expect(ctx2.runs.get(waiting.id).status).toBe('canceled')
 
-    expect(fake.released).toEqual([waiting.id])
     await vi.waitFor(() => expect(ctx2.runs.get(first.id).status).toBe('succeeded'))
+    // 토큰은 첫 run의 프로세스 하나뿐이었고, 그 프로세스와 함께 폐기됐다
+    expect(fake.prepared).toHaveLength(1)
+    expect(fake.turns.map((t) => t.runId)).toEqual([first.id])
+    await vi.waitFor(() => expect(fake.released).toEqual(fake.prepared))
     rmSync(ctx2.logDir, { recursive: true, force: true })
   })
 })
@@ -1824,22 +1804,61 @@ describe('MCP 배선', () => {
  * describe 블록을 가로질러 쓰인다 — 함수 선언은 호이스팅되므로 파일 앞쪽의
  * describe(preflight 테스트 등)에서 먼저 등장해도 문제없다.
  */
+/**
+ * 진짜 manager가 준비물을 다루는 순서의 축소판 — 가짜 manager가 쓴다. 프로세스를 띄울 때 준비하고(`prepare`), 턴 앞뒤로 토큰을
+ * 열고 닫고, 프로세스가 끝나면 치운다(`release`). 준비가 던지면 치우고 그대로 던진다(= manager.start의 거부).
+ *
+ * **프로세스 id로 run id를 쓴다** — 가짜는 턴마다 프로세스 하나를 흉내내므로 둘이 일대일이다. 진짜 manager는 프로세스마다 새
+ * UUID를 쓴다(`manager.test`가 본다).
+ */
+async function provisioned<T>(
+  spec: StartSpec,
+  run: (prepared: Awaited<ReturnType<StartSpec['provision']['prepare']>>) => Promise<T>
+): Promise<T> {
+  const id = spec.runId
+  let prepared: Awaited<ReturnType<StartSpec['provision']['prepare']>>
+  try {
+    prepared = await spec.provision.prepare(id)
+  } catch (err) {
+    spec.provision.release(id)
+    throw err
+  }
+  spec.provision.beginTurn(id, spec.runId)
+  try {
+    return await run(prepared)
+  } finally {
+    spec.provision.endTurn(id)
+    spec.provision.release(id)
+  }
+}
+
 function fakeHost() {
   const prepared: string[] = []
-  /** prepare에 넘어온 (턴, 대화) — 토큰이 대화를 아는지 본다 (agent-proposals FR-6) */
+  /** 열린 (턴, 그 토큰의 대화) — 토큰이 대화를 아는지 본다 (agent-proposals FR-6) */
   const turns: { runId: string; rootRunId: string }[] = []
   /** prepare에 넘어온 방언 — 설정 파일의 모양을 가른다 (opencode-v2 FR-13) */
   const dialects: unknown[] = []
   const released: string[] = []
   let failing = false
   let failingRelease = false
+  /** 프로세스(instanceId) → 그 토큰이 아는 대화 */
+  const roots = new Map<string, string>()
+  /** 지금 열려 있는 턴 — 프로세스(instanceId) → run id */
+  const open = new Map<string, string>()
   const host = {
-    async prepare(ctx: { runId: string; rootRunId: string; dialect: unknown }) {
+    async prepare(ctx: { instanceId: string; rootRunId: string; dialect: unknown }) {
       if (failing) throw new Error('포트를 열지 못했습니다')
-      prepared.push(ctx.runId)
+      prepared.push(ctx.instanceId)
       dialects.push(ctx.dialect)
-      turns.push({ runId: ctx.runId, rootRunId: ctx.rootRunId })
-      return { token: `tok-${ctx.runId}`, url: 'http://127.0.0.1:1/mcp', configFile: `/tmp/${ctx.runId}.json` }
+      roots.set(ctx.instanceId, ctx.rootRunId)
+      return { token: `tok-${ctx.instanceId}`, url: 'http://127.0.0.1:1/mcp', configFile: `/tmp/${ctx.instanceId}.json` }
+    },
+    beginTurn(instanceId: string, runId: string) {
+      open.set(instanceId, runId)
+      turns.push({ runId, rootRunId: roots.get(instanceId) ?? '' })
+    },
+    endTurn(instanceId: string) {
+      open.delete(instanceId)
     },
     release(runId: string) {
       // failRelease()가 켜지면 실제 removeMcpConfig의 rmSync가 EPERM/EACCES로
@@ -1855,6 +1874,8 @@ function fakeHost() {
     host: host as unknown as McpHost,
     prepared,
     turns,
+    /** 지금 턴이 열려 있는 프로세스 */
+    openTurns: () => [...open.keys()],
     dialects,
     released,
     fail: () => { failing = true },
@@ -1885,7 +1906,7 @@ function createPerRunManager() {
   const resumeSessionIds = new Map<string, string | null>()
   // manager.start()에 넘어온 실행 환경 (wsl-support FR-8) — 배선이 빠지면 WSL repo의 run이 Windows에서 돈다
   const envs = new Map<string, StartSpec['env']>()
-  const launchers = new Map<string, StartSpec['launcher']>()
+  const launchers = new Map<string, Awaited<ReturnType<StartSpec['provision']['prepare']>>['launcher']>()
   // manager.start()에 넘어온 대화 id (agent-sessions FR-1) — 턴 id가 넘어가면 턴마다 프로세스를 새로 띄운다
   const conversations = new Map<string, string>()
   // manager.cancel()이 불린 run. 실제 manager처럼 프로세스를 죽이지는 않는다 —
@@ -1899,9 +1920,13 @@ function createPerRunManager() {
       seen.add(spec.runId)
       resumeSessionIds.set(spec.runId, spec.resumeSessionId)
       envs.set(spec.runId, spec.env)
-      launchers.set(spec.runId, spec.launcher)
       conversations.set(spec.runId, spec.conversationId)
-      return new Promise<RunOutcome>((r) => settlers.set(spec.runId, r))
+      // 끝내는 손잡이는 곧바로 건다 — 테스트가 start 직후에 finish()를 부른다
+      const outcome = new Promise<RunOutcome>((r) => settlers.set(spec.runId, r))
+      return provisioned(spec, (prepared) => {
+        launchers.set(spec.runId, prepared.launcher)
+        return outcome
+      }).finally(() => settlers.delete(spec.runId))
     },
     cancel: (runId) => { cancelRequests.push(runId) },
     cancelAll: () => {},
@@ -2035,18 +2060,18 @@ describe('실행 환경 배선 (docs/sdlc/wsl-support/ FR-8·FR-15)', () => {
     rmSync(ctx2.logDir, { recursive: true, force: true })
   })
 
-  it('런처 경로를 못 만들면(wslpath 실패) 시작 전 실패다 — startedAt이 null이고 이유가 남는다 (FR-11)', async () => {
+  it('런처 경로를 못 만들면(wslpath 실패) 프로세스를 띄우지 못한 실패다 — 이유가 남는다 (FR-11)', async () => {
     const fake = createPerRunManager()
     const ctx2 = setup({ manager: fake.manager, wsl: { launcherFor: async () => { throw new Error('WSL 경로를 변환하지 못했습니다 (Ubuntu): x') } } })
     createRepoRepository(ctx2.db).create({ workspaceId: ctx2.workspaceId, name: 'wsl', path: WSL_PATH, agentEnv: 'wsl' })
     const run = await ctx2.service.start({
       workspaceId: ctx2.workspaceId, agentKind: 'claude-code', cwd: WSL_PATH, permission: 'edit', userPrompt: 'x', context: []
     })
+    await vi.waitFor(() => expect(ctx2.runs.get(run.id).status).toBe('failed'))
     const stored = ctx2.runs.get(run.id)
-    expect(stored.status).toBe('failed')
-    expect(stored.startedAt).toBeNull()
     expect(stored.errorMessage).toContain('WSL 경로를 변환하지 못했습니다')
-    expect(fake.started(run.id)).toBe(false)
+    // 런처를 받지 못했다 — 띄울 것이 없었다
+    expect(fake.launcherFor(run.id)).toBeUndefined()
     rmSync(ctx2.logDir, { recursive: true, force: true })
   })
 

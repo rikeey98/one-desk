@@ -25,6 +25,7 @@ import { createWorkspaceRepository } from '../db/repositories/workspace'
 import { claudeCodeAdapter } from '../runner/adapters/claudeCode'
 import { HOST_ENV } from '../wsl/env'
 import { createMcpHost, MCP_SERVER_NAME, type McpHost } from './host'
+import { prepareInTurn } from './turn.testkit'
 
 const ENABLED = process.env['ONE_DESK_REAL_CLI'] === '1'
 
@@ -58,7 +59,7 @@ afterEach(() => {
 
 describe.skipIf(!ENABLED)('진짜 claude CLI', () => {
   it('우리 설정 파일로 MCP 서버에 붙고 도구 열두 개를 노출한다', async () => {
-    const p = await host.prepare({ runId: 'probe', rootRunId: 'probe', workspaceId, permission: 'edit', agentKind: 'claude-code', dialect: null, env: HOST_ENV })
+    const p = await prepareInTurn(host, { runId: 'probe', rootRunId: 'probe', workspaceId, permission: 'edit', agentKind: 'claude-code', dialect: null, env: HOST_ENV })
     const { args } = claudeCodeAdapter.buildCommand({
       runId: 'probe',
       cwd: dir,

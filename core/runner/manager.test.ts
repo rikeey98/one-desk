@@ -12,6 +12,8 @@ import type { GroupKiller } from '../wsl/kill'
 import type { RunEvent, RunEventInit, RunUsage } from '@shared/events'
 import { emptyUsage } from './adapters/common'
 import type { PlanUsage } from '@shared/models'
+import type { Provision, SessionLauncher } from './session/types'
+import type { McpRunConfig } from './types'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const FAKE = resolve(HERE, 'fixtures/fake-claude.mjs')
@@ -57,6 +59,16 @@ function makeManager(
   return { manager, events, dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
+/** 준비할 것을 그대로 돌려주는 준비 — 무엇을 언제 불렀는지는 따로 보는 테스트가 적는다 */
+function provisionOf(prepared: { mcp?: McpRunConfig | null; launcher?: SessionLauncher } = {}): Provision {
+  return {
+    prepare: async () => ({ mcp: prepared.mcp ?? null, ...(prepared.launcher ? { launcher: prepared.launcher } : {}) }),
+    release: () => {},
+    beginTurn: () => {},
+    endTurn: () => {}
+  }
+}
+
 function spec(scenario: string) {
   return {
     runId: `r-${scenario}`,
@@ -71,6 +83,7 @@ function spec(scenario: string) {
     resumeSessionId: null,
     dialect: null,
     env: HOST_ENV,
+    provision: provisionOf(),
     // 가짜 CLI를 실행 파일로 주입한다
     executable: process.execPath,
     extraArgs: [FAKE, '--scenario', scenario]
@@ -123,6 +136,121 @@ describe('RunManager', () => {
     expect(outcome.status).toBe('failed')
     expect(outcome.errorMessage).toMatch(/시간/)
     cleanup()
+  })
+
+  describe('준비물은 프로세스의 것이다 (docs/sdlc/agent-sessions/ FR-16·16a)', () => {
+    /** 무엇을 언제 불렀는지 적는 준비 */
+    function recordingProvision(prepare: () => Promise<void> = async () => {}) {
+      const calls: string[] = []
+      const ids = new Set<string>()
+      const provision: Provision = {
+        async prepare(instanceId) {
+          ids.add(instanceId)
+          calls.push('prepare')
+          await prepare()
+          return { mcp: null }
+        },
+        release(instanceId) { ids.add(instanceId); calls.push('release') },
+        beginTurn(instanceId, runId) { ids.add(instanceId); calls.push(`begin:${runId}`) },
+        endTurn(instanceId) { ids.add(instanceId); calls.push('end') }
+      }
+      return { provision, calls, ids }
+    }
+
+    it('프로세스를 띄울 때 준비하고, 턴 앞뒤로 열고 닫고, 프로세스가 끝나면 치운다 — 전부 같은 프로세스 id로', async () => {
+      const { manager, cleanup } = makeManager()
+      const rec = recordingProvision()
+      const outcome = await manager.start({ ...spec('success'), provision: rec.provision })
+      expect(outcome.status).toBe('succeeded')
+      // 닫기와 치우기의 순서는 세션마다 다르다 — 턴마다 끝나는 세션은 프로세스가 턴과 함께 끝난다. 둘 다 불렸는지를 본다
+      expect(rec.calls.slice(0, 2)).toEqual(['prepare', 'begin:r-success'])
+      expect(rec.calls.slice(2).sort()).toEqual(['end', 'release'])
+      // run id도 대화 id도 아니다 — 프로세스마다 새 값이다
+      expect([...rec.ids]).toHaveLength(1)
+      expect([...rec.ids][0]).toMatch(/^[0-9a-f-]{36}$/)
+      cleanup()
+    })
+
+    it('턴이 실패로 끝나도 닫고 치운다', async () => {
+      const { manager, cleanup } = makeManager()
+      const rec = recordingProvision()
+      const outcome = await manager.start({ ...spec('fail'), provision: rec.provision })
+      expect(outcome.status).toBe('failed')
+      expect(rec.calls.slice(0, 2)).toEqual(['prepare', 'begin:r-fail'])
+      expect(rec.calls.slice(2).sort()).toEqual(['end', 'release'])
+      cleanup()
+    })
+
+    it('준비가 던지면 시작이 그 글로 거부되고, 턴을 열지 않고, 한 번 치운다', async () => {
+      const { manager, cleanup } = makeManager()
+      const rec = recordingProvision(async () => { throw new Error('MCP 서버를 준비하지 못했습니다: 포트') })
+      await expect(manager.start({ ...spec('success'), provision: rec.provision })).rejects.toThrow('MCP 서버를 준비하지 못했습니다: 포트')
+      expect(rec.calls).toEqual(['prepare', 'release'])
+      // 끝난 run은 추적에 남지 않는다
+      expect(manager.isRunning('r-success')).toBe(false)
+      cleanup()
+    })
+
+    it('준비하는 동안 취소하면 턴을 보내지 않고 canceled로 끝난다 — 받은 것은 치운다', async () => {
+      const { manager, events, cleanup } = makeManager()
+      let open!: () => void
+      const rec = recordingProvision(() => new Promise<void>((r) => { open = r }))
+      const pending = manager.start({ ...spec('success'), provision: rec.provision })
+      await vi.waitFor(() => expect(rec.calls).toEqual(['prepare']))
+      expect(manager.isRunning('r-success')).toBe(true)
+
+      manager.cancel('r-success')
+      open()
+      const outcome = await pending
+
+      expect(outcome.status).toBe('canceled')
+      expect(outcome.errorMessage).toBeNull()
+      expect(rec.calls).toEqual(['prepare', 'release'])
+      // agent는 한 줄도 내지 않았다
+      expect(events).toEqual([])
+      cleanup()
+    })
+
+    it('준비가 던져도 그 전에 취소했으면 거부가 아니라 canceled다', async () => {
+      // 사용자가 멈춘 턴이 읽을 필요 없는 오류 문구로 인박스에 오르면 안 된다 (conversation-fixes FR-7)
+      const { manager, cleanup } = makeManager()
+      let fail!: (err: Error) => void
+      const rec = recordingProvision(() => new Promise<void>((_, reject) => { fail = reject }))
+      const pending = manager.start({ ...spec('success'), provision: rec.provision })
+      await vi.waitFor(() => expect(rec.calls).toEqual(['prepare']))
+
+      manager.cancel('r-success')
+      fail(new Error('포트를 열지 못했습니다'))
+      const outcome = await pending
+
+      expect(outcome.status).toBe('canceled')
+      expect(outcome.errorMessage).toBeNull()
+      expect(rec.calls).toEqual(['prepare', 'release'])
+      cleanup()
+    })
+
+    it('준비물의 MCP 설정과 런처가 프로세스를 띄우는 명령까지 간다', async () => {
+      // 이 한 줄이 빠지면 MCP가 통째로 꺼지는데 실행은 "성공"한다
+      const dir = mkdtempSync(resolve(tmpdir(), 'one-desk-prov-'))
+      const capture = resolve(dir, 'argv.json')
+      const script = resolve(dir, 'argv.mjs')
+      writeFileSync(script, `import { writeFileSync } from 'node:fs'
+process.stdin.resume()
+process.stdin.on('end', () => { writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.argv.slice(2))) })
+`)
+      const { manager, cleanup } = makeManager()
+      try {
+        await manager.start({
+          ...spec('success'), extraArgs: [script],
+          provision: provisionOf({ mcp: { serverName: 'onedesk', configFile: '/tmp/proc.json', token: 't', url: 'http://127.0.0.1:1/mcp' } })
+        })
+        const argv = JSON.parse(readFileSync(capture, 'utf8')) as string[]
+        expect(argv[argv.indexOf('--mcp-config') + 1]).toBe('/tmp/proc.json')
+      } finally {
+        cleanup()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
   })
 
   it('같은 run을 두 번 띄우면 두 번째 시작을 거부한다', async () => {
@@ -440,7 +568,7 @@ describe('RunManager — WSL 실행 환경 (docs/sdlc/wsl-support/ FR-8·FR-9)',
         const outcome = await manager.start({
           ...spec('success'), cwd: WSL_CWD, env: { kind: 'wsl', distro: 'Ubuntu' }, executable: FAKE,
           // 가짜 wsl은 pidfile에 있을 수 없는 pgid를 쓰고 명령을 그대로 띄운다 — Linux 경로 자리에 호스트 경로를 둔다
-          launcher: { path: '/mnt/c/app/launcher.sh', pidfile: pidfileHost, pidfileHost }
+          provision: provisionOf({ launcher: { path: '/mnt/c/app/launcher.sh', pidfile: pidfileHost, pidfileHost } })
         })
         expect(outcome.status).toBe('succeeded')
         const argv = (JSON.parse(readFileSync(capture, 'utf8').trim().split('\n')[0]!) as { argv: string[] }).argv
@@ -464,7 +592,7 @@ describe('RunManager — WSL 실행 환경 (docs/sdlc/wsl-support/ FR-8·FR-9)',
       await withEnv({ ONE_DESK_WSL_PATH: FAKE_WSL, ONE_DESK_AGENT_LAUNCHER: process.execPath }, async () => {
         const promise = manager.start({
           ...spec('hang'), cwd: WSL_CWD, env: { kind: 'wsl', distro: 'Ubuntu' }, executable: FAKE,
-          launcher: { path: '/mnt/c/app/launcher.sh', pidfile: pidfileHost, pidfileHost }
+          provision: provisionOf({ launcher: { path: '/mnt/c/app/launcher.sh', pidfile: pidfileHost, pidfileHost } })
         })
         await vi.waitFor(() => expect(manager.isRunning('r-hang')).toBe(true))
         await vi.waitFor(() => expect(existsSync(pidfileHost)).toBe(true))
@@ -491,7 +619,7 @@ describe('RunManager — WSL 실행 환경 (docs/sdlc/wsl-support/ FR-8·FR-9)',
       await withEnv({ ONE_DESK_WSL_PATH: FAKE_WSL, ONE_DESK_AGENT_LAUNCHER: process.execPath }, async () => {
         const promise = manager.start({
           ...spec('hang'), cwd: WSL_CWD, env: { kind: 'wsl', distro: 'Ubuntu' }, executable: FAKE, timeoutMs: 2000,
-          launcher: { path: '/mnt/c/app/launcher.sh', pidfile: pidfileHost, pidfileHost }
+          provision: provisionOf({ launcher: { path: '/mnt/c/app/launcher.sh', pidfile: pidfileHost, pidfileHost } })
         })
         await vi.waitFor(() => expect(existsSync(pidfileHost)).toBe(true))
         inner = Number(readFileSync(pidfileHost, 'utf8').trim())
@@ -518,7 +646,7 @@ describe('RunManager — WSL 실행 환경 (docs/sdlc/wsl-support/ FR-8·FR-9)',
       await withEnv({ ONE_DESK_WSL_PATH: FAKE_WSL, ONE_DESK_AGENT_LAUNCHER: process.execPath }, async () => {
         const promise = manager.start({
           ...spec('hang'), cwd: WSL_CWD, env: { kind: 'wsl', distro: 'Ubuntu' }, executable: FAKE,
-          launcher: { path: '/mnt/c/app/launcher.sh', pidfile: pidfileHost, pidfileHost }
+          provision: provisionOf({ launcher: { path: '/mnt/c/app/launcher.sh', pidfile: pidfileHost, pidfileHost } })
         })
         await vi.waitFor(() => expect(existsSync(pidfileHost)).toBe(true))
         const pgid = Number(readFileSync(pidfileHost, 'utf8').trim())

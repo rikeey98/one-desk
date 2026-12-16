@@ -39,6 +39,7 @@ import type { OpencodeDialect, PreflightResult } from '../runner/types'
 import { terminate } from '../runner/terminate'
 import { HOST_ENV } from '../wsl/env'
 import { createMcpHost, MCP_SERVER_NAME, type McpHost } from './host'
+import { prepareInTurn } from './turn.testkit'
 
 const ENABLED = process.env['ONE_DESK_REAL_CLI'] === '1'
 const MODEL = process.env['ONE_DESK_REAL_OPENCODE_MODEL'] ?? null
@@ -129,7 +130,7 @@ async function runTurn(ctx: TestContext, permission: Permission, prompt: string,
   if (!verified.ok) return { verified, out: '', completed: [] }
 
   await host.start()
-  const p = await host.prepare({ runId: 'probe', rootRunId: 'probe', workspaceId, permission, agentKind: 'opencode', dialect, env: HOST_ENV })
+  const p = await prepareInTurn(host, { runId: 'probe', rootRunId: 'probe', workspaceId, permission, agentKind: 'opencode', dialect, env: HOST_ENV })
   const spec = opencodeAdapter.buildCommand({
     runId: 'probe', cwd: dir, model: MODEL, effort: null, permission,
     prompt: '', resumeSessionId: null, executable,

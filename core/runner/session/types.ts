@@ -81,6 +81,21 @@ export interface AgentSession {
   onExit(cb: () => void): void
 }
 
+/**
+ * 세션 프로세스를 띄우기 전에 마련하고 내릴 때 치우는 것 (`docs/sdlc/agent-sessions/` spec FR-16·16a) — MCP 토큰과 설정 파일,
+ * WSL 런처의 pidfile, 실행 직전 확인. **턴이 아니라 프로세스에 매인다**: 실행 서비스가 만들어 턴에 실어 보내고, manager가
+ * 프로세스를 띄울 때·내릴 때·턴 앞뒤에 부른다.
+ */
+export interface Provision {
+  /** 프로세스를 띄우기 직전. 던지면 그 턴은 실패한다(글이 실패 이유가 된다) */
+  prepare(instanceId: string): Promise<{ mcp: McpRunConfig | null; launcher?: SessionLauncher }>
+  /** 프로세스가 끝났다(또는 띄우지 못했다) — 토큰을 폐기한다. 준비한 적이 없어도 불릴 수 있다 */
+  release(instanceId: string): void
+  /** 턴이 도는 동안만 토큰이 산다 */
+  beginTurn(instanceId: string, runId: string): void
+  endTurn(instanceId: string): void
+}
+
 /** 세션이 프로세스를 끝낼 때 쓰는 것. manager가 넘긴다 */
 export interface SessionDeps {
   onError: ErrorSink

@@ -372,3 +372,51 @@ spec §7의 9(2.x에서 `subagent`·`question`을 뺀다)는 2026-12-16에 기�
 | `cancelAll`이 풀을 내리지 않는다 / 비동기로 끝낸다 | manager: 돌아오기 전에 손자까지 죽인다(Windows) · 동기 그룹 KILL(WSL) |
 | 취소·시간 초과가 멈추라고 말하지 않는다 | manager: 취소·타임아웃 테스트 |
 | execution이 대화 id 대신 턴 id를 넘긴다 | **살아남음** → execution: 예약 턴의 `conversationId`가 뿌리 id다(더함) |
+
+### 2단계 — 준비를 프로세스로 (2026-12-16)
+
+고친 것: `core/mcp/host.ts`(토큰의 열쇠가 `instanceId`, `beginTurn`·`endTurn`, 턴 밖의 토큰은 401, 설정 파일 이름도 프로세스의 것),
+`session/types.ts`(`Provision`), `manager.ts`(`StartSpec.provision` 필수 — `mcp`·`launcher`가 빠졌다. 프로세스를 띄울 때
+`prepare`, 끝날 때 `release`, 턴 앞뒤로 열고 닫는다), `execution.ts`(`provisionFor` — 실행 직전 확인 → MCP → WSL 런처.
+`releaseMcp`와 부르던 자리 여섯, `knownSessionOf`를 지웠다). 더한 것: `core/mcp/turn.testkit.ts`(테스트가 토큰을 만들며 턴을 연다).
+결과: typecheck·lint 통과, 단위 테스트 3893 통과 · 62 건너뜀.
+
+**사용자가 보는 차이.** 실행 직전 확인·MCP 준비·WSL 런처의 실패가 "시작 전 실패(`startedAt` null)"에서 **슬롯을 받은 뒤의 실패
+(`startedAt` 있음)**가 됐다. 인박스 카테고리(실패)와 실패 이유의 글은 같다. 대기 중인 run은 토큰을 쥐지 않는다.
+
+**plan과 달라진 것.**
+
+- `knownSessionOf`를 5단계가 아니라 지금 지웠다. 확인이 `beginRun` 뒤(프로세스를 띄울 때)로 옮겨 가 **실제로 고른 세션 id**를
+  받는다 — "앞 턴이 아직 돌면 건너뛴다"는 갈래가 필요 없다(대기열이 앞 턴을 끝낸 뒤에 부른다).
+- **프로세스를 띄우지 못했어도 그 전에 취소했으면 실패가 아니라 취소다** (`manager.start`가 거부를 삼킨다 — conversation-fixes FR-7의
+  "요청이 있으면 그 단계가 실패해도 취소"를 프로세스 쪽으로 옮긴 것). 그 밖의 띄우기 실패는 거부로 올라가 그 글이 실패 이유가 된다.
+- 토큰을 폐기하는 자리는 **프로세스의 `onExit` 하나**다(띄우지 못했을 때는 그 자리에서 한 번). `manager`가 세션마다 쓴 준비물을
+  `WeakMap`으로 기억해 턴 앞뒤에 쓴다.
+- pidfile·설정 파일·브리지 인자 파일의 이름이 run id에서 프로세스 id(UUID)로 바뀌었다 — `index.test`의 WSL 테스트가 두 파일의
+  이름이 같은 프로세스의 것인지 본다.
+- `execution.test`의 가짜 manager는 `provisioned()`로 진짜 manager의 순서(준비 → 열기 → 닫기 → 치우기)를 흉내낸다. 가짜는
+  프로세스 id로 run id를 쓴다.
+
+**다시 쓴 테스트** (의미가 바뀐 것): 실행 직전 확인 거부(시작 시각이 있다 · MCP를 준비하지 않았다), launch 중 취소 넷 →
+"프로세스를 띄우는 동안의 취소" 넷, 표식 테스트에서 확인·MCP 실패 갈래 삭제(launch의 출구가 아니다), "run이 끝나면 토큰 폐기" →
+"프로세스가 끝나면", "유령 run도 폐기" → "유령 run은 토큰을 만들지 않는다", "대기 중 취소도 폐기" → "대기 중인 run은 토큰을 쥐지
+않는다", WSL 런처 실패(시작 전 실패가 아니다), opencode 2.0.18 읽기 전용 차단(`startedAt` 단언을 뺐다).
+
+**변이 (18개 전부 잡혔다).**
+
+| 변이 | 잡은 테스트 |
+|---|---|
+| `beginTurn` 없이도 토큰을 받는다 · 토큰이 턴을 연 채로 태어난다 | host: 준비만 한 토큰은 401이다 |
+| `endTurn`이 아무것도 안 한다 | host: 턴을 닫으면 다시 401 |
+| `beginTurn`이 모든 토큰을 연다 | host: 다른 프로세스의 토큰은 그대로다 |
+| manager가 `beginTurn`·`endTurn`을 부르지 않는다 | manager: 준비 순서 · execution: 프로세스가 끝나면 토큰을 폐기한다 |
+| 프로세스가 끝나도 / 준비가 실패해도 치우지 않는다 | manager: 준비 순서 · 준비가 던지면 한 번 치운다 · execution 여섯 |
+| 준비물의 mcp·런처를 세션에 넘기지 않는다 | manager: 명령까지 간다 · WSL 런처 넷 |
+| 띄우지 못하면 취소도 실패로 던진다 | manager·execution: 그 전에 취소했으면 canceled다 |
+| 확인을 건너뛴다 / MCP 실패를 삼킨다 / WSL 런처를 준비하지 않는다 | execution·index |
+| 토큰의 대화가 뿌리가 아니다 · 확인에 고른 세션을 안 넘긴다 | execution |
+| execution의 `beginTurn`·`release`가 비었다 | execution·index(제안 셋) |
+
+
+**e2e (2단계 끝, 실제 앱).** `mcp` · `proposal` · `core-loop` · `conversation` · `wsl` · `opencode-v2` 여섯 파일 — 10 통과 · 1 건너뜀.
+가짜 MCP CLI가 프로세스 id로 된 설정 파일을 읽고 턴이 열린 토큰으로 도구를 부르는 것까지 왕복한다.

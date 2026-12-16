@@ -1,14 +1,14 @@
 import { join } from 'node:path'
 import type { AgentKind, Permission, PlanUsage, RunStatus } from '@shared/models'
 import type { RunEvent, RunEventInit, RunUsage } from '@shared/events'
-import type { AgentAdapter, McpRunConfig, OpencodeDialect } from './types'
+import type { AgentAdapter, OpencodeDialect } from './types'
 import { createLogWriter, createRawLogWriter, RAW_LOG_MAX_BYTES } from './logWriter'
 import { killGroup as killGroupAsync, killGroupSync as killGroupSyncDefault, type GroupKiller } from '../wsl/kill'
 import { rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { createSessionPool, DEFAULT_MAX_IDLE, type Lease } from './session/pool'
 import { createOneShotSession } from './session/oneShot'
-import type { SessionDeps, SessionLauncher, TurnEnd, TurnSink } from './session/types'
+import type { AgentSession, Provision, SessionDeps, TurnEnd, TurnSink } from './session/types'
 import type { ErrorSink } from '../errors'
 import type { ProcessEnvSpec } from '../wsl/env'
 
@@ -69,12 +69,10 @@ export interface StartSpec {
    */
   env: ProcessEnvSpec
   /**
-   * WSL 런처(FR-10·18) — `path`·`pidfile`은 WSL에 넘기는 Linux 경로, `pidfileHost`는 같은 pidfile의 Windows 경로(취소가
-   * 읽고 끝나면 지운다). wsl이 아니면 없다.
+   * 세션 프로세스를 띄우기 전에 마련할 것 — MCP 토큰·설정 파일, WSL 런처, 실행 직전 확인 (agent-sessions FR-16a). **필수다** —
+   * 빠지면 MCP가 통째로 꺼지는데 각 계층의 단위 테스트는 전부 초록이다.
    */
-  launcher?: SessionLauncher
-  /** MCP 접속 정보. 없으면 어댑터가 MCP 인자를 통째로 건너뛴다 */
-  mcp?: McpRunConfig | null
+  provision: Provision
   timeoutMs?: number | null
   /** 테스트에서 가짜 CLI를 주입하는 통로. 실제 실행에서는 비어 있다. */
   extraArgs?: string[]
@@ -179,6 +177,18 @@ export function createRunManager(opts: RunManagerOptions) {
    * 프로세스가 없다.
    */
   const pool = createSessionPool<{ cwd: string }>({ idleMs: () => 0, maxIdle: DEFAULT_MAX_IDLE, onError: opts.onError })
+
+  /** 떠 있는 세션 → 그것을 마련한 것. 턴 앞뒤로 토큰을 열고 닫을 때 쓴다 */
+  const instances = new WeakMap<AgentSession, { instanceId: string; provision: Provision }>()
+
+  /** 토큰 폐기는 던지지 않는다 — 프로세스가 끝나는 콜백 안에서 불린다 */
+  function releaseProvision(provision: Provision, instanceId: string): void {
+    try {
+      provision.release(instanceId)
+    } catch (err) {
+      opts.onError(`[manager] 세션 프로세스의 준비물을 치우지 못했습니다 (instanceId=${instanceId})`, err)
+    }
+  }
 
   const sessionDeps: SessionDeps = {
     onError: opts.onError,
@@ -321,6 +331,8 @@ export function createRunManager(opts: RunManagerOptions) {
 
     let lease: Lease | null = null
     let turnEnded = false
+    /** 턴을 프로세스에 보냈다. 보내기 전에 멈춘 프로세스는 멀쩡하다 — 다음 턴이 쓴다 */
+    let turnStarted = false
     let graceTimer: NodeJS.Timeout | null = null
     /** 말로 멈추지 못해 프로세스를 끝냈다 — 그 프로세스는 다시 쓰지 않는다 */
     let killed = false
@@ -360,30 +372,62 @@ export function createRunManager(opts: RunManagerOptions) {
     let end: TurnEnd | null = null
     try {
       const signature = `one-shot:${spec.runId}`
-      lease = await pool.acquire(spec.conversationId, signature, { cwd: spec.cwd }, async () => createOneShotSession(adapter, {
-        conversationId: spec.conversationId,
-        instanceId: randomUUID(),
-        agentKind: spec.agentKind,
-        executable: spec.executable,
-        env: spec.env,
-        cwd: spec.cwd,
-        permission: spec.permission,
-        dialect: spec.dialect,
-        model: spec.model,
-        effort: spec.effort,
-        resumeSessionId: spec.resumeSessionId,
-        mcp: spec.mcp ?? null,
-        ...(spec.launcher ? { launcher: spec.launcher } : {}),
-        ...(spec.extraArgs ? { extraArgs: spec.extraArgs } : {})
-      }, sessionDeps))
+      const opened = pool.acquire(spec.conversationId, signature, { cwd: spec.cwd }, async () => {
+        // 프로세스마다 새 값이다 — 토큰·설정 파일·pidfile의 이름이 된다 (FR-16)
+        const instanceId = randomUUID()
+        const provision = spec.provision
+        let session: AgentSession
+        try {
+          const prepared = await provision.prepare(instanceId)
+          session = createOneShotSession(adapter, {
+            conversationId: spec.conversationId,
+            instanceId,
+            agentKind: spec.agentKind,
+            executable: spec.executable,
+            env: spec.env,
+            cwd: spec.cwd,
+            permission: spec.permission,
+            dialect: spec.dialect,
+            model: spec.model,
+            effort: spec.effort,
+            resumeSessionId: spec.resumeSessionId,
+            mcp: prepared.mcp,
+            ...(prepared.launcher ? { launcher: prepared.launcher } : {}),
+            ...(spec.extraArgs ? { extraArgs: spec.extraArgs } : {})
+          }, sessionDeps)
+        } catch (err) {
+          // 준비가 토큰을 등록한 뒤에 실패했을 수 있다 — 등록된 적이 없으면 아무 일도 하지 않는다
+          releaseProvision(provision, instanceId)
+          throw err
+        }
+        instances.set(session, { instanceId, provision })
+        // 토큰은 프로세스와 함께 죽는다 — 내리는 자리가 어디든 여기 한 곳이다
+        session.onExit(() => releaseProvision(provision, instanceId))
+        return session
+      })
+      try {
+        lease = await opened
+      } catch (err) {
+        // 프로세스를 띄우지 못했다. **멈추라는 말이 먼저 왔으면 실패가 아니다** (conversation-fixes FR-7) — 사용자가 멈춘 턴이
+        // 읽을 필요 없는 오류 문구로 인박스·배지에 오르면 안 된다. 그 밖에는 던진다: 그 글이 실패 이유가 된다.
+        if (!canceled && !timedOut) throw err
+      }
 
-      if (canceled || timedOut) {
+      if (lease === null || canceled || timedOut) {
         // 세션을 받는 사이에 멈추라는 말이 왔다 — 턴을 보내지 않는다
         end = { kind: 'died', exitCode: null, stderr: '' }
       } else {
-        end = await lease.session.runTurn(
-          { runId: spec.runId, prompt: spec.prompt, model: spec.model, effort: spec.effort }, sink
-        )
+        // 토큰은 턴이 도는 동안만 받는다 (FR-16). **턴이 어떻게 끝나든 닫는다.**
+        const instance = instances.get(lease.session)
+        instance?.provision.beginTurn(instance.instanceId, spec.runId)
+        turnStarted = true
+        try {
+          end = await lease.session.runTurn(
+            { runId: spec.runId, prompt: spec.prompt, model: spec.model, effort: spec.effort }, sink
+          )
+        } finally {
+          instance?.provision.endTurn(instance.instanceId)
+        }
       }
     } finally {
       turnEnded = true
@@ -397,7 +441,7 @@ export function createRunManager(opts: RunManagerOptions) {
       await Promise.all([log.close(), rawLog.close()])
       // 턴이 끝났다고 말한 프로세스만 놀게 둔다. 죽었거나 죽인 것, 턴을 끝내지 못한 것은 풀에서 뺀다.
       if (lease) {
-        const alive = end !== null && end.kind === 'reported' && !killed
+        const alive = !killed && (turnStarted ? end !== null && end.kind === 'reported' : true)
         if (alive) lease.release()
         else lease.discard('kill')
       }

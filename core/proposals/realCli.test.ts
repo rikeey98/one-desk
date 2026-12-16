@@ -20,6 +20,7 @@ import { claudeCodeAdapter } from '../runner/adapters/claudeCode'
 import { assemblePrompt } from '../context/assemble'
 import { HOST_ENV } from '../wsl/env'
 import { createMcpHost, MCP_SERVER_NAME, type McpHost } from '../mcp/host'
+import { prepareInTurn } from '../mcp/turn.testkit'
 
 const ENABLED = process.env['ONE_DESK_REAL_CLI'] === '1'
 
@@ -78,7 +79,7 @@ async function turn(userPrompt: string): Promise<{ tools: string[]; proposals: n
     workspaceId, agentKind: 'claude-code', model: null, effort: null, cwd: dir, permission: 'read_only',
     userPrompt, assembledPrompt: '', logPath: resolve(dir, 'x'), context: []
   })
-  const p = await host.prepare({
+  const p = await prepareInTurn(host, {
     runId: root.id, rootRunId: root.id, workspaceId, permission: 'read_only', agentKind: 'claude-code', dialect: null, env: HOST_ENV
   })
   const prompt = assemblePrompt({ repos: [repo], issues: [], memos: [], assets: [], userPrompt, proposeIssue: true })

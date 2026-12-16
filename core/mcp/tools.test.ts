@@ -14,6 +14,7 @@ import { HOST_ENV } from '../wsl/env'
 import { createMcpHost, type McpHost } from './host'
 import { rpc } from './testing'
 import type { Permission } from '@shared/models'
+import { prepareInTurn } from './turn.testkit'
 
 interface Fixture {
   host: McpHost
@@ -75,7 +76,7 @@ async function call(
   turn: { runId?: string; rootRunId?: string } = {}
 ): Promise<{ text: string; isError: boolean }> {
   const runId = turn.runId ?? `run-${name}-${Math.random()}`
-  const p = await f.host.prepare({
+  const p = await prepareInTurn(f.host, {
     runId, rootRunId: turn.rootRunId ?? runId, workspaceId, permission, agentKind: 'claude-code', dialect: null, env: HOST_ENV
   })
   const res = await rpc(p.url, p.token, {
@@ -86,7 +87,7 @@ async function call(
 }
 
 async function toolNames(workspaceId: string, permission: Permission): Promise<string[]> {
-  const p = await f.host.prepare({ runId: `list-${permission}`, rootRunId: `list-${permission}`, workspaceId, permission, agentKind: 'claude-code', dialect: null, env: HOST_ENV })
+  const p = await prepareInTurn(f.host, { runId: `list-${permission}`, rootRunId: `list-${permission}`, workspaceId, permission, agentKind: 'claude-code', dialect: null, env: HOST_ENV })
   const res = await rpc(p.url, p.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })
   return res.json.result.tools.map((t: { name: string }) => t.name)
 }
@@ -271,7 +272,7 @@ describe('권한이 도구 등록을 통제한다', () => {
 
   it('workspace 범위 서버의 tools/list는 홈 대화 이전과 바이트로 같다 (docs/sdlc/home-conversation/ NFR-1)', async () => {
     for (const permission of ['read_only', 'edit', 'full'] as const) {
-      const p = await f.host.prepare({
+      const p = await prepareInTurn(f.host, {
         runId: `snap-${permission}`, rootRunId: `snap-${permission}`, workspaceId: f.wsA, permission, agentKind: 'claude-code', dialect: null, env: HOST_ENV
       })
       const res = await rpc(p.url, p.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })
@@ -499,6 +500,20 @@ describe('propose_issue (docs/sdlc/agent-proposals/ FR-7~13)', () => {
   it('제안은 턴이 아니라 대화에 붙는다', async () => {
     const c = conversation()
     const out = JSON.parse((await propose(c, {})).text) as { proposalId: string }
+    expect(f.proposals.get(out.proposalId)).toMatchObject({ rootRunId: c.root, runId: c.turn })
+  })
+
+  it('제안에 적히는 턴은 지금 열려 있는 턴이다 — 토큰의 프로세스 id가 아니다 (agent-sessions FR-16)', async () => {
+    // 한 프로세스가 여러 턴을 돈다. 도구가 보는 run id는 토큰을 만들 때가 아니라 턴을 열 때 정해진다.
+    const c = conversation()
+    const p = await f.host.prepare({
+      instanceId: 'proc-1', rootRunId: c.root, workspaceId: f.wsA, permission: 'read_only', agentKind: 'claude-code', dialect: null, env: HOST_ENV
+    })
+    f.host.beginTurn('proc-1', c.turn)
+    const res = await rpc(p.url, p.token, {
+      jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'propose_issue', arguments: { title: '로그인 버튼이 모바일에서 안 눌린다' } }
+    })
+    const out = JSON.parse(res.json.result.content[0].text) as { proposalId: string }
     expect(f.proposals.get(out.proposalId)).toMatchObject({ rootRunId: c.root, runId: c.turn })
   })
 

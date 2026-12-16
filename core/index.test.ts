@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { createAdapters, createCore, type Core } from './index'
@@ -838,7 +838,9 @@ describe('WSL repo의 실행 판정 (docs/sdlc/wsl-support/ FR-7·FR-12·FR-13)'
       const i = launch!.indexOf('/bin/sh')
       expect(i).toBeGreaterThan(0)
       expect(launch![i + 1]).toMatch(/^\/mnt\/.*launcher\.sh$/)
-      expect(launch![i + 2]).toMatch(new RegExp(`^/mnt/.*/wsl/${run.id}\\.pid$`))
+      // pidfile의 이름은 run이 아니라 세션 프로세스의 것이다 (agent-sessions FR-16a)
+      expect(launch![i + 2]).toMatch(/^\/mnt\/.*\/wsl\/[0-9a-f-]{36}\.pid$/)
+      expect(launch![i + 2]).not.toContain(run.id)
       // wslpath는 userData 아래를 접두사로 만든다 — 묻는 것은 userData·런처·Electron 실행 파일 셋뿐이고 pidfile·MCP 설정 파일은
       // userData 아래라 묻지 않는다 (FR-11). 브리지·인자 파일은 Windows 프로세스가 읽어 Windows 경로로 인자에 남는다. claude가
       // interop으로 띄우는 것은 Electron 자신이다 — cmd.exe는 묻지도 띄우지도 않는다 (FR-23 개정, §4-C)
@@ -847,10 +849,12 @@ describe('WSL repo의 실행 판정 (docs/sdlc/wsl-support/ FR-7·FR-12·FR-13)'
       expect(asked).toContain(process.execPath)
       expect(asked.some((p) => /cmd\.exe$/i.test(p ?? ''))).toBe(false)
       // 끝나면 pidfile이 없다 (FR-19)
-      expect(existsSync(join(dataDir, 'wsl', `${run.id}.pid`))).toBe(false)
+      expect(readdirSync(join(dataDir, 'wsl')).filter((name) => name.endsWith('.pid'))).toEqual([])
       // MCP 설정 파일도 WSL 안의 경로로 넘어간다 (FR-21) — 브리지는 Windows에 남는다
       const mcpArg = launch![launch!.indexOf('--mcp-config') + 1]
-      expect(mcpArg).toMatch(new RegExp(`^/mnt/.*/mcp/${run.id}\\.json$`))
+      expect(mcpArg).toMatch(/^\/mnt\/.*\/mcp\/[0-9a-f-]{36}\.json$/)
+      // 설정 파일과 pidfile은 같은 프로세스의 것이다 — 이름이 같다
+      expect(mcpArg!.split('/').at(-1)!.replace('.json', '')).toBe(launch![i + 2]!.split('/').at(-1)!.replace('.pid', ''))
       close(core)
     })
   })
@@ -1335,7 +1339,9 @@ describe('core.workspaces.checkAgents', () => {
 
         const blocked = await finished(core, (await start(core, ws, dataDir, 'read_only')).id)
         expect(blocked.status).toBe('failed')
-        expect(blocked.startedAt).toBeNull()
+        // 확인은 세션 프로세스를 띄울 때다 — 프로세스는 뜨지 않았다(답도 종료 코드도 없다)
+        expect(blocked.resultText).toBeNull()
+        expect(blocked.exitCode).toBeNull()
         expect(blocked.errorMessage).toContain('실행 전에 권한을 확인할 수 없어')
 
         const full = await finished(core, (await start(core, ws, dataDir, 'full')).id)
