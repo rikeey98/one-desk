@@ -1,0 +1,132 @@
+{
+ "name": "reject-echo",
+ "version": "2.0.18",
+ "exit": 0,
+ "timings": {
+  "initializeMs": 375,
+  "sessionNewMs": 1011,
+  "promptMs": 2690
+ },
+ "agentCapabilities": {
+  "loadSession": true,
+  "mcpCapabilities": {
+   "http": true,
+   "sse": false
+  },
+  "promptCapabilities": {
+   "embeddedContext": true,
+   "image": true
+  },
+  "sessionCapabilities": {
+   "close": {},
+   "delete": {},
+   "fork": {},
+   "list": {},
+   "resume": {}
+  },
+  "_meta": {
+   "opencode/child-session-updates": true
+  }
+ },
+ "authMethods": [
+  "opencode-login"
+ ],
+ "sessionNewKeys": [
+  "sessionId",
+  "configOptions"
+ ],
+ "currentModel": null,
+ "permissionRequests": [
+  {
+   "toolCallId": "f84b5660-8406-4207-8dfc-62b1bd1c8c6d",
+   "title": "echo PROBE > shell-made.txt",
+   "kind": "execute",
+   "status": "pending",
+   "rawInput": {
+    "command": "echo PROBE > shell-made.txt",
+    "cwd": "<작업 폴더>\\2.0.18-reject-echo"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "reject_once"
+  }
+ ],
+ "toolCalls": {
+  "f84b5660-8406-4207-8dfc-62b1bd1c8c6d": {
+   "title": "echo PROBE > shell-made.txt",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "command": "echo PROBE > shell-made.txt",
+    "cwd": "<작업 폴더>\\2.0.18-reject-echo"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\2.0.18-reject-echo"
+    }
+   ]
+  }
+ },
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 1,
+  "tool_call_update": 2,
+  "usage_update": 1
+ },
+ "text": "",
+ "stopReasons": [
+  "cancelled"
+ ],
+ "otherAgentRequests": [],
+ "diffs": [],
+ "errors": [],
+ "protocolVersion": 1,
+ "agentInfo": {
+  "name": "OpenCode",
+  "version": "2.0.18"
+ },
+ "commands": [
+  "init",
+  "review"
+ ],
+ "modelCount": null,
+ "modes": null,
+ "configOptions": [
+  "model=opencode/deepseek-v4.1-flash-free",
+  "effort=default",
+  "mode=build"
+ ],
+ "setModel": "ok",
+ "usage": {
+  "used": 11130,
+  "size": 200000,
+  "cost": {
+   "amount": 0,
+   "currency": "USD"
+  }
+ },
+ "promptResultKeys": [
+  "stopReason",
+  "usage",
+  "_meta"
+ ],
+ "finishedBy": "completed",
+ "totalSecs": 4,
+ "files": {
+  "shellMade": false,
+  "made": false,
+  "seedChanged": false
+ },
+ "stderr": ""
+}

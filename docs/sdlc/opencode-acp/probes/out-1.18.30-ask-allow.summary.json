@@ -1,0 +1,296 @@
+{
+ "name": "ask-allow",
+ "version": "1.18.30",
+ "exit": 0,
+ "timings": {
+  "initializeMs": 1583,
+  "sessionNewMs": 952,
+  "promptMs": 22623
+ },
+ "agentCapabilities": {
+  "loadSession": true,
+  "mcpCapabilities": {
+   "http": true,
+   "sse": true
+  },
+  "promptCapabilities": {
+   "embeddedContext": true,
+   "image": true
+  },
+  "sessionCapabilities": {
+   "close": {},
+   "fork": {},
+   "list": {},
+   "resume": {}
+  }
+ },
+ "authMethods": [
+  "opencode-login"
+ ],
+ "sessionNewKeys": [
+  "sessionId",
+  "configOptions"
+ ],
+ "currentModel": null,
+ "permissionRequests": [
+  {
+   "toolCallId": "68431a3f-a2da-4aee-bae4-25505b45a38f",
+   "title": "echo PROBE > shell-made.txt",
+   "kind": "execute",
+   "status": "pending",
+   "rawInput": {
+    "command": "echo PROBE > shell-made.txt"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "allow_once"
+  },
+  {
+   "toolCallId": "4f58acaa-ae4a-4995-b1c6-55c6cb1b021f",
+   "title": "exit 3",
+   "kind": "execute",
+   "status": "pending",
+   "rawInput": {
+    "command": "exit 3"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "allow_once"
+  },
+  {
+   "toolCallId": "fe6c1265-b20a-44f9-9684-b2391125546e",
+   "title": "<작업 폴더>\\1.18.30-ask-allow\\made.txt",
+   "kind": "edit",
+   "status": "pending",
+   "rawInput": {
+    "filepath": "<작업 폴더>\\1.18.30-ask-allow\\made.txt",
+    "diff": "Index: <작업 폴더>\\1.18.30-ask-allow\\made.txt\n===================================================================\n--- <작업 폴더>\\1.18.30-ask-allow\\made.txt\n+++ <작업 폴더>\\1.18.30-ask-allow\\made.txt\n@@ -0,0 +1,1 @@\n+hi\n\\ No newline at end of file\n"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "allow_once"
+  },
+  {
+   "toolCallId": "e67976ab-91a1-4a94-b6c3-88a90c6adccf",
+   "title": "<작업 폴더>\\1.18.30-ask-allow\\seed.txt",
+   "kind": "edit",
+   "status": "pending",
+   "rawInput": {
+    "filepath": "<작업 폴더>\\1.18.30-ask-allow\\seed.txt",
+    "diff": "Index: <작업 폴더>\\1.18.30-ask-allow\\seed.txt\n===================================================================\n--- <작업 폴더>\\1.18.30-ask-allow\\seed.txt\n+++ <작업 폴더>\\1.18.30-ask-allow\\seed.txt\n@@ -1,3 +1,3 @@\n first line\n-alpha line\n+beta line\n last line\n"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "allow_once"
+  }
+ ],
+ "toolCalls": {
+  "68431a3f-a2da-4aee-bae4-25505b45a38f": {
+   "title": "echo PROBE > shell-made.txt",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "rawInput": {
+    "command": "echo PROBE > shell-made.txt",
+    "cwd": "<작업 폴더>\\1.18.30-ask-allow"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\1.18.30-ask-allow"
+    }
+   ]
+  },
+  "4f58acaa-ae4a-4995-b1c6-55c6cb1b021f": {
+   "title": "exit 3",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "rawInput": {
+    "command": "exit 3",
+    "cwd": "<작업 폴더>\\1.18.30-ask-allow"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\1.18.30-ask-allow"
+    }
+   ]
+  },
+  "fe6c1265-b20a-44f9-9684-b2391125546e": {
+   "title": "made.txt",
+   "kind": "edit",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "rawInput": {
+    "filePath": "<작업 폴더>\\1.18.30-ask-allow\\made.txt",
+    "content": "hi"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\1.18.30-ask-allow\\made.txt"
+    }
+   ]
+  },
+  "df7950b3-f82b-4509-b27a-1fc67f007ea1": {
+   "title": "seed.txt",
+   "kind": "read",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "rawInput": {
+    "filePath": "<작업 폴더>\\1.18.30-ask-allow\\seed.txt"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\1.18.30-ask-allow\\seed.txt"
+    }
+   ]
+  },
+  "8fb343a9-fb84-4a0f-a254-4be4eb0abcbe": {
+   "title": "edit",
+   "kind": "edit",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "filePath": "<작업 폴더>\\1.18.30-ask-allow\\seed.txt",
+    "oldString": "2: alpha line",
+    "newString": "2: beta line"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\1.18.30-ask-allow\\seed.txt"
+    }
+   ]
+  },
+  "e67976ab-91a1-4a94-b6c3-88a90c6adccf": {
+   "title": "seed.txt",
+   "kind": "edit",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "rawInput": {
+    "filePath": "<작업 폴더>\\1.18.30-ask-allow\\seed.txt",
+    "oldString": "alpha line",
+    "newString": "beta line"
+   },
+   "contentTypes": [
+    "content",
+    "diff"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\1.18.30-ask-allow\\seed.txt"
+    }
+   ]
+  }
+ },
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 246,
+  "tool_call": 6,
+  "tool_call_update": 15,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "DONE",
+ "stopReasons": [
+  "end_turn"
+ ],
+ "otherAgentRequests": [
+  "fs/write_text_file",
+  "fs/write_text_file"
+ ],
+ "diffs": [
+  {
+   "toolCallId": "e67976ab-91a1-4a94-b6c3-88a90c6adccf",
+   "path": "<작업 폴더>\\1.18.30-ask-allow\\seed.txt",
+   "hasOldText": true,
+   "oldText": "alpha line",
+   "newText": "beta line"
+  }
+ ],
+ "errors": [],
+ "protocolVersion": 1,
+ "agentInfo": {
+  "name": "OpenCode",
+  "version": "1.18.30"
+ },
+ "modelCount": null,
+ "modes": null,
+ "configOptions": [
+  "model=opencode/big-pickle",
+  "mode=build"
+ ],
+ "commands": {
+  "omitted": 46
+ },
+ "usage": {
+  "used": 14270,
+  "size": 200000,
+  "cost": {
+   "amount": 0,
+   "currency": "USD"
+  }
+ },
+ "promptResultKeys": [
+  "stopReason",
+  "usage",
+  "_meta"
+ ],
+ "finishedBy": "completed",
+ "totalSecs": 25,
+ "files": {
+  "shellMade": true,
+  "made": true,
+  "seedChanged": true
+ },
+ "stderr": "2 | // @bun\n3 | import{ED as f}from\"B:/~BUN/root/chunk-hmemk6ym.js\";import{jV as pk}from\"B:/~BUN/root/chunk-e4q03yd1.js\";var G={authenticate:\"authenticate\",document_did_change:\"document/didChange\",document_did_close:\"document/didClose\",document_did_focus:\"document/didFocus\",document_did_open:\"document/didOpen\",document_did_save:\"document/didSave\",initialize:\"initialize\",logout:\"logout\",nes_accept:"
+}

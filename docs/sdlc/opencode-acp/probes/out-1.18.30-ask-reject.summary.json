@@ -1,0 +1,239 @@
+{
+ "name": "ask-reject",
+ "version": "1.18.30",
+ "exit": 0,
+ "timings": {
+  "initializeMs": 1426,
+  "sessionNewMs": 860,
+  "promptMs": 6577
+ },
+ "agentCapabilities": {
+  "loadSession": true,
+  "mcpCapabilities": {
+   "http": true,
+   "sse": true
+  },
+  "promptCapabilities": {
+   "embeddedContext": true,
+   "image": true
+  },
+  "sessionCapabilities": {
+   "close": {},
+   "fork": {},
+   "list": {},
+   "resume": {}
+  }
+ },
+ "authMethods": [
+  "opencode-login"
+ ],
+ "sessionNewKeys": [
+  "sessionId",
+  "configOptions"
+ ],
+ "currentModel": null,
+ "permissionRequests": [
+  {
+   "toolCallId": "3e4dfb40-2951-43f7-b81d-c046faa1ea3b",
+   "title": "echo PROBE > shell-made.txt",
+   "kind": "execute",
+   "status": "pending",
+   "rawInput": {
+    "command": "echo PROBE > shell-made.txt"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "reject_once"
+  },
+  {
+   "toolCallId": "8ef0b18b-79dc-4d55-9334-95f087ca6018",
+   "title": "exit 3",
+   "kind": "execute",
+   "status": "pending",
+   "rawInput": {
+    "command": "exit 3"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "reject_once"
+  },
+  {
+   "toolCallId": "05fddfb3-f163-40e3-ba70-01571435aca9",
+   "title": "<작업 폴더>\\1.18.30-ask-reject\\made.txt",
+   "kind": "edit",
+   "status": "pending",
+   "rawInput": {
+    "filepath": "<작업 폴더>\\1.18.30-ask-reject\\made.txt",
+    "diff": "Index: <작업 폴더>\\1.18.30-ask-reject\\made.txt\n===================================================================\n--- <작업 폴더>\\1.18.30-ask-reject\\made.txt\n+++ <작업 폴더>\\1.18.30-ask-reject\\made.txt\n@@ -0,0 +1,1 @@\n+hi\n\\ No newline at end of file\n"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "reject_once"
+  },
+  {
+   "toolCallId": "e9b27ce3-6e7f-4714-9302-eaf583f07181",
+   "title": "<작업 폴더>\\1.18.30-ask-reject\\seed.txt",
+   "kind": "edit",
+   "status": "pending",
+   "rawInput": {
+    "filepath": "<작업 폴더>\\1.18.30-ask-reject\\seed.txt",
+    "diff": "Index: <작업 폴더>\\1.18.30-ask-reject\\seed.txt\n===================================================================\n--- <작업 폴더>\\1.18.30-ask-reject\\seed.txt\n+++ <작업 폴더>\\1.18.30-ask-reject\\seed.txt\n@@ -1,3 +1,3 @@\n first line\n-alpha line\n+beta line\n last line\n"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "reject_once"
+  }
+ ],
+ "toolCalls": {
+  "3e4dfb40-2951-43f7-b81d-c046faa1ea3b": {
+   "title": "echo PROBE > shell-made.txt",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "command": "echo PROBE > shell-made.txt",
+    "cwd": "<작업 폴더>\\1.18.30-ask-reject"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\1.18.30-ask-reject"
+    }
+   ]
+  },
+  "8ef0b18b-79dc-4d55-9334-95f087ca6018": {
+   "title": "exit 3",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "command": "exit 3",
+    "cwd": "<작업 폴더>\\1.18.30-ask-reject"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\1.18.30-ask-reject"
+    }
+   ]
+  },
+  "05fddfb3-f163-40e3-ba70-01571435aca9": {
+   "title": "write",
+   "kind": "edit",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "content": "hi",
+    "filePath": "<작업 폴더>\\1.18.30-ask-reject\\made.txt"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\1.18.30-ask-reject\\made.txt"
+    }
+   ]
+  },
+  "e9b27ce3-6e7f-4714-9302-eaf583f07181": {
+   "title": "edit",
+   "kind": "edit",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "filePath": "<작업 폴더>\\1.18.30-ask-reject\\seed.txt",
+    "oldString": "alpha",
+    "newString": "beta"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\1.18.30-ask-reject\\seed.txt"
+    }
+   ]
+  }
+ },
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 85,
+  "tool_call": 4,
+  "tool_call_update": 8,
+  "usage_update": 1
+ },
+ "text": "",
+ "stopReasons": [
+  "end_turn"
+ ],
+ "otherAgentRequests": [],
+ "diffs": [],
+ "errors": [],
+ "protocolVersion": 1,
+ "agentInfo": {
+  "name": "OpenCode",
+  "version": "1.18.30"
+ },
+ "modelCount": null,
+ "modes": null,
+ "configOptions": [
+  "model=opencode/big-pickle",
+  "mode=build"
+ ],
+ "commands": {
+  "omitted": 46
+ },
+ "usage": {
+  "used": 13785,
+  "size": 200000,
+  "cost": {
+   "amount": 0,
+   "currency": "USD"
+  }
+ },
+ "promptResultKeys": [
+  "stopReason",
+  "usage",
+  "_meta"
+ ],
+ "finishedBy": "completed",
+ "totalSecs": 9,
+ "files": {
+  "shellMade": false,
+  "made": false,
+  "seedChanged": false
+ },
+ "stderr": ""
+}

@@ -177,7 +177,8 @@ node probes/summarize.cjs <작업 폴더> <버전>-<케이스>...
   `star-reject-exit3` · `reject-write` · `reject-edit` · `deny` · `two-turns`. 모델은 `PROBE_MODEL`(기본 `opencode/big-pickle`).
 - 케이스마다 `<작업 폴더>/<버전>-<케이스>/`에 git 저장소와 `seed.txt`를 만들고, 주고받은 메시지를 `<버전>-<케이스>.jsonl`에,
   요약을 `.summary.json`에 남긴다. **작업 폴더는 저장소 밖에 둔다.**
-- `probes/out/`은 2026-12-16의 결과다. 옮기며 장비의 작업 폴더 경로를 `<작업 폴더>`로 바꾸고, 생각 조각(`agent_thought_chunk`)과
+- `probes/out-<버전>-<케이스>.*`는 2026-12-16의 결과다(요약을 다시 보려면 `node probes/summarize.cjs probes out-2.3.2-ask-allow`).
+  폴더 이름 `out/`은 저장소의 무시 규칙에 걸려 파일 이름에 접두사를 붙였다. 옮기며 장비의 작업 폴더 경로를 `<작업 폴더>`로 바꾸고, 생각 조각(`agent_thought_chunk`)과
   10개가 넘는 목록(모델 옵션·1.18.30의 커맨드)은 개수만 남겼다. 핸드셰이크는 요약만 있다.
 - 무료 모델은 계정 단위 일일 한도가 있다. 이번에는 16턴을 돌렸고 한도에 닿지 않았다.
 - 돌린 세션은 OpenCode의 세션 기록에 남는다(`run`의 `--archived`에 해당하는 것을 찾지 못했다).

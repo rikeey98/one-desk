@@ -1,0 +1,172 @@
+{
+ "name": "reject-write",
+ "version": "2.3.2",
+ "exit": 0,
+ "timings": {
+  "initializeMs": 416,
+  "sessionNewMs": 1065,
+  "promptMs": 4307
+ },
+ "agentCapabilities": {
+  "loadSession": true,
+  "mcpCapabilities": {
+   "http": true,
+   "sse": false
+  },
+  "promptCapabilities": {
+   "embeddedContext": true,
+   "image": true
+  },
+  "sessionCapabilities": {
+   "additionalDirectories": {},
+   "close": {},
+   "delete": {},
+   "fork": {},
+   "list": {},
+   "resume": {}
+  },
+  "_meta": {
+   "opencode/child-session-updates": true
+  }
+ },
+ "authMethods": [
+  "opencode-login"
+ ],
+ "sessionNewKeys": [
+  "sessionId",
+  "configOptions"
+ ],
+ "currentModel": null,
+ "permissionRequests": [
+  {
+   "toolCallId": "337b2325-f27a-4bed-8f51-51bce2a9fb76",
+   "title": "git status --short --untracked-files=all",
+   "kind": "execute",
+   "status": "pending",
+   "rawInput": {
+    "command": "git status --short --untracked-files=all",
+    "cwd": "<작업 폴더>\\2.3.2-reject-write"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "reject_once"
+  },
+  {
+   "toolCallId": "57ca9652-ac30-4abd-81e5-70066ced9016",
+   "title": "made.txt",
+   "kind": "edit",
+   "status": "pending",
+   "rawInput": {
+    "path": "made.txt",
+    "content": "hi"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "reject_once"
+  }
+ ],
+ "toolCalls": {
+  "57ca9652-ac30-4abd-81e5-70066ced9016": {
+   "title": "write",
+   "kind": "edit",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "path": "made.txt",
+    "content": "hi"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\2.3.2-reject-write\\made.txt"
+    }
+   ]
+  },
+  "337b2325-f27a-4bed-8f51-51bce2a9fb76": {
+   "title": "git status --short --untracked-files=all",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "command": "git status --short --untracked-files=all",
+    "cwd": "<작업 폴더>\\2.3.2-reject-write"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\2.3.2-reject-write"
+    }
+   ]
+  }
+ },
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 4,
+  "tool_call": 2,
+  "tool_call_update": 4,
+  "usage_update": 1
+ },
+ "text": "",
+ "stopReasons": [
+  "cancelled"
+ ],
+ "otherAgentRequests": [],
+ "diffs": [],
+ "errors": [],
+ "protocolVersion": 1,
+ "agentInfo": {
+  "name": "OpenCode",
+  "version": "2.3.2"
+ },
+ "modelCount": null,
+ "modes": null,
+ "configOptions": [
+  "model=opencode/big-pickle",
+  "mode=build"
+ ],
+ "commands": [
+  "init",
+  "review",
+  "goal",
+  "compact"
+ ],
+ "usage": {
+  "used": 10370,
+  "size": 200000,
+  "cost": {
+   "amount": 0,
+   "currency": "USD"
+  }
+ },
+ "promptResultKeys": [
+  "stopReason",
+  "usage",
+  "_meta"
+ ],
+ "finishedBy": "completed",
+ "totalSecs": 6,
+ "files": {
+  "shellMade": false,
+  "made": false,
+  "seedChanged": false
+ },
+ "stderr": ""
+}
