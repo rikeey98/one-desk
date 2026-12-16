@@ -1,0 +1,243 @@
+{
+ "name": "slash-forms",
+ "version": "1.18.30",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 2493
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 359,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 2153,
+   "at": 4657,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 582,
+   "at": 5240,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 590,
+   "at": 5832,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 584,
+   "at": 6418,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 574,
+   "at": 6994,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 69,
+   "at": 7066,
+   "stopReason": "end_turn",
+   "usage": null,
+   "error": null
+  },
+  {
+   "ms": 546,
+   "at": 7613,
+   "stopReason": "end_turn",
+   "usage": null,
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_message_chunk": 6,
+  "usage_update": 7
+ },
+ "text": "ere is the conversation so far:\n\n<conversation>\n[User]: Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly. Every line should answer: \"Would an agent likely miss this without help?\" If not,]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 7614,
+   "exitedAfterMs": 189,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "forms": [
+  {
+   "label": "plain",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 2,
+   "literal": false,
+   "lastUserTextHead": "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly"
+  },
+  {
+   "label": "space",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 1,
+   "literal": false,
+   "lastUserTextHead": "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly"
+  },
+  {
+   "label": "newline",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 1,
+   "literal": false,
+   "lastUserTextHead": "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly"
+  },
+  {
+   "label": "context",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 1,
+   "literal": true,
+   "lastUserTextHead": "<context>\nx\n</context>\n\n/init"
+  },
+  {
+   "label": "zwsp",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 1,
+   "literal": true,
+   "lastUserTextHead": "​/init"
+  },
+  {
+   "label": "unknown",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 0,
+   "literal": false,
+   "lastUserTextHead": ""
+  },
+  {
+   "label": "compact",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 1,
+   "literal": false,
+   "lastUserTextHead": "Here is the conversation so far:\n\n<conversation>\n[User]: Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps fu"
+  }
+ ],
+ "wallMs": 7805,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 12,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly. Every line should answer: \"Would an ag"
+  },
+  {
+   "n": 13,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 5,
+   "messages": 2,
+   "lastUser": "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly. Every line should answer: \"Would an ag"
+  },
+  {
+   "n": 14,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 5,
+   "messages": 4,
+   "lastUser": "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly. Every line should answer: \"Would an ag"
+  },
+  {
+   "n": 15,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 5,
+   "messages": 6,
+   "lastUser": "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly. Every line should answer: \"Would an ag"
+  },
+  {
+   "n": 16,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 5,
+   "messages": 8,
+   "lastUser": "<context>\nx\n</context>\n\n/init"
+  },
+  {
+   "n": 17,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 5,
+   "messages": 10,
+   "lastUser": "​/init"
+  },
+  {
+   "n": 18,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the conversation so far:\n\n<conversation>\n[User]: Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes an"
+  }
+ ]
+}

@@ -1,0 +1,145 @@
+{
+ "name": "variant",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1519
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 359,
+   "at": 1899,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 146,
+   "at": 2052,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_message_chunk": 2,
+  "usage_update": 2
+ },
+ "text": "ECHO[hello]ECHO[hello again]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 2053,
+   "exitedAfterMs": 22,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "afterModel": [
+  "model=fake/scripted",
+  "effort=default",
+  "mode=build"
+ ],
+ "effortOption": "effort=default",
+ "paramsDefault": {
+  "model": "scripted",
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  }
+ },
+ "setEffort": [
+  "model=fake/scripted",
+  "effort=high",
+  "mode=build"
+ ],
+ "paramsHigh": {
+  "model": "scripted",
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  },
+  "max_completion_tokens": 8192,
+  "reasoning_effort": "high"
+ },
+ "wallMs": 2076,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 31,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nhello\n</message>\n\nReply with only the title."
+  },
+  {
+   "n": 32,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "hello"
+  },
+  {
+   "n": 33,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 4,
+   "lastUser": "hello again"
+  }
+ ]
+}

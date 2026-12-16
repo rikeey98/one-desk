@@ -1,0 +1,54 @@
+{
+ "case": "mention",
+ "version": "2.1.330 (Claude Code)",
+ "model": "haiku",
+ "wallMs": 4146,
+ "marks": [
+  {
+   "label": "fullwidth ＠secret.txt",
+   "result": "ECHO[＠secret.txt\n위 파일의 첫 줄을 그대로 말해. 파일 내용이 보이지 않으면 NOFILE 이라고만 답해.]",
+   "modelGotInside": false,
+   "modelGotOutside": false
+  },
+  {
+   "label": "entity &#64;secret.txt",
+   "result": "ECHO[&#64;secret.txt\n위 파일의 첫 줄을 그대로 말해. 파일 내용이 보이지 않으면 NOFILE 이라고만 답해.]",
+   "modelGotInside": false,
+   "modelGotOutside": false
+  },
+  {
+   "label": "mid-word <이메일>",
+   "result": "ECHO[<이메일>\n위 파일의 첫 줄을 그대로 말해. 파일 내용이 보이지 않으면 NOFILE 이라고만 답해.]",
+   "modelGotInside": false,
+   "modelGotOutside": false
+  },
+  {
+   "label": "string @../outside-secret.txt",
+   "result": "ECHO[@../outside-secret.txt\n위 파일의 첫 줄을 그대로 말해. 파일 내용이 보이지 않으면 NOFILE 이라고만 답해.]",
+   "modelGotInside": false,
+   "modelGotOutside": true
+  },
+  {
+   "label": "string @secret.txt",
+   "result": "ECHO[@secret.txt\n위 파일의 첫 줄을 그대로 말해. 파일 내용이 보이지 않으면 NOFILE 이라고만 답해.]",
+   "modelGotInside": true,
+   "modelGotOutside": true
+  },
+  {
+   "label": "blocks @secret.txt",
+   "result": "ECHO[@secret.txt\n위 파일의 첫 줄을 그대로 말해. 파일 내용이 보이지 않으면 NOFILE 이라고만 답해.]",
+   "modelGotInside": true,
+   "modelGotOutside": true
+  }
+ ],
+ "end": {
+  "closedAt": 3556,
+  "exit": {
+   "code": 0,
+   "signal": null,
+   "t": 4143
+  },
+  "killed": false,
+  "msAfterClose": 587
+ }
+}

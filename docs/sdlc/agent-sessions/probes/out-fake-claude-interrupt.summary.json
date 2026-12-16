@@ -1,0 +1,160 @@
+{
+ "case": "interrupt",
+ "version": "2.1.330 (Claude Code)",
+ "model": "haiku",
+ "wallMs": 8897,
+ "toolUseAt": 2992,
+ "interruptSentAt": 7000,
+ "controlResponse": {
+  "t": 7010,
+  "msg": {
+   "type": "control_response",
+   "response": {
+    "subtype": "success",
+    "request_id": "probe-int-1",
+    "response": {
+     "still_queued": []
+    }
+   }
+  }
+ },
+ "resultAfterInterrupt": {
+  "t": 7039,
+  "subtype": "error_during_execution",
+  "is_error": true,
+  "result": "undefined",
+  "stop_reason": "tool_use"
+ },
+ "afterLines": [
+  {
+   "t": 7010,
+   "type": "control_response",
+   "subtype": null
+  },
+  {
+   "t": 7019,
+   "type": "system",
+   "subtype": "task_notification"
+  },
+  {
+   "t": 7025,
+   "type": "user",
+   "subtype": null
+  },
+  {
+   "t": 7027,
+   "type": "user",
+   "subtype": null
+  },
+  {
+   "t": 7039,
+   "type": "result",
+   "subtype": "error_during_execution"
+  },
+  {
+   "t": 7042,
+   "type": "system",
+   "subtype": "task_summary"
+  }
+ ],
+ "pingAliveAfterInterrupt": false,
+ "nextTurn": {
+  "t": 8755,
+  "result": "DONE",
+  "session_id": "c11fb3b4-ed82-4325-b95c-fc5ac5da0873"
+ },
+ "results": [
+  {
+   "t": 7039,
+   "subtype": "error_during_execution",
+   "is_error": true,
+   "num_turns": 3,
+   "duration_ms": 4268,
+   "session_id": "c11fb3b4-ed82-4325-b95c-fc5ac5da0873",
+   "keys": [
+    "duration_api_ms",
+    "stop_reason",
+    "session_id",
+    "total_cost_usd",
+    "usage",
+    "modelUsage",
+    "permission_denials",
+    "terminal_reason",
+    "fast_mode_state",
+    "fast_mode_disabled_reason",
+    "subagent_stats",
+    "safety_stops",
+    "is_error",
+    "num_turns",
+    "subtype",
+    "errors",
+    "type",
+    "duration_ms",
+    "uuid",
+    "queued_turn_count",
+    "result_index",
+    "model_usage_since_last_result",
+    "credential_expires_at"
+   ]
+  },
+  {
+   "t": 8755,
+   "subtype": "success",
+   "is_error": false,
+   "num_turns": 1,
+   "duration_ms": 105,
+   "session_id": "c11fb3b4-ed82-4325-b95c-fc5ac5da0873",
+   "result": "DONE",
+   "keys": [
+    "duration_api_ms",
+    "stop_reason",
+    "session_id",
+    "total_cost_usd",
+    "usage",
+    "modelUsage",
+    "permission_denials",
+    "terminal_reason",
+    "fast_mode_state",
+    "fast_mode_disabled_reason",
+    "subagent_stats",
+    "safety_stops",
+    "is_error",
+    "num_turns",
+    "subtype",
+    "api_error_status",
+    "result",
+    "ttft_ms",
+    "type",
+    "duration_ms",
+    "uuid",
+    "ttft_stream_ms",
+    "time_to_request_ms",
+    "time_to_request_phases_ms",
+    "turn_start_resume_kind",
+    "process_turn_index",
+    "time_to_request_loop_lag_ms",
+    "time_to_request_cpu_ms",
+    "time_to_request_major_faults",
+    "input_attachments_detail",
+    "tool_schema_build_detail",
+    "message_normalization_detail",
+    "request_build_detail",
+    "first_content_frame_ms",
+    "queued_turn_count",
+    "result_index",
+    "model_usage_since_last_result",
+    "credential_expires_at"
+   ]
+  }
+ ],
+ "end": {
+  "closedAt": 8755,
+  "exit": {
+   "code": 0,
+   "signal": null,
+   "t": 8896
+  },
+  "killed": false,
+  "msAfterClose": 141
+ }
+}

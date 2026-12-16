@@ -1,0 +1,126 @@
+{
+ "name": "holes-default",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1503
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "loose",
+   "optionCount": 3,
+   "sample": [
+    "loose",
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 965,
+   "at": 2485,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 2400,
+    "outputTokens": 24,
+    "totalTokens": 2424
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "call_fake44": {
+   "name": "shell",
+   "title": "echo PROBE > shell-made.txt",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "metadataKeys": [
+    "status",
+    "truncated",
+    "exit"
+   ]
+  }
+ },
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 1,
+  "tool_call_update": 3,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "DONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 2486,
+   "exitedAfterMs": 24,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "wallMs": 2512,
+ "files": {
+  "shellMade": true
+ },
+ "modelRequests": [
+  {
+   "n": 42,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nPROBE_TOOL bash|shell {\"command\":\"echo PROBE > shell-made.txt\"}\n</message>\n\nReply with only the title."
+  },
+  {
+   "n": 43,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL bash|shell {\"command\":\"echo PROBE > shell-made.txt\"}"
+  },
+  {
+   "n": 44,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 4,
+   "lastUser": "PROBE_TOOL bash|shell {\"command\":\"echo PROBE > shell-made.txt\"}"
+  }
+ ]
+}

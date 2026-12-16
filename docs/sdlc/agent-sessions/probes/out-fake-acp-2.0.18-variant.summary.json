@@ -1,0 +1,118 @@
+{
+ "name": "variant",
+ "version": "2.0.18",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1432
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "opencode/deepseek-v4.1-flash-free",
+   "optionCount": 11,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "high",
+    "max",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": false,
+ "turns": [
+  {
+   "ms": 1973,
+   "at": 3408,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 11859,
+    "outputTokens": 21,
+    "totalTokens": 12289,
+    "thoughtTokens": 25,
+    "cachedReadTokens": 384
+   },
+   "error": null
+  },
+  {
+   "ms": 2323,
+   "at": 5737,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 134,
+    "outputTokens": 53,
+    "totalTokens": 12473,
+    "thoughtTokens": 126,
+    "cachedReadTokens": 12160
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 8,
+  "agent_message_chunk": 5,
+  "usage_update": 2
+ },
+ "text": "Hello! I'm ready to help. What would you like to work on in this project?Hello again! Still here and ready.\n\nI haven't poked around this repo yet — happy to give you a quick tour of `2.0.18-variant` if that's useful, or just tell me what you'd like to do.",
+ "errors": [
+  {
+   "set model": {
+    "code": -32602,
+    "message": "Invalid params: model not found: fake/scripted",
+    "data": {
+     "providerId": "fake",
+     "modelId": "fake/scripted"
+    }
+   }
+  }
+ ],
+ "ends": [
+  {
+   "closedAt": 5737,
+   "exitedAfterMs": 20,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "afterModel": null,
+ "effortOption": null,
+ "paramsDefault": null,
+ "setEffort": [
+  "model=opencode/deepseek-v4.1-flash-free",
+  "effort=high",
+  "mode=build"
+ ],
+ "paramsHigh": null,
+ "wallMs": 5758,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": []
+}

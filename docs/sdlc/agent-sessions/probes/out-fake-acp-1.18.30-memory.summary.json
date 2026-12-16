@@ -1,0 +1,107 @@
+{
+ "name": "memory",
+ "version": "1.18.30",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 2405
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 359,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 2172,
+   "at": 7123,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "ECHO[hello]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 10635,
+   "exitedAfterMs": 170,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "memoryReady": [
+  {
+   "name": "opencode.exe",
+   "mb": 446
+  },
+  {
+   "name": "conhost.exe",
+   "mb": 8
+  }
+ ],
+ "memoryAfterTurn": [
+  {
+   "name": "opencode.exe",
+   "mb": 570
+  },
+  {
+   "name": "conhost.exe",
+   "mb": 8
+  }
+ ],
+ "wallMs": 10806,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 38,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "hello"
+  },
+  {
+   "n": 39,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 2,
+   "lastUser": "hello"
+  }
+ ]
+}

@@ -7,11 +7,19 @@
 
 ## 0. plan을 쓰며 본 것과 spec을 고친 것
 
-### 다시 잰 것 — 둘 다 아직 막혀 있다
+### 0단계는 끝났다 (2026-12-16) — 가짜 모델 서버로
 
-- **claude**: `claude auth status`가 Windows·WSL 둘 다 여전히 `loggedIn: false`다(2026-12-16 다시 확인). spec §0-2는 그대로 0단계에 남는다.
-- **opencode**: 무료 모델의 하루 한도가 그대로다 — `opencode/big-pickle`도 `opencode/deepseek-v4.1-flash-free`도 `provider.free-limit`
-  (계정 단위다). spec §0-4도 그대로 남는다.
+처음에는 둘 다 막혀 있었다(claude 로그아웃, opencode 무료 한도·provider 로그인 실패). **모델만 가짜로 바꾸면 로그인이 필요 없다** —
+`probes/fake-model-server.cjs`가 OpenAI·Anthropic 두 API를 흉내내고, opencode는 설정의 로컬 provider로, claude는 `ANTHROPIC_BASE_URL`로
+붙인다. 받은 요청을 전부 적어 "모델이 실제로 무엇을 받았는가"까지 본다. 그 뒤 claude 로그인이 돌아와 진짜 모델(haiku)로 대조했다.
+결과는 spec §0-2·§0-4이고, 문장이 바뀐 곳은 spec 머리에 적었다. plan에 미치는 것:
+
+- **3단계**: 비용은 누적이다(FR-26a) — `claudeCode.ts:85`의 `total_cost_usd`를 그대로 읽으면 안 된다. `interrupt` 뒤의 `result`는
+  `error_during_execution`·`is_error: true`다(취소가 이긴다). 시키지 않은 턴은 `init`으로 시작한다(FR-3).
+- **4·5단계**: 2.x `oldText`는 파일 전체, 1.x는 바꾼 글자뿐. 2.x 전체 허용 규칙에 `subagent deny`·`question deny`(FR-7a — **§7의 9 승인 뒤**).
+  `/`로 시작하면 U+200B(FR-19). 2.x의 지문은 전역 설정까지, 턴마다(FR-14).
+- **6단계**: 노는 프로세스의 무게(240 MB / 450~570 MB)를 설정 화면의 안내 글에 적는다.
+- 가짜 CLI(3·5단계)는 이 실측의 줄 모양(`out-fake-*`·`out-real-*`)에서 만든다.
 
 ### 코드를 읽고 고친 것 (spec에 반영했다)
 
@@ -162,21 +170,17 @@ createSessionPool({
 
 ### 0단계 — 남은 실측 (구현 전에 풀어야 하는 것부터)
 
-**0-A. claude — 로그인이 있어야 한다.** `node probes/claude-stream-probe.cjs <claude.exe> <빈 폴더> interrupt background resume usage two-turns queue`,
-그리고 WSL에서 같은 것 둘(`two-turns`·`interrupt`). 보는 것은 spec §0-2의 여섯. 결과를 `probes/out-claude-*`와 spec §0-1에 더한다.
+**끝났다 (2026-12-16).** 결과는 spec §0-2(claude)·§0-4(opencode), 원본은 `probes/out-fake-*`·`out-real-*`. 다시 돌리는 법:
 
-- `interrupt`가 Bash의 자식을 남기면: FR-8의 ②에서 "턴이 끝났다"만 믿지 않고 그 프로세스의 자식 트리를 본다(남았으면 ③으로).
-- 백그라운드 뒤의 "시키지 않은 턴"이 이 모드에서 오지 않으면: FR-3의 claude 규칙을 "남은 수가 0이 되면 끝"으로 고친다.
-- `--resume`이 세션 id를 바꾸면: 새 id를 그 턴에 저장한다(지금도 턴마다 저장한다 — 확인만).
-- 이 셋 중 하나라도 spec의 문장을 바꾸면 **그 자리에서 spec을 고치고 사용자에게 알린 뒤** 3단계로 간다.
+```
+PROBE_FAKE=1 node probes/claude-stream-probe.cjs <claude.exe> <빈 폴더> two-turns queue slash mention interrupt resume background can-use-tool usage control memory
+node probes/claude-stream-probe.cjs <claude.exe> <빈 폴더> two-turns usage resume interrupt background queue          # 진짜 모델(haiku)
+PROBE_WSL_DISTRO=Ubuntu-24.04 node probes/claude-stream-probe.cjs claude <빈 폴더> two-turns interrupt                # WSL, 진짜 모델
+PROBE_FAKE=1 node probes/acp-session-probe.cjs <opencode.exe> <빈 폴더> mention-forms slash-forms tools-full tools-nosub question-full subagent subagent-slow big-edit variant config-reread memory cancel load holes-default holes-build mcp-config-ro prompt-queue
+```
 
-**0-B. opencode — 한도가 풀린 뒤.** `acp-session-probe.cjs`의 `mention-deny`(세 버전), `/`를 글자로 넘기는 모양 찾기(앞에 줄바꿈·공백·맥락
-블록을 둔 셋), 1.18.30의 variant, 전체 허용의 question 도구(`OPENCODE_ENABLE_QUESTION_TOOL=false` 유무), 하위 에이전트 한 번, 큰 파일
-편집의 `oldText`, 떠 있는 acp가 프로젝트 설정 변경을 다시 읽는가(spec §6의 3), 노는 프로세스의 메모리(claude·opencode). `acp`가 생긴
-1.x 버전은 소스 태그에서 찾는다(바이너리가 없어 모양은 못 본다 — 찾아도 FR-23은 1.18.30으로 둔다).
-
-**막혔을 때.** 0-A 없이도 1·2·4단계와 5단계(opencode)는 할 수 있다. **3단계(claude)는 0-A 뒤에 시작하고, 7단계(옛 길 삭제)와 릴리스는
-0-A·0-B가 둘 다 끝나야 한다.**
+남은 것은 둘이고 구현을 막지 않는다: 2.0.18(가짜 모델을 못 붙인다 — spec §6의 10), `acp`가 생긴 1.x 버전(FR-23은 1.18.30으로 둔다).
+**spec §7의 9(2.x에서 `subagent`·`question`을 뺀다)는 새 결정이라 5단계 전에 승인이 있어야 한다.**
 
 ### 1단계 — 뼈대: 풀과 세션 인터페이스, 동작은 그대로
 
@@ -203,7 +207,7 @@ createSessionPool({
   단순해진다 — 표식 테스트는 남긴다(preflight의 await가 남아 있다).
 - 이 단계까지는 세션이 턴마다 새로 뜨므로 사용자가 보는 동작은 같다. **바뀌는 것 하나: MCP 준비 실패가 `startedAt`이 있는 실패가 된다.**
 
-### 3단계 — claude 세션 (FR-3·8·18·25·26) — 0-A 뒤
+### 3단계 — claude 세션 (FR-3·8·18·25·26·26a)
 
 - `session/claudeSession.ts`: spawn(지금 인자 + `--input-format stream-json`), 턴마다 사용자 메시지 한 줄. 줄 → `sink.rawLine` →
   `parsePlanUsage` → `parseLine`. `result` 줄에서 턴을 닫되 백그라운드 남은 수 ≥ 1이면 열어 둔다(FR-3 — 남은 수는
@@ -211,7 +215,7 @@ createSessionPool({
   `dispose('graceful')`는 stdin 닫기 → 5초 → `terminate`. WSL 갈래(`agentCommand`·런처·그룹 종료)는 지금 manager의 것을 옮긴다.
 - `claudeCode.ts`: `sessionSignature`(실행 파일·환경·cwd·권한·MCP 범위·모델·effort), `openSession`. `parseLine`은 그대로.
 - 가짜: `fake-claude.mjs`·`fake-claude-mcp.mjs`에 세션 모드 — stdin 줄마다 시나리오 한 번(`init` → … → `result`), `interrupt` 제어 요청이
-  오면 도는 시나리오를 멈추고 `result`(0-A에서 본 모양), stdin이 닫히면 exit 0. `ONE_DESK_PROMPT_CAPTURE`는 마지막 메시지의 글,
+  오면 도는 시나리오를 멈추고 `result`(실측한 모양 — `error_during_execution`·`is_error: true`), stdin이 닫히면 exit 0. `ONE_DESK_PROMPT_CAPTURE`는 마지막 메시지의 글,
   `ONE_DESK_ARGS_CAPTURE`는 그대로. `ONE_DESK_FAKE_PID=1`이면 답에 `pid:<n>`을 싣는다(NFR-3). **기본 시나리오의 줄은 건드리지 않는다.**
 - 테스트: `claudeSession.test.ts`(가짜로 — 두 턴이 한 프로세스, 멈추고 다음 턴, 유예 뒤 강제 종료, 백그라운드 남은 턴은 둘째 `result`에서
   끝, 턴 도중 죽으면 `died`, 턴 밖의 `result`는 `onError`), `claudeCode.command.test`(인자 — `--input-format`이 있고 `--permission-prompt-tool`이
@@ -225,7 +229,7 @@ createSessionPool({
   `createLineSplitter`. 깨진 줄은 버리고 센다. 프로세스가 끝나면 대기 중인 요청이 전부 `closed`로 풀린다.
 - `acp/translate.ts`: `createAcpTranslator(runId)` → `update(u): RunEventInit[]` · `finish(response): RunEventInit[]`. 조각 모으기(`messageId`),
   도구(첫 `tool_call`에서 이름, `in_progress`에서 `tool_use`, `completed`/`failed`에서 `tool_result` + `opencodeToolDetail`), diff의
-  `oldText`(파일 전체일 때만 `before` — 판정은 0-B의 큰 파일 실측으로 정한다. 못 정하면 싣지 않는다), `usage_update`, 응답 `usage`,
+  `oldText`(2.x는 파일 전체라 `before`에 싣고 상한을 넘으면 `too_large`, 1.x는 바꾼 글자뿐이라 싣지 않는다 — 방언으로 가른다), `usage_update`, 응답 `usage`,
   거부 공지(`opencodeDeniedNotice`), 상한은 `common.ts`의 것.
 - 테스트: 진짜 줄 픽스처(`core/runner/fixtures/opencode-acp/` — `probes/out-*.jsonl`에서 뜬다, 세 버전)로 `translate.test.ts`·
   `client.test.ts`. 같은 시나리오를 `run`의 픽스처와 나란히 놓아 **이벤트의 모양이 같은지** 본다(도구 이름·경로·detail·답).
@@ -237,7 +241,7 @@ createSessionPool({
   `interrupt()`는 `session/cancel`. agent가 보낸 요청: 권한 물음은 거부 + 공지, 나머지는 `-32601`.
 - `opencode.ts`: `openSession`이 **띄우기 전에** 지금의 `verifyRunnable`을 부른다(세션 확인 `api session.get`은 뺀다 — `load`가 거부한다).
   `sessionSignature`에 프로젝트 설정의 지문(`statSync` 셋 — 없으면 `-`). 1.x 최소 버전 1.18.30(`MIN_SUPPORTED`), 문구에서 `--thinking`을
-  뺀다. `/`로 시작하는 프롬프트의 처리(0-B의 결과대로).
+  뺀다. `/`로 시작하는 프롬프트에는 U+200B를 붙인다(FR-19). 2.x 전체 허용 규칙의 `subagent deny`·`question deny`(FR-7a — spec §7의 9 승인 뒤).
 - `execution.ts`·`index.ts`: `verifyRunnable` 옵션과 `knownSessionOf`를 지운다.
 - 가짜: `fake-opencode.mjs`가 `acp` 인자를 받으면 ACP를 말한다 — `initialize`·`session/new`·`session/load`(없는 id는 오류)·
   `session/set_config_option`·`session/prompt`·`session/cancel`. 1.x/2.x 모드의 차이(도구 이름·`effort` 옵션·`mode` 목록)를 흉내내고,
@@ -258,7 +262,7 @@ createSessionPool({
   "돌아온 순간 손자까지 죽어 있다"를 **노는 세션**으로 하나 더. `setting.test`, `SettingsPanel.test`(저장·범위 밖 값), `App.test`의
   배선 한 줄, `AgentActivityPanel.test`.
 
-### 7단계 — 옛 길을 지운다 (NFR-1) — 0-A·0-B가 끝난 뒤
+### 7단계 — 옛 길을 지운다 (NFR-1)
 
 - 지운다: `session/oneShot.ts`, `AgentAdapter.buildCommand`와 `ResolvedRunSpec`·`SpawnSpec`, opencode의 `run` 인자 조립(`--thinking`·
   `--agent build`·`--dangerously-skip-permissions`·`-m model#variant`)과 text마다 `result`를 합성하던 `parseLine` 갈래, `run` 줄 픽스처
@@ -304,14 +308,13 @@ createSessionPool({
 
 ## 4. 위험
 
-1. **0-A가 가정을 깬다.** 가장 큰 것은 `interrupt` 뒤의 상태다 — 깨지면 FR-8의 ②가 좁아지고(claude는 늘 ③) "멈춰도 프로세스가 남는다"는
-   성공 기준이 claude에서 빠진다. 그때는 구현 전에 spec을 고쳐 다시 묻는다.
-2. **가짜가 진짜와 다르게 말한다.** 가짜의 세션 모드는 0-A·기존 실측의 줄 모양에서만 만든다(추측으로 채우지 않는다). 진짜 CLI 테스트가
+1. **(해소) 0단계가 가정을 깨지 않았다.** `interrupt` 뒤 프로세스가 살아 다음 턴을 받는다(Windows·WSL). 남은 것은 가짜 모델로만 본
+   항목이 진짜 모델에서 다를 가능성이다 — claude는 여섯 케이스를 대조했고 opencode는 한도 때문에 대조하지 못했다(8단계의 `realOpencode`).
+2. **가짜가 진짜와 다르게 말한다.** 가짜의 세션 모드는 0단계 실측의 줄 모양(`probes/out-fake-*`·`out-real-*`)에서만 만든다(추측으로 채우지 않는다). 진짜 CLI 테스트가
    릴리스 전의 문이다.
 3. **e2e가 프로세스를 남긴다.** 유지 시간 기본값(10분) 아래에서 e2e의 앱이 닫힐 때마다 노는 가짜 CLI가 끝나야 한다 — 3단계에서 앱
    종료를 먼저 잇는 이유다. 드라이버의 `close()`가 매달리면 여기부터 본다.
-4. **1·2단계의 임시 one-shot 세션**이 7단계까지 남는다. 0-A가 오래 막히면 claude만 옛 길로 도는 중간 상태가 `feat/agent-sessions`에
-   머문다 — main에는 7단계가 끝난 뒤에만 합친다.
+4. **1·2단계의 임시 one-shot 세션**이 7단계까지 남는다. 중간 상태는 `feat/agent-sessions`에만 머문다 — main에는 7단계가 끝난 뒤에만 합친다.
 5. **`execution.test`(2,449줄)·`index.test`(2,282줄)의 다시 쓰기.** 토큰 폐기·실행 직전 확인·시작 전 실패를 보는 테스트가 2·5단계에서
    모양이 바뀐다. 지우지 않고 새 규칙으로 옮긴다 — 옮긴 수를 단계 기록에 적는다.
 6. **WSL.** 런처·pidfile이 run에서 프로세스로 옮겨 간다. `wsl.e2e`(가짜 wsl.exe)는 모양만 보므로 `wsl-real`을 반드시 한 번 돌린다.

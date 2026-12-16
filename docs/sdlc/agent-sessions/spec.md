@@ -4,9 +4,10 @@
 - 상태: **승인됨** (2026-12-16, 사용자 "승인, plan 쓰기") — §7의 여덟 결정은 기본값 그대로다. plan은 `plan.md`. plan을 쓰며 고친 것 둘은
   plan §0에 있다(FR-16a를 더함, FR-28의 자리).
 - 작성일: 2026-12-16
-- 실측: `probes/` — 스크립트 셋과 그 출력(`out-claude-*`·`out-acp-*`). 앞선 OpenCode 실측은 `../opencode-acp/`.
-- **알아 둘 것:** 이 장비의 claude CLI가 Windows·WSL 둘 다 로그아웃 상태다(`claude auth status` — `loggedIn: false`). 그래서 Claude 쪽은
-  **모델을 부르지 않고 볼 수 있는 것만** 쟀다(§0-1). 모델이 있어야 하는 것은 §0-2에 모았고, plan의 0단계가 로그인 뒤에 잰다.
+- 실측: `probes/` — 스크립트 넷(`fake-model-server.cjs`가 로그인·한도 없이 진짜 CLI를 돌린다)과 그 출력(`out-claude-*`·`out-acp-*`·
+  `out-fake-*`·`out-real-*`). 앞선 OpenCode 실측은 `../opencode-acp/`.
+- **0단계 실측 반영 (2026-12-16):** §0-2·§0-4를 결과로 바꿨다. 결과가 문장을 바꾼 곳은 FR-3·FR-7a(새로)·FR-14·FR-19·FR-20·FR-22·
+  FR-26a(새로), §6, 그리고 **§7의 9(새로 생긴 결정 — 승인이 필요하다)**다. §0-1은 로그인 전에 모델 없이 잰 것이고 §0-2가 그 뒤를 잇는다.
 
 ## 0. 실측 (2026-12-16, Windows 11)
 
@@ -27,16 +28,31 @@
 | 슬래시 커맨드 | 프로젝트 커맨드가 `init`의 `slash_commands`에 있고, **메시지 맨 앞의 `/이름`은 펼쳐진다**(세션 기록에 `<command-name>`과 본문이 남는다). 뒤에 붙인 글은 `$ARGUMENTS`가 된다(지금 조립기의 "커맨드 먼저, 맥락 뒤"와 같다). `hello\n/이름`은 펼치지 않는다 |
 | `@경로` (`--tools ""`) | **여전히 도구 권한 밖에서 펼친다.** `@secret.txt`와 **repo 밖** `@../outside-secret.txt`가 둘 다 파일 첨부가 됐다(세션 기록). `＠`(U+FF20)·`&#64;`는 첨부가 없다 — 지금의 중화 두 겹(`input-triggers` §6)이 이 모드에서도 필요하고 충분하다 |
 
-### 0-2. Claude — 로그인해야 잴 수 있는 것 (plan 0단계)
+### 0-2. Claude — 0단계에서 잰 것 (2026-12-16, 가짜 모델 서버 + 진짜 모델 대조)
 
-스크립트의 케이스는 이미 있다(`interrupt`·`background`·`resume`·`can-use-tool`·`usage`·`queue`).
+두 길로 쟀다. ① **가짜 모델 서버**(`probes/fake-model-server.cjs`, `PROBE_FAKE=1`) — Anthropic messages API를 흉내내는 로컬 서버에
+claude를 `ANTHROPIC_BASE_URL`로 붙인다. CLI·도구·세션·제어 요청은 진짜이고 **모델의 답만 지시문대로**다. 로그인·한도가 필요 없고,
+claude가 모델에게 보낸 요청을 서버가 전부 적으므로 "무엇이 펼쳐졌는가"를 요청 본문에서 본다. ② **진짜 모델**(haiku, 로그인 뒤) —
+같은 케이스 여섯과 WSL 둘로 대조했고 **전부 같은 모양**이었다. 원본은 `probes/out-fake-claude-*`·`out-real-claude-*`.
 
-1. 도는 도구를 `interrupt`로 멈추면 무엇이 오는가(`result`의 모양), **Bash가 띄운 자식이 죽는가**, 같은 프로세스가 다음 턴을 받는가.
-2. 백그라운드 작업을 남긴 턴 — `result` 뒤 시키지 않은 턴이 이 모드에서도 오는가, 그 사이 넣은 메시지는 어떻게 되는가.
-3. `--resume <id>`와 이 입력 모드를 같이 쓴 새 프로세스가 대화를 잇는가, 세션 id가 같은가.
-4. 한 프로세스의 여러 턴에서 `usage`·`total_cost_usd`가 턴마다인가 누적인가(`model_usage_since_last_result`가 무엇인가).
-5. 성공한 턴 뒤 stdin을 닫았을 때의 종료 코드, 첫 턴과 둘째 턴의 지연 차이.
-6. WSL의 `wsl.exe … bash -lc` 아래에서 stdin을 열어 둔 채 여러 턴이 도는가.
+| 본 것 | 결과 |
+|---|---|
+| 띄우는 값 | 프로세스를 띄운 뒤 첫 `init`까지 **2.9~3.0초**(사용자 훅 셋 0.7초 포함). 떠 있는 프로세스의 다음 턴은 보낸 지 **0.1초**에 `init`이 온다(가짜 모델 — 모델 지연 제외). 진짜 모델: 첫 턴 5.5초, 둘째 턴 1.8초 |
+| stdin 닫기 | 성공한 턴 뒤 **종료 코드 0**, 0.14~0.9초 |
+| `interrupt` | 응답 `success`(`still_queued: []`)가 10~18 ms, 이어 `task_notification`(`status: stopped`) · `[Request interrupted by user for tool use]` · **`result`(`subtype: error_during_execution`, `is_error: true`)가 30~40 ms 안**. 도구가 띄운 프로세스가 남지 않았다. **프로세스는 살아 같은 세션으로 다음 턴을 받는다** |
+| 백그라운드 작업 | `result`(작업 1개 남음) → **그 사이 보낸 메시지는 곧바로 제 턴으로 돈다**(작업을 기다리지 않는다) → 작업이 끝나면 `task_notification`·`background_tasks_changed`(0개)와 **같은 순간에 시키지 않은 턴이 시작**해 `init` → 답 → `result`가 온다(0.2~2.8초 뒤). 턴마다 `init`이 오고 `result.result_index`가 0·1·2로 오른다 |
+| `--resume` | 이 입력 모드와 같이 쓴 새 프로세스가 대화를 잇는다 — 세션 id가 같고, 모델이 앞 턴의 글을 받는다 |
+| 사용량 | `result.usage`와 `model_usage_since_last_result`는 **그 턴의 것**, **`total_cost_usd`와 `modelUsage`는 프로세스가 뜬 뒤의 누적**이다. `usage.iterations`는 떠 있는 프로세스에서도 온다(진짜 모델) |
+| 도는 중에 보낸 메시지 | CLI가 줄 세워 앞 턴의 `result` 뒤에 제 턴으로 돌린다 |
+| `set_model` | 다음 요청의 모델이 실제로 바뀐다(요청 본문: haiku → sonnet). effort를 바꾸는 제어 요청은 없다(`set_max_thinking_tokens`뿐) |
+| `--permission-prompt-tool stdio` | 권한 물음이 `can_use_tool` 제어 요청으로 온다(`tool_name`·`input`·`permission_suggestions`·`tool_use_id`). 거부하면 파일이 안 생기고 `permission_denials`에 오른다, 허용하면 생긴다 — **이 spec은 쓰지 않는다**(FR-12). 물음 카드의 재료다 |
+| 슬래시 커맨드 | 모델이 받은 글이 `<command-message>`·`<command-name>`·`<command-args>` + 커맨드 본문이다. 뒤에 붙인 맥락 블록은 `<command-args>`와 `$ARGUMENTS`로 들어간다 — 지금의 "커맨드 먼저, 맥락 뒤"가 그대로 돈다 |
+| `@경로` (`--tools ""`) | 요청 본문에서 확인: `@secret.txt`와 repo 밖 `@../outside-secret.txt`의 내용이 모델에게 간다. `＠`·`&#64;`·`x@secret.txt`는 가지 않는다 |
+| WSL | `wsl.exe -d … --exec bash -lc 'exec "$0" "$@"' claude …`(one-desk의 WSL 갈래와 같은 모양) 아래에서 stdin을 열어 둔 채 두 턴이 돌고, `interrupt`도 같다(진짜 모델, claude 2.1.296) |
+| 메모리 | 한 턴 뒤 노는 `claude.exe` 약 240 MB. 이 장비에서는 사용자 설정의 MCP 서버(node 둘, 약 400 MB)가 프로세스마다 같이 뜬다 |
+
+재지 않은 것: WSL의 백그라운드·`--resume`(Windows와 다를 이유를 찾지 못했다), `interrupt` 직전에 도구의 프로세스가 살아 있었는지는
+직접 보지 않았다(`task_notification`이 그 명령을 `stopped`로 알린 것으로 본다).
 
 ### 0-3. OpenCode — `opencode acp` 두 번째 실측 (모델 `opencode/big-pickle`)
 
@@ -69,14 +85,29 @@
   매달린다**(지금 `run`과 같다).
 - 2.x의 `effort` 값 목록은 모델마다 다르다(`big-pickle`: `low`·`medium`·`high`·`default`).
 
-### 0-4. OpenCode — 아직 재지 않은 것 (plan 0단계)
+### 0-4. OpenCode — 0단계에서 잰 것 (2026-12-16, 가짜 모델 서버)
 
-1. 프롬프트의 `@경로`를 acp가 펼치는가(한도 때문에 못 쟀다 — `mention-deny` 케이스).
-2. `/`로 시작하는 프롬프트를 글자로 넘기는 방법(앞에 무엇을 두면 커맨드가 아닌가).
-3. 1.18.30에서 variant를 고르는 길(설정 옵션에 `effort`가 없다).
-4. 전체 허용에서 question 도구가 묻는 일이 있는가(Orca는 `OPENCODE_ENABLE_QUESTION_TOOL=false`를 넘긴다).
-5. 하위 에이전트(`task`)와 생각의 `session/update` 모양, 큰 파일의 `oldText`.
-6. `acp`가 있는 가장 낮은 1.x 버전과 그 버전의 응답 모양(이 장비에는 1.18.30뿐이다).
+무료 모델 한도가 다시 찼고 provider 로그인도 되지 않아, **로컬 provider**로 쟀다 — 환경변수 설정의 `provider`에 OpenAI 호환 서버
+(`fake-model-server.cjs`)를 등록한다(`PROBE_FAKE=1`). 1.18.30과 2.3.2가 받는다. **2.0.18은 받지 않는다**(그 모양도, 2.x 자체 모양도 모델
+목록에 서지 않았고 `ANTHROPIC_BASE_URL`도 따르지 않는다) — 아래는 두 버전의 결과다. 원본은 `probes/out-fake-acp-*`. 취소·이어받기·
+MCP·구멍(§0-3)도 같은 길로 다시 돌려 같은 결과를 얻었다.
+
+| 본 것 | 1.18.30 | 2.3.2 |
+|---|---|---|
+| 프롬프트의 `@경로` | **펼치지 않는다** — 모든 권한 없음·읽기 전용 둘 다, 줄머리·문장 가운데·repo 밖 어느 모양도 모델 요청에 파일 내용이 없고 도구 호출도 없다 | 같다 |
+| `/`로 시작하는 프롬프트 | 앞뒤 공백을 걷고 `/`로 시작하면 커맨드다(`/init`, ` /init`, `\n/init` 모두). **모르는 커맨드(`/nosuchcommand hello`)는 모델을 부르지 않고 `end_turn`으로 끝난다** — 지시가 조용히 사라진다. `/compact`는 압축을 돌린다 | `/init`·`\n/init`은 모델을 부르지 않고 `end_turn`, ` /init`은 커맨드를 돌린다, `/compact`는 압축. 모르는 커맨드는 글자 그대로 간다 |
+| `/`를 글자로 넘기는 모양 | **앞에 다른 글이 있으면 글자다**(`<context>…</context>\n\n/init`). 맨 앞에 U+200B 하나를 둬도 글자다 | 같다 |
+| 전체 허용의 도구 목록 | `bash`·`edit`·`glob`·`grep`·`read`·`skill`·`task`·`todowrite`·`webfetch`·`write` — **question 도구가 없다** | `question`·`subagent`·`execute` 등 13개. `OPENCODE_ENABLE_QUESTION_TOOL=false`·`OPENCODE_CLIENT=acp`는 목록을 바꾸지 않는다 |
+| question을 부르면 | (도구 없음) | **매달리지 않는다** — client에 아무 요청도 오지 않고 도구가 곧바로 `failed`("The question couldn't be shown to the user in this client. Continue without an answer…")이고 턴은 이어진다. 규칙에 `question deny`를 더하면 도구가 사라진다 |
+| 하위 에이전트 | `task` — **동기다.** `tool_call` 하나(`kind: think`, 제목 = `description`, `rawOutput.metadata`에 `parentSessionId`·`sessionId`·`model`)이고 자식이 끝나야 부모의 턴이 끝난다. 자식의 활동은 오지 않는다 | `subagent` — **백그라운드다.** 도구는 "working in the background"로 곧바로 `completed`이고 부모의 턴이 끝난다(`end_turn`). 자식이 끝나면 **열린 `session/prompt` 없이** 부모 세션이 한 번 더 돌아 `agent_message_chunk`가 온다(8초 뒤 실측). 그 끝을 알리는 줄은 없다 |
+| 큰 파일(30만 자)의 한 줄 편집 | `diff.oldText`는 **바꾼 글자만**(17자), `metadata.filediff`가 있다 | `diff.oldText`·`newText`가 **파일 전체**(304,857자)다 |
+| variant | **`effort` 옵션이 있다** — variant가 있는 모델을 고르면 선다(§0-3의 "1.18.30에는 없다"는 `big-pickle`에 variant가 없어서였다). 값은 `low`·`medium`·`high`, **`default`가 없고 처음 값이 `low`다** — 아무것도 고르지 않아도 요청에 `reasoning_effort: low`가 실린다 | `effort` 값에 `default`가 있고 그것이 처음 값이다(요청에 effort 없음). `high`를 고르면 `reasoning_effort: high` |
+| 도는 중의 둘째 `session/prompt` | 줄 세워 앞 턴 뒤에 돈다 | 곧바로 오류(§0-3) |
+| 떠 있는 프로세스가 프로젝트 설정을 다시 읽나 | **읽지 않는다** — 세션 중간에 `opencode.json`을 만들어도 같은 세션·같은 프로세스의 새 세션 모두 옛 설정이다. 새 프로세스만 읽는다 | **읽는다** — 같은 세션의 바로 다음 턴부터 새 설정이다 |
+| 메모리 | `acp` 하나 — 준비 직후 약 450 MB, 한 턴 뒤 약 570 MB | `acp` 약 155 MB + `serve` 약 360 MB |
+
+재지 못한 것: **2.0.18의 위 항목 전부**(가짜 모델을 못 붙인다 — 진짜 모델 한도가 풀리면 `mention-deny`·`slash-ro`만이라도 돌린다. 그 버전은
+어차피 전체 허용만 돈다), `acp`가 있는 가장 낮은 1.x 버전(이 장비에는 1.18.30뿐이다).
 
 ## 1. 무엇이 바뀌나 — 한 문단
 
@@ -156,6 +187,9 @@ interface AgentAdapter {
 - **FR-3 (턴의 끝)** 프로세스 종료가 아니라 **CLI가 턴이 끝났다고 말한 때**다.
   - claude: `result` 줄. **단, 백그라운드 작업이 남아 있으면(`background_tasks_changed`의 남은 수 ≥ 1) 그 턴은 열어 둔다** — 남은 수가
     0이 된 뒤의 `result`가 끝이다. 화면의 `답 도착 · 기다리는 중`(`background-wait`)이 그대로 선다. (기다리지 않게 하는 것은 §7의 2.)
+    실측(§0-2): 작업이 끝나는 순간 시키지 않은 턴이 시작해 `init` → 답 → `result`가 온다 — **그 `result`까지가 이 턴이다**(지금 one-shot에서
+    둘째 `result`까지 기다리는 것과 같다). 남은 수가 0이 됐는데 5초 안에 `init`이 오지 않으면 그때 끝낸다(멈춘 작업처럼 뒤따르는 턴이
+    없는 경우의 안전망 — 재지 않은 가정이다).
   - opencode: `session/prompt`의 응답. `stopReason`이 `end_turn`이면 성공이다.
 - **FR-4 (성패)** `judgeStatus`의 순서는 남고 셋째 칸이 바뀐다: 취소 → 타임아웃 → **턴 도중 프로세스가 죽음**(failed) → CLI의 보고.
   - claude의 보고: 지금대로 `is_error`.
@@ -166,6 +200,10 @@ interface AgentAdapter {
 - **FR-5 (세션 id)** 지금처럼 알게 되는 즉시 저장한다(`onSession`). opencode는 `session/new`의 응답에서 안다 — 프롬프트를 보내기 전이다.
 - **FR-6 (타임아웃)** `timeoutMs`는 턴에 건다. 시간이 다 되면 FR-8의 멈추기를 타고 상태는 failed다(지금과 같다).
 - **FR-7 (턴 밖에 온 줄)** 어느 run의 로그에도 쓰지 않는다. 턴 밖의 `result`는 `onError`로 한 줄 남긴다(진단).
+- **FR-7a (opencode 2.x의 하위 에이전트는 뺀다)** 2.x의 `subagent`는 백그라운드라 부모의 턴이 끝난 뒤, 열린 `session/prompt` 없이 부모의
+  글이 온다 — 끝을 알리는 줄도 없다(§0-4). 턴에 매달 수 없으므로 **2.x의 전체 허용 규칙에 `subagent deny`를 더해 도구를 없앤다**
+  (실측: 그 도구와 `question`만 사라지고 셸·편집은 그대로다). `question deny`도 같이 더한다 — 어차피 실패하는 도구다. 1.x의 `task`는
+  동기라 그대로 둔다. 권한을 넓히는 변경이 아니라 좁히는 변경이다. 다른 길은 §7의 9.
 
 ### (B) 멈추기와 내리기
 
@@ -194,6 +232,10 @@ interface AgentAdapter {
   한 번 돈다. 떠 있는 프로세스를 다시 쓰는 턴에는 돌지 않는다. 대신 **프로젝트 설정의 지문**(cwd의 `opencode.json`·`opencode.jsonc`·
   `.opencode/`의 크기와 mtime)이 서명에 들어가, 설정이 바뀌면 다시 띄우고 다시 확인한다. 확인할 수 없는 바이너리(2.0.18)가 전체 허용만
   도는 것은 그대로다.
+  **2.x는 떠 있는 프로세스가 프로젝트 설정을 다시 읽는다**(§0-4 — 같은 세션의 다음 턴부터) — 그래서 2.x의 지문은 **전역 설정**
+  (`debug paths`가 말하는 config 폴더의 `opencode.json`·`opencode.jsonc`)까지 넣고, 지문은 **턴을 보내기 직전에** 다시 잰다(stat 몇 번이다).
+  지문이 못 보는 틈(턴이 도는 중에 바뀐 설정)에서도 우리 규칙이 이기는 것은 규칙의 순서가 지킨다 — 환경변수의 `agents.build`가 프로젝트의
+  것보다 뒤에 붙는다(`opencode-v2` 0-1). 1.x는 다시 읽지 않는다(새 프로세스만 읽는다).
 - **FR-15 (권한 물음이 오면)** 오지 않아야 한다(FR-12). 그래도 `session/request_permission`이 오면 **거부로 답하고** 공지를 남긴다
   (`권한 때문에 막힘`). 그 밖의 agent → client 요청(`fs/*`·`terminal/*`)에는 `-32601`로 답한다 — `clientCapabilities`는 전부 false로 알린다.
 - **FR-16 (MCP 토큰은 프로세스에 매인다, 턴 밖에서는 죽어 있다)** 토큰과 설정 파일은 세션 프로세스를 띄울 때 만들고 내릴 때 폐기한다.
@@ -211,8 +253,10 @@ interface AgentAdapter {
 - **FR-18 (조립은 그대로)** claude에 가는 글은 지금의 조립 결과 그대로이고 사용자 메시지 한 줄의 `content` 문자열로 간다. `@`의 중화
   두 겹과 "슬래시 커맨드는 맨 앞"은 이 모드에서도 같은 뜻이다(§0-1).
 - **FR-19 (opencode의 `/`)** opencode에 가는 프롬프트는 **`/`로 시작하지 않는다.** acp는 그것을 커맨드로 돌린다(§0-3) — OpenCode 슬래시
-  커맨드를 정식으로 들이기 전까지는 글자로 넘긴다. 넘기는 방법은 0단계가 잰다(§0-4의 2). `@`도 같이 잰다(§0-4의 1) — 펼친다면 claude와
-  같은 중화를 건다.
+  커맨드를 정식으로 들이기 전까지는 글자로 넘긴다. **조립은 opencode에서 "슬래시 커맨드는 맨 앞" 갈래를 타지 않는다**(맥락이 앞에 오면
+  글자다 — §0-4). 그래도 앞뒤 공백을 걷은 프롬프트가 `/`로 시작하면(맥락 없이 `/…`만 보낸 지시) **맨 앞에 U+200B 하나를 붙인다** —
+  두 버전에서 글자 그대로 모델에 간다. 붙이지 않으면 1.18.30은 모르는 커맨드를 모델 호출 없이 `end_turn`으로 끝내 지시가 조용히 사라진다.
+  `@`는 acp가 펼치지 않는다(§0-4) — opencode에는 지금처럼 중화가 필요 없다.
 
 ### (E) OpenCode — ACP를 이벤트로
 
@@ -223,7 +267,7 @@ interface AgentAdapter {
   | `agent_message_chunk` | 같은 메시지의 조각을 이어 붙여 `text` 하나(다음 종류가 오거나 턴이 끝날 때 낸다) |
   | `agent_thought_chunk` | 이어 붙여 `reasoning` 하나(시작·끝 시각은 첫·마지막 조각) |
   | `tool_call` → `tool_call_update` | `tool_use`(첫 `in_progress`) · `tool_result`(`completed`/`failed`) — `rawInput`·`rawOutput.metadata`에서 지금의 detail(셸 종료 코드·검색 수·편집 hunk)을 읽는다 |
-  | `tool_call_update`의 `content[type=diff]` | 편집 detail. **`oldText`가 파일 전체로 오면(2.3.2) `before`에 싣는다** — 지금 상한(131,072자) 그대로 |
+  | `tool_call_update`의 `content[type=diff]` | 편집 detail. **2.x의 `oldText`는 파일 전체다**(§0-4, 30만 자 파일에서 304,857자) — `before`에 싣되 지금 상한(131,072자)을 넘으면 싣지 않는다(`too_large`). hunk는 `rawOutput.metadata`의 `files`에서 읽는다. **1.x의 `oldText`는 바꾼 글자뿐이라 `before`가 아니다**(`unavailable` — 지금과 같다) |
   | `usage_update {used, size, cost}` | `usage`의 컨텍스트 점유·창 크기(`run`에서는 추정하던 값이다) |
   | `session/prompt` 응답의 `usage` | `usage`의 토큰 |
   | 응답 `stopReason` | `result`(답은 마지막 메시지 글) |
@@ -233,7 +277,9 @@ interface AgentAdapter {
   줄은 쓰지 않는다.
 - **FR-22 (모델·effort)** 프롬프트를 보내기 전에 `session/set_config_option`으로 맞춘다(지금 값과 같으면 보내지 않는다). 모델이 null이면
   건드리지 않는다. 응답의 현재 값이 요청과 다르면 시작 전 실패다. effort가 그 모델의 값 목록에 없으면 목록을 말하며 실패한다.
-  **1.x의 acp에 variant를 고르는 옵션이 없으면**(§0-4의 3) variant가 지정된 턴은 이유를 말하며 실패한다 — 조용히 무시하지 않는다.
+  `effort` 옵션은 두 버전 모두 **variant가 있는 모델을 골랐을 때만** 선다(§0-4) — 옵션이 없는데 variant가 지정된 턴은 이유를 말하며
+  실패한다(조용히 무시하지 않는다). **1.18.30은 `default` 값이 없고 처음 값이 첫 variant(`low`)다** — variant를 지정하지 않은 턴에도
+  그 값이 모델에 간다. 고칠 길이 없어 그대로 두고 §6의 9에 적는다.
 - **FR-23 (지원 범위)** 1.x의 최소 버전이 **1.18.30**으로 오른다(지금 1.4.0). 그 아래에서 `acp`의 응답 모양을 본 적이 없다. 0단계가 더 낮은
   버전을 확인하면 내린다(§0-4의 6). 2.x는 2.0.18 이상 그대로다.
 - **FR-24 (준비 시간 초과)** `initialize`·`session/new`·`session/load`가 30초 안에 답하지 않으면 프로세스를 내리고 턴은 시작 전 실패다.
@@ -243,6 +289,9 @@ interface AgentAdapter {
 - **FR-25 (인자)** 지금 인자에 `--input-format stream-json`만 더한다. 프롬프트를 stdin에 쓰고 닫던 것이 "사용자 메시지 한 줄을 쓰고
   열어 둔다"가 된다. `parseLine`은 그대로다 — `control_response`는 버리는 줄이다.
 - **FR-26 (`init`은 턴마다 온다)** 지금처럼 `session` 이벤트가 되고 같은 id면 저장을 다시 하지 않는다.
+- **FR-26a (비용은 그 턴의 것만)** `result.total_cost_usd`와 `modelUsage`는 **프로세스가 뜬 뒤의 누적**이다(§0-2) — 그대로 적으면 둘째 턴부터
+  비용이 앞 턴의 것까지 겹쳐 대화 합계가 부푼다. 턴의 비용과 모델별 사용량은 `model_usage_since_last_result`에서 읽고, 그 필드가 없는
+  판이면 세션이 쥔 직전 누적과의 차다. 토큰(`usage`)은 이미 그 턴의 것이다. 한 턴이 `result`를 둘 내면(FR-3의 시키지 않은 턴) 더한다.
 
 ### (G) 설정과 화면
 
@@ -287,19 +336,26 @@ interface AgentAdapter {
 
 ## 6. 우려
 
-1. **Claude 쪽은 절반만 쟀다.** 멈추기·백그라운드·`--resume`·사용량(§0-2)은 로그인 뒤 0단계에서 잰다. 결과가 이 spec의 가정과 다르면
-   (예: `interrupt`가 Bash의 자식을 남긴다) plan을 쓰기 전에 이 문서를 고쳐 다시 묻는다. FR-8의 ③(트리 종료)이 그때의 안전망이다.
-2. **메모리.** 노는 프로세스가 대화마다 하나씩 남는다 — claude는 프로세스 하나, opencode는 둘(`acp` + `serve`). 유지 시간과 상한(FR-9)이
-   막지만 기본값(10분·4개)은 재지 않고 고른 수다. 0단계에서 노는 프로세스의 메모리를 재 적는다.
+1. **Claude 쪽도 쟀다(§0-2).** 멈추기·백그라운드·`--resume`·사용량·WSL이 spec의 가정대로였고, 가정에 없던 것 하나(비용은 누적 — FR-26a)를
+   더했다. FR-8의 ③(트리 종료)은 `interrupt`가 듣지 않을 때의 안전망으로 남는다.
+2. **메모리(§0-2·§0-4).** 노는 프로세스 하나가 claude 약 240 MB(사용자 설정의 MCP 서버가 있으면 그것도 프로세스마다), opencode 약
+   450~570 MB다. 기본 상한 4개면 노는 것만으로 **1~2 GB**가 될 수 있다 — §7의 5.
 3. **실행 직전 확인을 턴마다 하지 않는다(FR-14).** 지금은 OpenCode 턴마다 1.4~1.8초를 내고 "이 순간의 설정"을 본다. 바꾸면 그 시간이
-   사라지지만, 지문이 못 잡는 설정 변경(전역 설정 파일, 환경변수로 가리킨 다른 파일)은 프로세스가 사는 동안 다시 보지 않는다.
-   떠 있는 acp가 설정을 다시 읽는지도 모른다(읽지 않으면 문제가 없다). 0단계가 잰다 — 읽는다면 전역 설정도 지문에 넣는다.
+   사라진다. **2.x는 떠 있는 프로세스가 프로젝트 설정을 다시 읽는다**(§0-4) — 그래서 지문을 턴마다 다시 재고 전역 설정까지 넣었다. 남는
+   틈은 지문이 못 보는 자리(환경변수로 가리킨 다른 파일, 턴이 도는 중의 변경)이고, 거기서는 규칙의 순서만이 지킨다.
 4. **1.x 사용자의 최소 버전이 오른다(FR-23).** 1.4.0~1.18.29를 쓰던 사람은 preflight에서 막힌다.
 5. **가짜 CLI와 e2e 전부가 이 변경을 지난다.** e2e 파일 45개가 가짜 CLI에 기댄다. 가짜가 진짜와 뜻이 달라지면 "전부 초록인데 진짜는 안 돈다"가
    된다(`wsl.exe --`가 그랬다) — 그래서 `realCli`·`realOpencode`에 새 방식의 시나리오(두 턴·멈추기·이어받기·읽기 전용)를 더하고 릴리스 전에
    돌린다. claude의 것은 로그인이 있어야 돈다.
 6. **claude가 턴 밖에 내는 줄.** 백그라운드 작업을 기다리게 했으므로(FR-3) 턴 밖의 답은 없어야 한다. 있다면 FR-7이 진단으로 남긴다.
-7. **WSL.** claude가 `wsl.exe … bash -lc` 아래에서 stdin을 열어 둔 채 도는 것을 아직 보지 못했다(§0-2의 6, WSL의 claude도 로그아웃).
+   "남은 수가 0이 됐는데 뒤따르는 턴이 없는 경우"(FR-3의 5초)는 재지 않았다.
+7. **WSL.** 두 턴과 `interrupt`는 봤다(§0-2). 백그라운드·`--resume`·MCP 브리지가 붙은 채의 여러 턴은 `wsl-real` e2e가 본다(8단계).
+8. **opencode 2.x의 전체 허용에서 하위 에이전트와 question 도구가 사라진다(FR-7a).** 지금 `run`에서는 모델에게 보이던 도구다(실제로
+   쓰였는지는 모른다). 턴 밖에서 오는 글을 둘 자리가 없어서다 — §7의 9.
+9. **1.18.30의 effort 처음 값.** variant가 있는 모델에서 variant를 지정하지 않아도 `low`가 모델에 간다(§0-4). `run`에서는 지정하지 않으면
+   아무것도 가지 않았다. `default`로 되돌릴 값이 옵션에 없다 — 1.x에서 그런 모델을 쓰는 사람에게는 동작이 달라진다.
+10. **2.0.18은 가짜 모델로 잴 수 없다(§0-4).** 그 버전의 `@`·`/`·편집 모양은 2.3.2와 같다고 **가정**한다. 그 버전은 전체 허용만 돌고
+    (`opencode-v2` FR-8a) 진짜 CLI 테스트(`realOpencode`)가 한도가 풀렸을 때 본다.
 
 ## 7. 뒤집을 수 있는 결정 — 기본값을 골랐다
 
@@ -309,12 +365,13 @@ interface AgentAdapter {
 |---|---|---|
 | 1 | 권한은 지금 세 단계 그대로, 묻지 않는다 | 묻는 단계(물음 카드)를 같이 — 별도 intent가 낫다 |
 | 2 | 백그라운드 작업이 남은 턴은 지금처럼 끝까지 기다린다 | `result`에서 턴을 끝내고 다음 지시를 받는다 — 나중에 오는 "시키지 않은 답"을 둘 자리(사용자 지시 없는 턴)를 새로 정해야 한다. 0-2의 2를 잰 뒤 둘째 사이클로 |
-| 3 | claude의 모델·effort를 바꾸면 다시 띄운다 | `set_model` 제어 요청으로 그 자리에서 바꾼다 |
+| 3 | claude의 모델·effort를 바꾸면 다시 띄운다(약 3초 — §0-2) | 모델만은 `set_model` 제어 요청으로 그 자리에서 바꾼다(실측: 다음 요청부터 바뀐다). effort는 제어 요청이 없어 어느 쪽이든 다시 띄운다 |
 | 4 | 턴마다 띄우는 옛 길을 지운다 (FR-27의 0이 손잡이) | 한두 릴리스 동안 설정으로 남긴다 — 가짜 CLI·e2e가 두 벌 |
-| 5 | 유지 시간 10분 · 노는 프로세스 4개 | Orca는 30분 |
+| 5 | 유지 시간 10분 · 노는 프로세스 4개(노는 것만 1~2 GB일 수 있다 — §6의 2) | 상한 2개 · Orca는 30분 |
 | 6 | opencode 실행 직전 확인은 띄울 때만 (FR-14) | 지금처럼 턴마다 — 느리지만 지금과 같은 보장 |
 | 7 | opencode 1.x 최소 1.18.30 | 그 아래는 `run`으로 남긴다 — 옛 길이 남는다(4와 충돌) |
 | 8 | 슬래시 커맨드·모델 목록 조회는 지금의 probe 그대로 | `initialize` 제어 요청으로(모델 호출 없이 132개가 온다) — 별도 작업 |
+| 9 | **(0단계에서 새로 생긴 결정)** opencode 2.x 전체 허용에서 `subagent`·`question` 도구를 규칙으로 뺀다(FR-7a) | ① 그대로 두고 부모 턴이 끝난 뒤 온 글은 버린다(FR-7 — 하위 에이전트의 결과 요약이 화면에 안 온다) ② 그 턴을 열어 두고 뒤따르는 글이 조용해질 때까지 기다린다(끝 표식이 없어 시간으로 어림한다) |
 
 ## 8. 구현 순서 (plan의 뼈대)
 

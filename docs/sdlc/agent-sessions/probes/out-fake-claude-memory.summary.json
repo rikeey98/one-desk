@@ -1,0 +1,25 @@
+{
+ "case": "memory",
+ "version": "2.1.330 (Claude Code)",
+ "model": "haiku",
+ "wallMs": 6701,
+ "memory": [
+  "claude.exe|242",
+  "conhost.exe|9",
+  "cmd.exe|10",
+  "conhost.exe|8",
+  "node.exe|99",
+  "cmd.exe|10",
+  "node.exe|304"
+ ],
+ "end": {
+  "closedAt": 6556,
+  "exit": {
+   "code": 0,
+   "signal": null,
+   "t": 6700
+  },
+  "killed": false,
+  "msAfterClose": 144
+ }
+}

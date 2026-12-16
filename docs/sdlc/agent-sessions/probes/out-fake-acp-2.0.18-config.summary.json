@@ -1,0 +1,68 @@
+{
+ "name": "config",
+ "version": "2.0.18",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1203
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "opencode/deepseek-v4.1-flash-free",
+   "optionCount": 11,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "high",
+    "max",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": false,
+ "turns": [],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1
+ },
+ "text": "",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 1203,
+   "exitedAfterMs": 20,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "wallMs": 1223,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": []
+}

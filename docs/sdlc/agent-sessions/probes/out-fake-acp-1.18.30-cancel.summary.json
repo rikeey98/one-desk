@@ -1,0 +1,139 @@
+{
+ "name": "cancel",
+ "version": "1.18.30",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 2378
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 359,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 6212,
+   "at": 8602,
+   "stopReason": "cancelled",
+   "usage": {
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "totalTokens": 0
+   },
+   "error": null
+  },
+  {
+   "ms": 571,
+   "at": 11278,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "call_fake42": {
+   "name": null,
+   "title": "ping -n 60 127.0.0.1",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "metadataKeys": [
+    "output",
+    "exit",
+    "truncated"
+   ]
+  }
+ },
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 1,
+  "tool_call_update": 11,
+  "usage_update": 2,
+  "agent_message_chunk": 1
+ },
+ "text": "DONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 11278,
+   "exitedAfterMs": 166,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "pingAliveBeforeCancel": true,
+ "cancel": {
+  "toolRunningAt": 4200,
+  "cancelAt": 8320,
+  "promptReturnedAt": 8602,
+  "stopReason": "cancelled",
+  "error": null
+ },
+ "pingAliveAfterCancel": false,
+ "nextTurn": {
+  "ms": 571,
+  "stopReason": "end_turn",
+  "error": null
+ },
+ "pingAliveAfterClose": false,
+ "wallMs": 13060,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 40,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "PROBE_TOOL bash|shell {\"command\":\"ping -n 60 127.0.0.1\"}"
+  },
+  {
+   "n": 41,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL bash|shell {\"command\":\"ping -n 60 127.0.0.1\"}"
+  },
+  {
+   "n": 42,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 5,
+   "lastUser": "Reply with the single word AFTER and nothing else. Do not use tools."
+  }
+ ]
+}

@@ -1,0 +1,248 @@
+{
+ "name": "slash-forms",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1484
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 26,
+   "at": 1530,
+   "stopReason": "end_turn",
+   "usage": null,
+   "error": null
+  },
+  {
+   "ms": 39,
+   "at": 1570,
+   "stopReason": "end_turn",
+   "usage": null,
+   "error": null
+  },
+  {
+   "ms": 20,
+   "at": 1592,
+   "stopReason": "end_turn",
+   "usage": null,
+   "error": null
+  },
+  {
+   "ms": 430,
+   "at": 2023,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 141,
+   "at": 2165,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 140,
+   "at": 2306,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 33,
+   "at": 2340,
+   "stopReason": "end_turn",
+   "usage": null,
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_message_chunk": 3,
+  "usage_update": 3,
+  "session_info_update": 2
+ },
+ "text": "ECHO[<context>\nx\n</context>\n\n/init]ECHO[​/init]ECHO[/nosuchcommand hello]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 2352,
+   "exitedAfterMs": 23,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "forms": [
+  {
+   "label": "plain",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 0,
+   "literal": false,
+   "lastUserTextHead": ""
+  },
+  {
+   "label": "space",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 2,
+   "literal": false,
+   "lastUserTextHead": "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly"
+  },
+  {
+   "label": "newline",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 0,
+   "literal": false,
+   "lastUserTextHead": ""
+  },
+  {
+   "label": "context",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 1,
+   "literal": true,
+   "lastUserTextHead": "<context>\nx\n</context>\n\n/init"
+  },
+  {
+   "label": "zwsp",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 1,
+   "literal": true,
+   "lastUserTextHead": "​/init"
+  },
+  {
+   "label": "unknown",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 1,
+   "literal": true,
+   "lastUserTextHead": "/nosuchcommand hello"
+  },
+  {
+   "label": "compact",
+   "stopReason": "end_turn",
+   "error": null,
+   "modelRequests": 2,
+   "literal": false,
+   "lastUserTextHead": "The previous response did not fill in the required summary template. Do not call tools. Return the summary as text using the exact section headings from the tem"
+  }
+ ],
+ "wallMs": 2376,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 12,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nCreate or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes a"
+  },
+  {
+   "n": 13,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 6,
+   "messages": 2,
+   "lastUser": "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly. Every line should answer: \"Would an ag"
+  },
+  {
+   "n": 14,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 6,
+   "messages": 6,
+   "lastUser": "<context>\nx\n</context>\n\n/init"
+  },
+  {
+   "n": 15,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 6,
+   "messages": 8,
+   "lastUser": "​/init"
+  },
+  {
+   "n": 16,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 6,
+   "messages": 10,
+   "lastUser": "/nosuchcommand hello"
+  },
+  {
+   "n": 17,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 6,
+   "messages": 12,
+   "lastUser": "You MUST summarize the conversation above into a structured summary that will be given to another agent to resume the work.\n\nSummarize only what the user and the assistant said and did. Leave out inst"
+  },
+  {
+   "n": 18,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 6,
+   "messages": 13,
+   "lastUser": "The previous response did not fill in the required summary template. Do not call tools. Return the summary as text using the exact section headings from the template."
+  }
+ ]
+}

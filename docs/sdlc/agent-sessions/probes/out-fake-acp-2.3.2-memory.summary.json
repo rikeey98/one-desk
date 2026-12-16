@@ -1,0 +1,135 @@
+{
+ "name": "memory",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1525
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 326,
+   "at": 4602,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "ECHO[hello]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 8104,
+   "exitedAfterMs": 22,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "memoryReady": [
+  {
+   "name": "opencode.exe",
+   "mb": 155
+  },
+  {
+   "name": "conhost.exe",
+   "mb": 8
+  },
+  {
+   "name": "opencode.exe",
+   "mb": 359
+  },
+  {
+   "name": "conhost.exe",
+   "mb": 8
+  }
+ ],
+ "memoryAfterTurn": [
+  {
+   "name": "opencode.exe",
+   "mb": 156
+  },
+  {
+   "name": "conhost.exe",
+   "mb": 8
+  },
+  {
+   "name": "opencode.exe",
+   "mb": 365
+  },
+  {
+   "name": "conhost.exe",
+   "mb": 8
+  }
+ ],
+ "wallMs": 8127,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 34,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nhello\n</message>\n\nReply with only the title."
+  },
+  {
+   "n": 35,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "hello"
+  }
+ ]
+}

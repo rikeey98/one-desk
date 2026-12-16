@@ -1,0 +1,221 @@
+{
+ "name": "tools-full",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1502
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 296,
+   "at": 1854,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 284,
+   "at": 1801,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 278,
+   "at": 1796,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 3,
+  "agent_message_chunk": 3,
+  "usage_update": 3
+ },
+ "text": "ECHO[hello]ECHO[hello]ECHO[hello]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 1855,
+   "exitedAfterMs": 23,
+   "code": 0,
+   "killed": false
+  },
+  {
+   "closedAt": 1801,
+   "exitedAfterMs": 24,
+   "code": 0,
+   "killed": false
+  },
+  {
+   "closedAt": 1797,
+   "exitedAfterMs": 22,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "toolLists": [
+  {
+   "label": "기본",
+   "tools": [
+    "edit",
+    "experimental_image_generate",
+    "glob",
+    "grep",
+    "question",
+    "read",
+    "shell",
+    "skill",
+    "subagent",
+    "webfetch",
+    "websearch",
+    "write",
+    "execute"
+   ]
+  },
+  {
+   "label": "OPENCODE_ENABLE_QUESTION_TOOL=false",
+   "tools": [
+    "edit",
+    "experimental_image_generate",
+    "glob",
+    "grep",
+    "question",
+    "read",
+    "shell",
+    "skill",
+    "subagent",
+    "webfetch",
+    "websearch",
+    "write",
+    "execute"
+   ]
+  },
+  {
+   "label": "OPENCODE_CLIENT=acp",
+   "tools": [
+    "edit",
+    "experimental_image_generate",
+    "glob",
+    "grep",
+    "question",
+    "read",
+    "shell",
+    "skill",
+    "subagent",
+    "webfetch",
+    "websearch",
+    "write",
+    "execute"
+   ]
+  }
+ ],
+ "wallMs": 5523,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 0,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nhello\n</message>\n\nReply with only the title."
+  },
+  {
+   "n": 1,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "hello"
+  },
+  {
+   "n": 2,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nhello\n</message>\n\nReply with only the title."
+  },
+  {
+   "n": 3,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "hello"
+  },
+  {
+   "n": 4,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nhello\n</message>\n\nReply with only the title."
+  },
+  {
+   "n": 5,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "hello"
+  }
+ ]
+}

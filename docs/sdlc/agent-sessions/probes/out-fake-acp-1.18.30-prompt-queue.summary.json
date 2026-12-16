@@ -1,0 +1,118 @@
+{
+ "name": "prompt-queue",
+ "version": "1.18.30",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 2465
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 359,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 15102,
+   "at": 17572,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 13332,
+   "at": 17611,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_message_chunk": 62,
+  "usage_update": 2
+ },
+ "text": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\nSLOW-DONE1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\nSLOW-DONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 17611,
+   "exitedAfterMs": 167,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "queue": {
+  "first": {
+   "at": 17572,
+   "stopReason": "end_turn",
+   "error": null
+  },
+  "second": {
+   "at": 17611,
+   "stopReason": "end_turn",
+   "error": null
+  }
+ },
+ "wallMs": 17780,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 54,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "PROBE_SLOW 6000"
+  },
+  {
+   "n": 55,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 2,
+   "lastUser": "PROBE_SLOW 6000"
+  },
+  {
+   "n": 56,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 4,
+   "lastUser": "Reply with the single word SECOND and nothing else. Do not use tools."
+  }
+ ]
+}

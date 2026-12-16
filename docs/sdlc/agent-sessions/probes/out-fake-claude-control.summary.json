@@ -1,0 +1,186 @@
+{
+ "case": "control",
+ "version": "2.1.330 (Claude Code)",
+ "model": "haiku",
+ "wallMs": 3744,
+ "initialize": {
+  "t": 761,
+  "subtype": "success",
+  "error": null,
+  "responseKeys": [
+   "commands",
+   "agents",
+   "output_style",
+   "available_output_styles",
+   "user_output_styles_dir",
+   "models",
+   "account",
+   "auth_conflict",
+   "pid",
+   "claude_code_version",
+   "current_permission_mode",
+   "hook_on_failure_supported",
+   "hooks_when_unanswered_kept",
+   "other_hook_ask_outranks_host",
+   "feedback_mode",
+   "analytics_disabled",
+   "remote_control_auto_enable",
+   "remote_control_auto_connect_default",
+   "remote_control_available",
+   "remote_control_auto_on_by_default",
+   "ide_rc_auto_enable_gate",
+   "fast_mode_state",
+   "fast_mode_disabled_reason",
+   "session_state",
+   "capabilities"
+  ]
+ },
+ "model1": "claude-haiku-5-5",
+ "setModel": {
+  "t": 3038,
+  "subtype": "success",
+  "error": null,
+  "responseKeys": [
+   "model"
+  ]
+ },
+ "setMode": {
+  "t": 3039,
+  "subtype": "success",
+  "error": null,
+  "responseKeys": [
+   "mode"
+  ]
+ },
+ "setEffort": {
+  "t": 3040,
+  "subtype": "success",
+  "error": null,
+  "responseKeys": []
+ },
+ "mcpStatus": {
+  "t": 3042,
+  "subtype": "success",
+  "error": null,
+  "responseKeys": [
+   "mcpServers"
+  ]
+ },
+ "unknown": {
+  "t": 3042,
+  "subtype": "error",
+  "error": "Unsupported control request subtype: no_such_request",
+  "responseKeys": []
+ },
+ "model2": "claude-sonnet-5-5",
+ "results": [
+  {
+   "t": 3031,
+   "subtype": "success",
+   "is_error": false,
+   "num_turns": 1,
+   "duration_ms": 284,
+   "session_id": "24abb8f7-ba96-4898-b5ea-d714126bddb5",
+   "result": "ECHO[Reply with exactly: A]",
+   "keys": [
+    "duration_api_ms",
+    "stop_reason",
+    "session_id",
+    "total_cost_usd",
+    "usage",
+    "modelUsage",
+    "permission_denials",
+    "terminal_reason",
+    "fast_mode_state",
+    "fast_mode_disabled_reason",
+    "subagent_stats",
+    "safety_stops",
+    "is_error",
+    "num_turns",
+    "subtype",
+    "api_error_status",
+    "result",
+    "ttft_ms",
+    "type",
+    "duration_ms",
+    "uuid",
+    "ttft_stream_ms",
+    "time_to_request_ms",
+    "time_to_request_phases_ms",
+    "turn_start_resume_kind",
+    "process_turn_index",
+    "time_to_request_loop_lag_ms",
+    "time_to_request_cpu_ms",
+    "time_to_request_major_faults",
+    "input_attachments_detail",
+    "tool_schema_build_detail",
+    "message_normalization_detail",
+    "request_build_detail",
+    "first_content_frame_ms",
+    "queued_turn_count",
+    "result_index",
+    "model_usage_since_last_result",
+    "credential_expires_at"
+   ]
+  },
+  {
+   "t": 3157,
+   "subtype": "success",
+   "is_error": false,
+   "num_turns": 1,
+   "duration_ms": 109,
+   "session_id": "24abb8f7-ba96-4898-b5ea-d714126bddb5",
+   "result": "ECHO[Reply with exactly: B]",
+   "keys": [
+    "duration_api_ms",
+    "stop_reason",
+    "session_id",
+    "total_cost_usd",
+    "usage",
+    "modelUsage",
+    "permission_denials",
+    "terminal_reason",
+    "fast_mode_state",
+    "fast_mode_disabled_reason",
+    "subagent_stats",
+    "safety_stops",
+    "is_error",
+    "num_turns",
+    "subtype",
+    "api_error_status",
+    "result",
+    "ttft_ms",
+    "type",
+    "duration_ms",
+    "uuid",
+    "ttft_stream_ms",
+    "time_to_request_ms",
+    "time_to_request_phases_ms",
+    "turn_start_resume_kind",
+    "process_turn_index",
+    "time_to_request_loop_lag_ms",
+    "time_to_request_cpu_ms",
+    "time_to_request_major_faults",
+    "input_attachments_detail",
+    "tool_schema_build_detail",
+    "message_normalization_detail",
+    "request_build_detail",
+    "first_content_frame_ms",
+    "queued_turn_count",
+    "result_index",
+    "model_usage_since_last_result",
+    "credential_expires_at"
+   ]
+  }
+ ],
+ "end": {
+  "closedAt": 3157,
+  "exit": {
+   "code": 0,
+   "signal": null,
+   "t": 3743
+  },
+  "killed": false,
+  "msAfterClose": 586
+ }
+}

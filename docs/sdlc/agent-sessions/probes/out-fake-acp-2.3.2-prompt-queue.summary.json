@@ -1,0 +1,124 @@
+{
+ "name": "prompt-queue",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1517
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 1,
+   "at": 1934,
+   "stopReason": null,
+   "usage": null,
+   "error": {
+    "code": -32603,
+    "message": "Internal error: Session already has an active ACP prompt: ses_d820da66affenR1PVdqFzPbPOs",
+    "data": {
+     "service": "session"
+    }
+   }
+  },
+  {
+   "ms": 6341,
+   "at": 7875,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_message_chunk": 30,
+  "usage_update": 1
+ },
+ "text": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\nSLOW-DONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 7875,
+   "exitedAfterMs": 25,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "queue": {
+  "first": {
+   "at": 7875,
+   "stopReason": "end_turn",
+   "error": null
+  },
+  "second": {
+   "at": 1934,
+   "stopReason": null,
+   "error": "Internal error: Session already has an active ACP prompt: ses_d820da66affenR1PVdqFzPbPOs"
+  }
+ },
+ "wallMs": 7902,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 45,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nPROBE_SLOW 6000\n</message>\n\nReply with only the title."
+  },
+  {
+   "n": 46,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "PROBE_SLOW 6000"
+  }
+ ]
+}
