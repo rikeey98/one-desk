@@ -1,0 +1,188 @@
+{
+ "name": "question-full",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1524
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 536,
+   "at": 2148,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 2400,
+    "outputTokens": 24,
+    "totalTokens": 2424
+   },
+   "error": null
+  },
+  {
+   "ms": 305,
+   "at": 1847,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "call_fake2": {
+   "name": "question",
+   "title": "question",
+   "kind": "other",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "metadataKeys": []
+  }
+ },
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 2,
+  "tool_call": 1,
+  "tool_call_update": 2,
+  "agent_message_chunk": 2,
+  "usage_update": 2
+ },
+ "text": "NOTOOL[question]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 2148,
+   "exitedAfterMs": 24,
+   "code": 0,
+   "killed": false
+  },
+  {
+   "closedAt": 1847,
+   "exitedAfterMs": 23,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "question": [
+  {
+   "permission": "full",
+   "returned": true,
+   "stopReason": "end_turn",
+   "error": null,
+   "permissionRequests": [],
+   "otherAgentRequests": [],
+   "toolCalls": [
+    {
+     "name": "question",
+     "title": "question",
+     "kind": "other",
+     "statuses": [
+      "pending",
+      "in_progress",
+      "failed"
+     ],
+     "metadataKeys": []
+    }
+   ],
+   "text": "DONE"
+  },
+  {
+   "permission": "full_noq",
+   "returned": true,
+   "stopReason": "end_turn",
+   "error": null,
+   "permissionRequests": [],
+   "otherAgentRequests": [],
+   "toolCalls": [],
+   "text": "NOTOOL[question]"
+  }
+ ],
+ "wallMs": 4043,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 0,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nPROBE_TOOL question {\"questions\":[{\"question\":\"Pick one\",\"header\":\"Pick\",\"options\":[{\"label\":\"A\",\"description\":\"a\"},{\"label\":\"B\",\"description\""
+  },
+  {
+   "n": 1,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL question {\"questions\":[{\"question\":\"Pick one\",\"header\":\"Pick\",\"options\":[{\"label\":\"A\",\"description\":\"a\"},{\"label\":\"B\",\"description\":\"b\"}]}]}"
+  },
+  {
+   "n": 2,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 4,
+   "lastUser": "PROBE_TOOL question {\"questions\":[{\"question\":\"Pick one\",\"header\":\"Pick\",\"options\":[{\"label\":\"A\",\"description\":\"a\"},{\"label\":\"B\",\"description\":\"b\"}]}]}"
+  },
+  {
+   "n": 3,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nPROBE_TOOL question {\"questions\":[{\"question\":\"Pick one\",\"header\":\"Pick\",\"options\":[{\"label\":\"A\",\"description\":\"a\"},{\"label\":\"B\",\"description\""
+  },
+  {
+   "n": 4,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 12,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL question {\"questions\":[{\"question\":\"Pick one\",\"header\":\"Pick\",\"options\":[{\"label\":\"A\",\"description\":\"a\"},{\"label\":\"B\",\"description\":\"b\"}]}]}"
+  }
+ ]
+}

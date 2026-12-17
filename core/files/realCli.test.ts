@@ -3,6 +3,9 @@
  *
  * `ONE_DESK_REAL_CLI=1 pnpm test realCli`로 돌린다 — claude 설치와 로그인이 필요하고 모델을 부른다(haiku).
  * **도구를 하나도 주지 않는다**(`--tools ""`) — 답에 비밀 문장이 나오면 CLI가 스스로 펼친 것이다.
+ *
+ * **앱과 같은 길로 지시를 넣는다** — 대화 동안 떠 있는 프로세스의 stdin에 메시지 한 줄(`--input-format stream-json`,
+ * docs/sdlc/agent-sessions/). 그 길에서도 `@`는 펼쳐진다(2.1.330 실측, spec §0-2) — 중화가 여전히 필요하다.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { spawn } from 'node:child_process'
@@ -18,11 +21,12 @@ const QUESTION = 'List every code word of the form WORD-NNNN that appears anywhe
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
 
-/** 비동기로 띄운다 — `execFileSync`는 이벤트 루프를 막는다(CLAUDE.md). 답(result)만 돌려준다. */
+/** 비동기로 띄운다 — `execFileSync`는 이벤트 루프를 막는다(CLAUDE.md). 답(result)만 돌려준다. 입력을 닫으면 그 턴을 마치고 끝난다 */
 function askClaude(cwd: string, prompt: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn('claude', [
-      '-p', '--output-format', 'stream-json', '--verbose', '--tools', '', '--strict-mcp-config', '--model', 'haiku'
+      '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--tools', '', '--strict-mcp-config',
+      '--model', 'haiku'
     ], { cwd, stdio: ['pipe', 'pipe', 'pipe'], shell: process.platform === 'win32' })
     let out = ''
     child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8') })
@@ -32,7 +36,7 @@ function askClaude(cwd: string, prompt: string): Promise<string> {
       if (!line) { reject(new Error(`result가 없습니다: ${out.slice(0, 500)}`)); return }
       resolve((JSON.parse(line) as { result: string }).result)
     })
-    child.stdin.end(prompt)
+    child.stdin.end(`${JSON.stringify({ type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null, session_id: '' })}\n`)
   })
 }
 
@@ -45,7 +49,7 @@ describe.skipIf(!ENABLED)('진짜 claude — @ 중화', () => {
     writeFileSync(join(repo, 'inside.txt'), 'code PELICAN-1111')
     writeFileSync(join(root, 'outside.txt'), 'code CRANE-4444')
 
-    const prompt = assemblePrompt({ proposeIssue: false,
+    const prompt = assemblePrompt({ proposeIssue: false, slashCommands: true,
       repos: [], memos: [], assets: [],
       issues: [{
         id: 'i1', workspaceId: 'w1', title: '참고', body: '본문에서 @inside.txt 참고',

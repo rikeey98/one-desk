@@ -1162,6 +1162,19 @@ function effortPiece(kind: AgentKind, effort: string | null): string | null {
 }
 
 /**
+ * 도는 턴이 지금까지 알려 온 모델 (docs/sdlc/model-picker/ FR-15). 관측한 모델은 턴이 끝날 때 한 번 저장되므로, 그 전에는
+ * 흘러온 사용량 이벤트에서 읽는다 — claude는 턴 첫머리의 `init`, opencode는 세션이 알려 준 지금 모델이다. 마지막 것이 이긴다
+ * (저장할 때의 병합 규칙과 같다). 없으면 null.
+ */
+export function liveModelOf(events: readonly RunEvent[]): string | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (event.type === 'usage' && event.usage.model) return event.usage.model
+  }
+  return null
+}
+
+/**
  * 턴 끝줄의 메타 조각 (FR-11) — agent · 모델 · 소요 시간 · effort · 권한.
  * 모르는 조각은 빠진다(구분점은 화면의 `::before`가 그리므로 남지 않는다).
  *
@@ -1174,8 +1187,9 @@ function effortPiece(kind: AgentKind, effort: string | null): string | null {
  * 보이면 한 턴이 시간을 두 번 말했다. 그래서 시간은 끝난 시각(`endedAt`)까지의 것뿐이고 흐르는
  * 시계를 받지 않는다. 끝난 시각이 없으면(끝나지 않았다) 조각이 없다.
  */
-export function metaPieces(run: Run): string[] {
-  const model = run.usage?.model ?? run.model
+export function metaPieces(run: Run, liveModel: string | null = null): string[] {
+  // 끝난 턴은 저장된 관측값, 도는 턴은 지금까지 온 관측값, 그것도 없으면 요청한 이름이다 (model-picker FR-15)
+  const model = run.usage?.model ?? liveModel ?? run.model
   const duration = run.startedAt === null || run.endedAt === null || run.status === 'interrupted'
     ? null
     : formatDuration(run.endedAt - run.startedAt)

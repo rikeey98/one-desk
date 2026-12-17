@@ -15,7 +15,7 @@ describe('RunManager.removeLogs', () => {
     rm.mockRejectedValueOnce(failure).mockResolvedValue(undefined)
     const onError = vi.fn()
     const manager = createRunManager({
-      adapters: {} as never, logDir: 'logs-root', onEvent() {}, onError, onPlanUsage() {}
+      adapters: {} as never, logDir: 'logs-root', onEvent() {}, onError, onPlanUsage() {}, sessionIdleMs: () => 0
     })
 
     await expect(manager.removeLogs(['a', 'b'])).resolves.toBeUndefined()

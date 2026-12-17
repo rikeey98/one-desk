@@ -11,7 +11,7 @@ import { asLinuxPackage, USER_LD_LIBRARY_PATH } from '../fixtures/linuxPackageEn
 /**
  * OpenCode 버전 게이트 (`docs/sdlc/conversation-fixes/` spec FR-17, 지원 범위는 `docs/sdlc/opencode-v2/` spec FR-1).
  *
- * 권한 정책이 걸리는지 확인한 버전만 띄운다 — 1.x(1.4.0 이상)와 2.x(2.0.18 이상). 그 밖의 버전은 우리가 넘기는
+ * 권한 정책이 걸리는지 확인한 버전만 띄운다 — 1.x(1.18.30 이상, agent-sessions FR-23)와 2.x(2.0.18 이상). 그 밖의 버전은 우리가 넘기는
  * 권한이 조용히 무시될 수 있어 읽기 전용 run이 파일을 고칠 수 있다. 그래서 실행 전에(preflight) 막는다.
  */
 
@@ -68,7 +68,8 @@ describe('지원 범위와 방언 (opencode-v2 spec FR-1·2)', () => {
     ['2.0.18', 'v2'],
     ['2.10.0', 'v2'],
     ['1.18.30', 'v1'],
-    ['1.4.0', 'v1']
+    ['1.19.0', 'v1'],
+    ['1.18.31', 'v1']
   ])('%s는 통과하고 방언은 %s다', async (output, dialect) => {
     await expect(verdictOf(output)).resolves.toEqual({ rejected: null, dialect })
   })
@@ -111,19 +112,20 @@ describe('createVersionGate', () => {
     await expect(gate(makeFile())).resolves.toMatchObject({ rejected: null })
   })
 
-  it('붙이는 옵션을 모르는 1.4.0 미만은 거부한다 — 모르는 옵션이면 run이 시작하자마자 죽는다', async () => {
-    // buildCommand가 늘 붙이는 `--thinking`은 1.1.50에서, 전체 허용의 `--dangerously-skip-permissions`는
-    // 1.4.0에서 생겼다(1.3.17의 run.ts에는 없다). 1.0.0부터 yargs `.strict()`라 모르는 옵션이면 도움말만
-    // 찍고 exit 1이다 — 이유는 한 줄도 남기지 않는다.
+  it('acp의 응답을 확인한 적 없는 1.18.30 미만은 거부한다 (agent-sessions FR-23)', async () => {
+    // one-desk는 OpenCode와 `opencode acp`로 말한다 — 그 응답의 모양을 본 것이 1.18.30부터다. 예전의 하한(1.4.0)은
+    // `run`에 붙이던 옵션이 정한 값이었다.
     const file = makeFile()
-    for (const old of ['1.3.17', '1.1.50', '1.1.49', '1.0.0', '0.9.3']) {
+    for (const old of ['1.18.29', '1.17.3', '1.4.0', '1.3.17', '1.0.0', '0.9.3']) {
       const reason = (await createVersionGate(reader(old))(file)).rejected
       expect(reason, old).toContain(old)
-      expect(reason, old).toContain('1.4.0')
+      expect(reason, old).toContain('1.18.30')
+      expect(reason, old).toContain('opencode acp')
       expect(reason, old).toContain(file)
+      // 이제 붙이지 않는 옵션을 탓하지 않는다
+      expect(reason, old).not.toContain('--thinking')
     }
-    await expect(createVersionGate(reader('1.4.0'))(file)).resolves.toMatchObject({ rejected: null })
-    await expect(createVersionGate(reader('1.17.3'))(file)).resolves.toMatchObject({ rejected: null })
+    await expect(createVersionGate(reader('1.18.30'))(file)).resolves.toMatchObject({ rejected: null })
   })
 
   it('버전을 못 읽으면 막지 않는다 — 지금 동작 그대로다', async () => {

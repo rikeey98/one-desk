@@ -1,0 +1,89 @@
+{
+ "case": "control",
+ "version": "2.1.330 (Claude Code)",
+ "model": "haiku",
+ "wallMs": 8662,
+ "initialize": {
+  "t": 4986,
+  "subtype": "success",
+  "error": null,
+  "responseKeys": {
+   "omitted": 24
+  }
+ },
+ "model1": "<synthetic>",
+ "setModel": {
+  "t": 7701,
+  "subtype": "success",
+  "error": null,
+  "responseKeys": [
+   "model"
+  ]
+ },
+ "setMode": {
+  "t": 7707,
+  "subtype": "success",
+  "error": null,
+  "responseKeys": [
+   "mode"
+  ]
+ },
+ "setEffort": {
+  "t": 7710,
+  "subtype": "success",
+  "error": null,
+  "responseKeys": []
+ },
+ "mcpStatus": {
+  "t": 7719,
+  "subtype": "success",
+  "error": null,
+  "responseKeys": [
+   "mcpServers"
+  ]
+ },
+ "unknown": {
+  "t": 7722,
+  "subtype": "error",
+  "error": "Unsupported control request subtype: no_such_request",
+  "responseKeys": []
+ },
+ "model2": "<synthetic>",
+ "results": [
+  {
+   "t": 7362,
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "duration_ms": 436,
+   "session_id": "7702258f-7fbc-4066-89ec-71bcc1632d71",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed",
+   "keys": {
+    "omitted": 23
+   }
+  },
+  {
+   "t": 7831,
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "duration_ms": 71,
+   "session_id": "7702258f-7fbc-4066-89ec-71bcc1632d71",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed",
+   "keys": {
+    "omitted": 23
+   }
+  }
+ ],
+ "end": {
+  "closedAt": 7832,
+  "exit": {
+   "code": 1,
+   "signal": null,
+   "t": 8660
+  },
+  "killed": false,
+  "msAfterClose": 828,
+  "stderr": ""
+ }
+}

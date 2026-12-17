@@ -1,0 +1,66 @@
+{
+ "case": "usage",
+ "version": "2.1.330 (Claude Code)",
+ "model": "haiku",
+ "wallMs": 3791,
+ "rows": [
+  {
+   "t": 3017,
+   "num_turns": 1,
+   "duration_ms": 265,
+   "total_cost_usd": 0.000126,
+   "usage": {
+    "input_tokens": 1200,
+    "output_tokens": 12,
+    "cache_read_input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "iterations": 0
+   },
+   "modelUsageKeys": [
+    "claude-haiku-5-5"
+   ]
+  },
+  {
+   "t": 3143,
+   "num_turns": 1,
+   "duration_ms": 121,
+   "total_cost_usd": 0.000252,
+   "usage": {
+    "input_tokens": 1200,
+    "output_tokens": 12,
+    "cache_read_input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "iterations": 0
+   },
+   "modelUsageKeys": [
+    "claude-haiku-5-5"
+   ]
+  },
+  {
+   "t": 3236,
+   "num_turns": 1,
+   "duration_ms": 89,
+   "total_cost_usd": 0.00037799999999999997,
+   "usage": {
+    "input_tokens": 1200,
+    "output_tokens": 12,
+    "cache_read_input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "iterations": 0
+   },
+   "modelUsageKeys": [
+    "claude-haiku-5-5"
+   ]
+  }
+ ],
+ "end": {
+  "closedAt": 3236,
+  "exit": {
+   "code": 0,
+   "signal": null,
+   "t": 3791
+  },
+  "killed": false,
+  "msAfterClose": 555
+ }
+}

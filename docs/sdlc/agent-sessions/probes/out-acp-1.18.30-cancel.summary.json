@@ -1,0 +1,108 @@
+{
+ "name": "cancel",
+ "version": "1.18.30",
+ "model": "opencode/big-pickle",
+ "timings": {
+  "readyMs": 2636
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 358,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "modes": null,
+ "turns": [
+  {
+   "ms": 8770,
+   "at": 11417,
+   "stopReason": "cancelled",
+   "error": null
+  },
+  {
+   "ms": 2668,
+   "at": 16199,
+   "stopReason": "end_turn",
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "83ee1078-9ccb-4e37-834a-4234b7bf2c31": {
+   "title": "ping -n 60 127.0.0.1",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ]
+  },
+  "362c57f8-2f1f-49a5-bcf9-a6a7b99e0333": {
+   "title": "ping -n 60 127.0.0.1",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ]
+  }
+ },
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 72,
+  "tool_call": 2,
+  "tool_call_update": 19,
+  "usage_update": 2,
+  "agent_message_chunk": 2
+ },
+ "text": "AFTER",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 16199,
+   "exitedAfterMs": 339,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "pingAliveBeforeCancel": true,
+ "cancel": {
+  "toolRunningAt": 7020,
+  "cancelAt": 11136,
+  "promptReturnedAt": 11417,
+  "stopReason": "cancelled",
+  "error": null
+ },
+ "pingAliveAfterCancel": false,
+ "nextTurn": {
+  "ms": 2668,
+  "stopReason": "end_turn",
+  "error": null
+ },
+ "stderr": "",
+ "pingAliveAfterClose": false,
+ "wallMs": 18148,
+ "files": {
+  "shellMade": false
+ },
+ "acpProcessesLeft": 0
+}

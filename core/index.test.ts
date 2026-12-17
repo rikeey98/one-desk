@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { createAdapters, createCore, type Core } from './index'
@@ -66,10 +66,26 @@ function close(core: Core): void {
   cores.splice(cores.indexOf(core), 1)
 }
 
-afterEach(() => {
+/**
+ * 임시 폴더를 지운다. 방금 끝낸 프로세스(SIGKILL한 probe, shutdown이 끝낸 agent)가 그 폴더를 cwd로 쥐고 있었으면 Windows가 핸들을
+ * 놓기까지 잠깐 걸린다 — 전체 테스트가 같이 도는 부하에서 EBUSY로 흔들렸다. 5초까지 다시 해 본다(그보다 오래 남으면 진짜 누수다).
+ */
+async function removeDir(dir: string): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+      return
+    } catch (err) {
+      if (attempt >= 50) throw err
+      await new Promise((r) => setTimeout(r, 100))
+    }
+  }
+}
+
+afterEach(async () => {
   ptys.splice(0)
   for (const core of cores.splice(0)) core.shutdown()
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) await removeDir(dir)
 })
 
 function seedRun(core: Core, dataDir: string, userPrompt: string) {
@@ -336,10 +352,12 @@ describe('createCore', () => {
       '  bridgeLd: server?.env?.LD_LIBRARY_PATH ?? null',
       '}))',
       'process.stdin.resume()',
-      "process.stdin.on('end', () => {",
+      // 떠 있는 세션이다 — 메시지 한 줄이 오면 답하고, stdin이 닫히면 끝난다
+      "process.stdin.once('data', () => {",
       "  process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's' }) + '\\n')",
       "  process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: 's' }) + '\\n')",
-      '})'
+      '})',
+      "process.stdin.on('end', () => {})"
     ].join('\n'), { mode: 0o755 })
     const keys = ['ONE_DESK_AGENT_PATH', 'ONE_DESK_AGENT_LAUNCHER', 'ONE_DESK_ENV_CAPTURE'] as const
     const previous = keys.map((k) => process.env[k])
@@ -814,6 +832,24 @@ describe('WSL repo의 실행 판정 (docs/sdlc/wsl-support/ FR-7·FR-12·FR-13)'
     })
   })
 
+  it('repo의 실행 환경을 바꾸면 옛 환경에서 떠 있던 agent 프로세스가 내려간다 (agent-sessions FR-9의 4)', async () => {
+    // 경로는 그대로다 — 환경만 바뀐다. 그 대화에 다음 턴이 없으면 서명으로 갈아 띄울 계기도 없다
+    await withWsl({ ONE_DESK_AGENT_PATH: FAKE_AGENT }, async () => {
+      const core = open(makeDataDir())
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const repo = await core.repos.create({ workspaceId: ws, name: 'w', path: WSL_PATH, agentEnv: 'wsl' })
+      const run = await core.execution.start({
+        workspaceId: ws, agentKind: 'claude-code', cwd: WSL_PATH, permission: 'edit', userPrompt: 'x', context: []
+      })
+      await vi.waitFor(() => expect(core.runs.get(run.id).endedAt).toBeTypeOf('number'), { timeout: 15_000 })
+      expect(core.liveAgentProcesses()).toBe(1)
+
+      await core.repos.update({ id: repo.id, agentEnv: 'host' })
+      expect(core.liveAgentProcesses()).toBe(0)
+      close(core)
+    })
+  }, 30_000)
+
   it('WSL repo의 claude는 WSL 안에서 판정하고(test -x) wsl.exe -d <distro> --cd <linux 경로>로 뜬다', async () => {
     const dataDir = makeDataDir()
     const capture = join(dataDir, 'wsl.jsonl')
@@ -838,7 +874,9 @@ describe('WSL repo의 실행 판정 (docs/sdlc/wsl-support/ FR-7·FR-12·FR-13)'
       const i = launch!.indexOf('/bin/sh')
       expect(i).toBeGreaterThan(0)
       expect(launch![i + 1]).toMatch(/^\/mnt\/.*launcher\.sh$/)
-      expect(launch![i + 2]).toMatch(new RegExp(`^/mnt/.*/wsl/${run.id}\\.pid$`))
+      // pidfile의 이름은 run이 아니라 세션 프로세스의 것이다 (agent-sessions FR-16a)
+      expect(launch![i + 2]).toMatch(/^\/mnt\/.*\/wsl\/[0-9a-f-]{36}\.pid$/)
+      expect(launch![i + 2]).not.toContain(run.id)
       // wslpath는 userData 아래를 접두사로 만든다 — 묻는 것은 userData·런처·Electron 실행 파일 셋뿐이고 pidfile·MCP 설정 파일은
       // userData 아래라 묻지 않는다 (FR-11). 브리지·인자 파일은 Windows 프로세스가 읽어 Windows 경로로 인자에 남는다. claude가
       // interop으로 띄우는 것은 Electron 자신이다 — cmd.exe는 묻지도 띄우지도 않는다 (FR-23 개정, §4-C)
@@ -847,12 +885,62 @@ describe('WSL repo의 실행 판정 (docs/sdlc/wsl-support/ FR-7·FR-12·FR-13)'
       expect(asked).toContain(process.execPath)
       expect(asked.some((p) => /cmd\.exe$/i.test(p ?? ''))).toBe(false)
       // 끝나면 pidfile이 없다 (FR-19)
-      expect(existsSync(join(dataDir, 'wsl', `${run.id}.pid`))).toBe(false)
+      expect(readdirSync(join(dataDir, 'wsl')).filter((name) => name.endsWith('.pid'))).toEqual([])
       // MCP 설정 파일도 WSL 안의 경로로 넘어간다 (FR-21) — 브리지는 Windows에 남는다
       const mcpArg = launch![launch!.indexOf('--mcp-config') + 1]
-      expect(mcpArg).toMatch(new RegExp(`^/mnt/.*/mcp/${run.id}\\.json$`))
+      expect(mcpArg).toMatch(/^\/mnt\/.*\/mcp\/[0-9a-f-]{36}\.json$/)
+      // 설정 파일과 pidfile은 같은 프로세스의 것이다 — 이름이 같다
+      expect(mcpArg!.split('/').at(-1)!.replace('.json', '')).toBe(launch![i + 2]!.split('/').at(-1)!.replace('.pid', ''))
       close(core)
     })
+  })
+
+  it('모델 목록은 그 repo의 실행 환경에서 묻는다 — WSL repo면 WSL 안의 claude가 답하고, OpenCode는 실행과 같은 까닭으로 빈다 (model-picker FR-10·11)', async () => {
+    const dataDir = makeDataDir()
+    const capture = join(dataDir, 'wsl.jsonl')
+    await withWsl({ ONE_DESK_WSL_CAPTURE: capture, ONE_DESK_AGENT_PATH: FAKE_AGENT }, async () => {
+      const core = open(dataDir)
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      await core.repos.create({ workspaceId: ws, name: 'w', path: WSL_PATH, agentEnv: 'wsl' })
+
+      const choices = await core.workspaces.modelChoices(ws, WSL_PATH)
+
+      // 가짜 CLI가 initialize에 답한 모델 — 기본 항목은 목록이 아니라 cliDefault다
+      expect(choices['claude-code'].error).toBeNull()
+      expect(choices['claude-code'].models.map((m) => m.value)).toEqual(['opus', 'sonnet', 'fake-haiku-legacy'])
+      expect(choices['claude-code'].cliDefault?.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+      // 같은 응답의 계정 정보는 core 밖으로 나가지 않는다
+      expect(JSON.stringify(choices)).not.toContain('FAKE-ACCOUNT-MUST-NOT-LEAK')
+      // 그 distro 안, 그 repo에서 떴다 — Windows의 claude가 아니다
+      const asked = readCapture(capture).find((c) => c.includes('--input-format'))
+      expect(asked?.slice(0, 5)).toEqual(['-d', 'Ubuntu', '--cd', '/home/me/api', '--exec'])
+      // 실행이 막는 조합은 목록도 같은 말로 빈다
+      expect(choices.opencode.models).toEqual([])
+      expect(choices.opencode.error).toContain('WSL repo에서는 OpenCode')
+      close(core)
+    })
+  })
+
+  it('모델 목록은 던지지 않는다 — 작업 디렉토리가 없거나 실행 파일을 못 찾으면 까닭과 함께 빈 목록이다', async () => {
+    const previous = process.env['ONE_DESK_AGENT_PATH']
+    process.env['ONE_DESK_AGENT_PATH'] = join(makeDataDir(), '없는-실행-파일')
+    try {
+      const dataDir = makeDataDir()
+      const core = open(dataDir)
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const empty = await core.workspaces.modelChoices(ws, '')
+      expect(empty['claude-code']).toEqual({ models: [], cliDefault: null, error: '작업 디렉토리를 고르면 목록을 불러옵니다.' })
+      const missing = await core.workspaces.modelChoices(ws, dataDir)
+      expect(missing['claude-code'].models).toEqual([])
+      expect(missing['claude-code'].error).toBeTruthy()
+      expect(missing.opencode.error).toBeTruthy()
+      // 없는 workspace도 던지지 않는다
+      await expect(core.workspaces.modelChoices('없는-id', dataDir)).resolves.toBeTruthy()
+      close(core)
+    } finally {
+      if (previous === undefined) delete process.env['ONE_DESK_AGENT_PATH']
+      else process.env['ONE_DESK_AGENT_PATH'] = previous
+    }
   })
 
   it('WSL repo가 있는 workspace의 글로벌 skill 경로는 그 distro의 홈을 묻고(한 번) UNC로 훑는다 (FR-27)', async () => {
@@ -1285,6 +1373,8 @@ describe('core.workspaces.checkAgents', () => {
         const dataDir = makeDataDir()
         const script = join(dataDir, 'fake-opencode.mjs')
         writeFileSync(script, readFileSync(FAKE_OPENCODE, 'utf8'), { mode: 0o755 })
+        // 가짜의 acp 모드는 옆 파일이다 — 같이 옮긴다(상대 경로로 불러온다)
+        writeFileSync(join(dataDir, 'fake-opencode-acp.mjs'), readFileSync(join(dirname(FAKE_OPENCODE), 'fake-opencode-acp.mjs'), 'utf8'))
         const vars = { ONE_DESK_AGENT_LAUNCHER: process.execPath, ONE_DESK_FAKE_STEP_MS: '1', ...env }
         const previous = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]))
         Object.assign(process.env, vars)
@@ -1335,7 +1425,9 @@ describe('core.workspaces.checkAgents', () => {
 
         const blocked = await finished(core, (await start(core, ws, dataDir, 'read_only')).id)
         expect(blocked.status).toBe('failed')
-        expect(blocked.startedAt).toBeNull()
+        // 확인은 세션 프로세스를 띄울 때다 — 프로세스는 뜨지 않았다(답도 종료 코드도 없다)
+        expect(blocked.resultText).toBeNull()
+        expect(blocked.exitCode).toBeNull()
         expect(blocked.errorMessage).toContain('실행 전에 권한을 확인할 수 없어')
 
         const full = await finished(core, (await start(core, ws, dataDir, 'full')).id)
@@ -2279,4 +2371,170 @@ describe('홈 대화 (docs/sdlc/home-conversation/)', () => {
     expect(core.issues.create({ workspaceId: ws.id, title: '이슈' }).title).toBe('이슈')
     expect((await core.repos.create({ workspaceId: ws.id, name: 'api', path: dataDir })).name).toBe('api')
   })
+})
+
+/**
+ * agent 프로세스의 수명 (`docs/sdlc/agent-sessions/` spec FR-9·10·27·28). 턴이 끝나도 대화의 프로세스가 남는다 — 그것을 **언제
+ * 내리는가**는 전부 core의 배선 한 줄씩이다. 빠지면 대화를 끝내거나 repo를 지운 뒤에도 프로세스가 유지 시간만큼 남아 그 폴더를
+ * 붙잡는다(Windows에서는 옮기지도 지우지도 못한다).
+ */
+describe('createCore — agent 프로세스의 수명', () => {
+  /** 가짜 claude를 물린 core. 턴이 실제로 돌고 끝난다(Windows에서도 — 런처가 node다) */
+  async function withAgent(fn: (core: Core, dataDir: string) => Promise<void>): Promise<void> {
+    const keys = ['ONE_DESK_AGENT_PATH', 'ONE_DESK_AGENT_LAUNCHER'] as const
+    const previous = keys.map((key) => process.env[key])
+    process.env['ONE_DESK_AGENT_PATH'] = FAKE_AGENT
+    process.env['ONE_DESK_AGENT_LAUNCHER'] = process.execPath
+    const dataDir = makeDataDir()
+    const core = open(dataDir)
+    try {
+      await fn(core, dataDir)
+    } finally {
+      if (cores.includes(core)) close(core)
+      keys.forEach((key, i) => {
+        if (previous[i] === undefined) delete process.env[key]
+        else process.env[key] = previous[i]
+      })
+    }
+  }
+
+  /** 한 턴을 끝까지 돌린다 */
+  async function turn(core: Core, workspaceId: string, cwd: string, internal: { fromSchedule?: boolean } = {}): Promise<Run> {
+    const run = await core.execution.start(
+      { workspaceId, agentKind: 'claude-code', cwd, permission: 'edit', userPrompt: 'x', context: [] }, internal
+    )
+    await vi.waitFor(() => expect(core.runs.get(run.id).endedAt).not.toBeNull(), { timeout: 15_000 })
+    expect(core.runs.get(run.id).status).toBe('succeeded')
+    return run
+  }
+
+  const folder = (dataDir: string, name: string): string => {
+    const path = join(dataDir, name)
+    mkdirSync(path, { recursive: true })
+    return path
+  }
+
+  it('턴이 끝나도 프로세스가 남고, 대화를 끝내면 내려간다 — 다른 대화의 것은 남는다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const first = await turn(core, ws, dataDir)
+      const second = await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(2)
+
+      core.conversations.close(first.id)
+      expect(core.liveAgentProcesses()).toBe(1)
+      core.conversations.close(second.id)
+      expect(core.liveAgentProcesses()).toBe(0)
+    })
+  }, 30_000)
+
+  it('repo를 지우면 그 폴더에서 떠 있던 프로세스만 내려간다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const api = await core.repos.create({ workspaceId: ws, name: 'api', path: folder(dataDir, 'api') })
+      const web = await core.repos.create({ workspaceId: ws, name: 'web', path: folder(dataDir, 'web') })
+      await turn(core, ws, api.path)
+      await turn(core, ws, web.path)
+      expect(core.liveAgentProcesses()).toBe(2)
+
+      core.repos.remove(api.id)
+      expect(core.liveAgentProcesses()).toBe(1)
+      // 남은 것은 web의 것이다
+      core.repos.remove(web.id)
+      expect(core.liveAgentProcesses()).toBe(0)
+    })
+  }, 30_000)
+
+  it('repo의 경로를 바꾸면 옛 경로에서 떠 있던 프로세스가 내려간다 — 이름만 바꾸면 남는다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const api = await core.repos.create({ workspaceId: ws, name: 'api', path: folder(dataDir, 'api') })
+      await turn(core, ws, api.path)
+
+      await core.repos.update({ id: api.id, name: 'api2' })
+      expect(core.liveAgentProcesses()).toBe(1)
+
+      await core.repos.update({ id: api.id, path: folder(dataDir, 'moved') })
+      expect(core.liveAgentProcesses()).toBe(0)
+    })
+  }, 30_000)
+
+  it('workspace를 지우면 그 workspace의 대화에 매인 프로세스만 내려간다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const gone = core.workspaces.create({ name: '지울 것' }).id
+      const kept = core.workspaces.create({ name: '남길 것' }).id
+      await turn(core, gone, dataDir)
+      await turn(core, kept, dataDir)
+      expect(core.liveAgentProcesses()).toBe(2)
+
+      core.workspaces.remove(gone)
+      expect(core.liveAgentProcesses()).toBe(1)
+    })
+  }, 30_000)
+
+  it('정기 실행이 낸 턴은 끝나면 프로세스를 남기지 않는다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      await turn(core, ws, dataDir, { fromSchedule: true })
+      expect(core.liveAgentProcesses()).toBe(0)
+      // 사람이 보낸 턴은 남는다
+      await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(1)
+    })
+  }, 30_000)
+
+  it('정기 실행이 이어 보낸 턴도 끝나면 내린다 — 사람이 남긴 그 대화의 프로세스까지', async () => {
+    // "한 대화를 이어 감"의 정기 실행이다(resume) — 다음 회차는 몇 시간 뒤다
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const root = await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(1)
+      const next = await core.execution.resume(
+        { conversationId: root.id, permission: 'edit', userPrompt: 'y', context: [] }, { fromSchedule: true }
+      )
+      await vi.waitFor(() => expect(core.runs.get(next.id).endedAt).not.toBeNull(), { timeout: 15_000 })
+      expect(core.runs.get(next.id).status).toBe('succeeded')
+      expect(core.liveAgentProcesses()).toBe(0)
+    })
+  }, 30_000)
+
+  it('유지 시간이 0이면 턴이 끝나는 대로 내린다 — 바꾼 값은 다음에 끝나는 턴부터 따른다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      expect(core.settings.sessionIdleMinutes()).toBe(10)
+      expect(core.settings.setSessionIdleMinutes(0)).toBe(0)
+      await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(0)
+
+      core.settings.setSessionIdleMinutes(5)
+      await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(1)
+    })
+  }, 30_000)
+
+  it('유지 시간은 0~120분의 정수만 받고, 저장한 값은 다시 켜도 남는다', async () => {
+    const dataDir = makeDataDir()
+    const core = open(dataDir)
+    for (const bad of [-1, 121, 1.5, Number.NaN]) {
+      expect(() => core.settings.setSessionIdleMinutes(bad)).toThrow('유지 시간은 0~120분의 정수여야 합니다')
+    }
+    expect(() => core.settings.setSessionIdleMinutes('5' as unknown as number)).toThrow('유지 시간은')
+    expect(core.settings.sessionIdleMinutes()).toBe(10)
+    core.settings.setSessionIdleMinutes(120)
+    close(core)
+
+    const reopened = open(dataDir)
+    expect(reopened.settings.sessionIdleMinutes()).toBe(120)
+    close(reopened)
+  })
+
+  it('앱을 끄면 노는 프로세스까지 끝난다 — 돌아온 순간 떠 있는 것이 없다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(1)
+      close(core)
+      expect(core.liveAgentProcesses()).toBe(0)
+    })
+  }, 30_000)
 })

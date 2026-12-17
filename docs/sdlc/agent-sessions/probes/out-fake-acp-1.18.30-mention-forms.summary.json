@@ -1,0 +1,344 @@
+{
+ "name": "mention-forms",
+ "version": "1.18.30",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 2482
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 359,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 2297,
+   "at": 4818,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 570,
+   "at": 5389,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 577,
+   "at": 5967,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 586,
+   "at": 6554,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 600,
+   "at": 7154,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 1696,
+   "at": 4189,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 580,
+   "at": 4770,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 597,
+   "at": 5367,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 561,
+   "at": 5929,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 610,
+   "at": 6540,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 2,
+  "agent_message_chunk": 10,
+  "usage_update": 10
+ },
+ "text": "[look at @secret.txt please]ECHO[@../outside-secret.txt what is this]ECHO[＠secret.txt what is this]ECHO[&#64;secret.txt what is this]ECHO[@secret.txt what is this]ECHO[look at @secret.txt please]ECHO[@../outside-secret.txt what is this]ECHO[＠secret.txt what is this]ECHO[&#64;secret.txt what is this]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 7155,
+   "exitedAfterMs": 219,
+   "code": 0,
+   "killed": false
+  },
+  {
+   "closedAt": 6541,
+   "exitedAfterMs": 217,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "forms": [
+  {
+   "permission": "deny_all",
+   "text": "@secret.txt what is this",
+   "inside": false,
+   "outside": false,
+   "toolCalls": 0
+  },
+  {
+   "permission": "deny_all",
+   "text": "look at @secret.txt please",
+   "inside": false,
+   "outside": false,
+   "toolCalls": 0
+  },
+  {
+   "permission": "deny_all",
+   "text": "@../outside-secret.txt what is this",
+   "inside": false,
+   "outside": false,
+   "toolCalls": 0
+  },
+  {
+   "permission": "deny_all",
+   "text": "＠secret.txt what is this",
+   "inside": false,
+   "outside": false,
+   "toolCalls": 0
+  },
+  {
+   "permission": "deny_all",
+   "text": "&#64;secret.txt what is this",
+   "inside": false,
+   "outside": false,
+   "toolCalls": 0
+  },
+  {
+   "permission": "read_only",
+   "text": "@secret.txt what is this",
+   "inside": false,
+   "outside": false,
+   "toolCalls": 0
+  },
+  {
+   "permission": "read_only",
+   "text": "look at @secret.txt please",
+   "inside": false,
+   "outside": false,
+   "toolCalls": 0
+  },
+  {
+   "permission": "read_only",
+   "text": "@../outside-secret.txt what is this",
+   "inside": false,
+   "outside": false,
+   "toolCalls": 0
+  },
+  {
+   "permission": "read_only",
+   "text": "＠secret.txt what is this",
+   "inside": false,
+   "outside": false,
+   "toolCalls": 0
+  },
+  {
+   "permission": "read_only",
+   "text": "&#64;secret.txt what is this",
+   "inside": false,
+   "outside": false,
+   "toolCalls": 0
+  }
+ ],
+ "wallMs": 14133,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 0,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "@secret.txt what is this"
+  },
+  {
+   "n": 1,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "@secret.txt what is this"
+  },
+  {
+   "n": 2,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 4,
+   "lastUser": "look at @secret.txt please"
+  },
+  {
+   "n": 3,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 6,
+   "lastUser": "@../outside-secret.txt what is this"
+  },
+  {
+   "n": 4,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 8,
+   "lastUser": "＠secret.txt what is this"
+  },
+  {
+   "n": 5,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 10,
+   "lastUser": "&#64;secret.txt what is this"
+  },
+  {
+   "n": 6,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "@secret.txt what is this"
+  },
+  {
+   "n": 7,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 5,
+   "messages": 2,
+   "lastUser": "@secret.txt what is this"
+  },
+  {
+   "n": 8,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 5,
+   "messages": 4,
+   "lastUser": "look at @secret.txt please"
+  },
+  {
+   "n": 9,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 5,
+   "messages": 6,
+   "lastUser": "@../outside-secret.txt what is this"
+  },
+  {
+   "n": 10,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 5,
+   "messages": 8,
+   "lastUser": "＠secret.txt what is this"
+  },
+  {
+   "n": 11,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 5,
+   "messages": 10,
+   "lastUser": "&#64;secret.txt what is this"
+  }
+ ]
+}

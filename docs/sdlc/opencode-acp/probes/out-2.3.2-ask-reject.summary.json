@@ -1,0 +1,134 @@
+{
+ "name": "ask-reject",
+ "version": "2.3.2",
+ "exit": 0,
+ "timings": {
+  "initializeMs": 410,
+  "sessionNewMs": 1140,
+  "promptMs": 3276
+ },
+ "agentCapabilities": {
+  "loadSession": true,
+  "mcpCapabilities": {
+   "http": true,
+   "sse": false
+  },
+  "promptCapabilities": {
+   "embeddedContext": true,
+   "image": true
+  },
+  "sessionCapabilities": {
+   "additionalDirectories": {},
+   "close": {},
+   "delete": {},
+   "fork": {},
+   "list": {},
+   "resume": {}
+  },
+  "_meta": {
+   "opencode/child-session-updates": true
+  }
+ },
+ "authMethods": [
+  "opencode-login"
+ ],
+ "sessionNewKeys": [
+  "sessionId",
+  "configOptions"
+ ],
+ "currentModel": null,
+ "permissionRequests": [
+  {
+   "toolCallId": "8696d27f-4fa2-4dab-92db-5b0fd180e23f",
+   "title": "echo PROBE > shell-made.txt",
+   "kind": "execute",
+   "status": "pending",
+   "rawInput": {
+    "command": "echo PROBE > shell-made.txt",
+    "cwd": "<작업 폴더>\\2.3.2-ask-reject"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "reject_once"
+  }
+ ],
+ "toolCalls": {
+  "8696d27f-4fa2-4dab-92db-5b0fd180e23f": {
+   "title": "echo PROBE > shell-made.txt",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "command": "echo PROBE > shell-made.txt",
+    "cwd": "<작업 폴더>\\2.3.2-ask-reject"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\2.3.2-ask-reject"
+    }
+   ]
+  }
+ },
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 5,
+  "tool_call": 1,
+  "tool_call_update": 2,
+  "usage_update": 1
+ },
+ "text": "",
+ "stopReasons": [
+  "cancelled"
+ ],
+ "otherAgentRequests": [],
+ "diffs": [],
+ "errors": [],
+ "protocolVersion": 1,
+ "agentInfo": {
+  "name": "OpenCode",
+  "version": "2.3.2"
+ },
+ "modelCount": null,
+ "modes": null,
+ "configOptions": [
+  "model=opencode/big-pickle",
+  "mode=build"
+ ],
+ "commands": [
+  "init",
+  "review",
+  "goal",
+  "compact"
+ ],
+ "usage": {
+  "used": 10389,
+  "size": 200000,
+  "cost": {
+   "amount": 0,
+   "currency": "USD"
+  }
+ },
+ "promptResultKeys": [
+  "stopReason",
+  "usage",
+  "_meta"
+ ],
+ "finishedBy": "completed",
+ "totalSecs": 5,
+ "files": {
+  "shellMade": false,
+  "made": false,
+  "seedChanged": false
+ },
+ "stderr": ""
+}

@@ -331,6 +331,8 @@ function makeClient(runsOver: Record<string, unknown> = {}, seed: Seed = {}): On
       setGlobalRoots: vi.fn(async (r: unknown) => r),
       agentPaths: vi.fn(async () => ({ claude: null, opencode: null })),
       setAgentPaths: vi.fn(async (p: unknown) => p),
+      sessionIdleMinutes: vi.fn(async () => 10),
+      setSessionIdleMinutes: vi.fn(async (n: number) => n),
       terminalShell: vi.fn(async () => ({ path: null, resolved: '/bin/bash' })),
       setTerminalShell: vi.fn(async (p: string | null) => ({ path: p, resolved: p ?? '/bin/bash' })),
       wslClaudePath: vi.fn(async () => null),
@@ -407,7 +409,7 @@ function makeClient(runsOver: Record<string, unknown> = {}, seed: Seed = {}): On
       decline: vi.fn()
     },
     app: {
-      info: vi.fn(async () => ({ version: '0.0.0-test', dataDir: '/data', dbFile: '/data/one-desk.db', logDir: '/data/logs' })),
+      info: vi.fn(async () => ({ version: '0.0.0-test', dataDir: '/data', dbFile: '/data/one-desk.db', logDir: '/data/logs', liveAgentProcesses: 0 })),
       reveal: vi.fn(async () => {}),
       configFiles: vi.fn(async (): Promise<ConfigFile[]> => [
         { key: 'claude-settings', repoId: null, path: '/home/me/.claude/settings.json', exists: true }
@@ -1844,7 +1846,7 @@ describe('App — 설정 화면', () => {
 
     await selectWorkspace()
 
-    await waitFor(() => expect(screen.getByLabelText('모델')).toHaveValue('opus'))
+    await waitFor(() => expect(screen.getByRole('button', { name: '모델 고르기' })).toHaveAttribute('data-model', 'opus'))
   })
 })
 

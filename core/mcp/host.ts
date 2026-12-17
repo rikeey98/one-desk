@@ -39,8 +39,22 @@ export interface RunContext {
  */
 export type McpScope = 'workspace' | 'all'
 
-interface TokenContext extends RunContext {
+/**
+ * 토큰 하나가 매이는 것 — **세션 프로세스**다 (`docs/sdlc/agent-sessions/` spec FR-16). 프로세스를 띄울 때 만들고 내릴 때 폐기한다.
+ * 어느 턴(run)인지는 여기 없다 — `beginTurn`이 열고 `endTurn`이 닫는다.
+ */
+export type InstanceContext = Omit<RunContext, 'runId'> & {
+  /** 프로세스마다 새 값. 토큰을 찾고 설정 파일의 이름을 짓는 열쇠다 */
+  instanceId: string
+}
+
+interface TokenContext extends InstanceContext {
   scope: McpScope
+  /**
+   * 지금 열려 있는 턴의 run id. **null이면 그 토큰은 죽어 있다** — 프로세스는 턴 사이에도 살아 있지만, 턴이 돌지 않는 동안
+   * 그 토큰으로 workspace를 읽고 쓸 수 있으면 안 된다("run이 없는 동안 서버는 401만 돌려주는 껍데기"가 그대로다).
+   */
+  turnRunId: string | null
 }
 
 export interface PreparedMcp {
@@ -136,8 +150,8 @@ export function createMcpHost(opts: McpHostOptions) {
       const auth = req.headers.authorization ?? ''
       const token = auth.startsWith('Bearer ') ? auth.slice(7) : null
       const ctx = token ? tokens.get(token) : undefined
-      if (!ctx) {
-        // 없는 토큰인지, 폐기된 토큰인지, 헤더가 빠진 것인지 구분해 알려주지 않는다.
+      if (!ctx || ctx.turnRunId === null) {
+        // 없는 토큰인지, 폐기된 토큰인지, 턴 밖의 토큰인지, 헤더가 빠진 것인지 구분해 알려주지 않는다.
         res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer' })
         res.end(JSON.stringify({ error: 'unauthorized' }))
         return
@@ -145,7 +159,13 @@ export function createMcpHost(opts: McpHostOptions) {
 
       // 요청마다 새로 만든다. 도구 등록은 객체 몇 개를 만드는 일이고,
       // 얻는 것은 "권한이 절대 섞이지 않는다"는 보장이다 (실측 노트 Q28).
-      const mcp = ctx.scope === 'all' ? buildAllServer(opts.deps) : buildWorkspaceServer(ctx, opts.deps)
+      // 도구가 보는 run은 **지금 열려 있는 턴**이다 — `propose_issue`가 그 턴의 id를 적는다
+      const mcp = ctx.scope === 'all'
+        ? buildAllServer(opts.deps)
+        : buildWorkspaceServer({
+          runId: ctx.turnRunId, rootRunId: ctx.rootRunId, workspaceId: ctx.workspaceId, permission: ctx.permission,
+          agentKind: ctx.agentKind, dialect: ctx.dialect, env: ctx.env
+        }, opts.deps)
       // stateless — 토큰이 이미 세션 역할을 하므로 세션 id는 중복이다.
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
       res.on('close', () => {
@@ -166,17 +186,17 @@ export function createMcpHost(opts: McpHostOptions) {
 
   return {
     /**
-     * run 하나가 쓸 토큰과 설정 파일을 준비한다.
+     * 세션 프로세스 하나가 쓸 토큰과 설정 파일을 준비한다. **토큰은 죽은 채로 태어난다** — `beginTurn`이 열어야 받는다.
      *
      * 서버 기동을 여기서 await한다. 보통은 부팅의 start()가 이미 띄워 뒀지만,
-     * 그것이 실패했다면 여기서 다시 시도한다 — run마다 한 번의 재기동 기회가 된다.
+     * 그것이 실패했다면 여기서 다시 시도한다 — 프로세스마다 한 번의 재기동 기회가 된다.
      */
-    async prepare(ctx: RunContext): Promise<PreparedMcp> {
+    async prepare(ctx: InstanceContext): Promise<PreparedMcp> {
       const port = await ensureListening()
       // 32바이트 = 256비트. 무차별 대입이 불가능하다.
       const token = randomBytes(32).toString('base64url')
       const scope: McpScope = opts.deps.workspaces.home()?.id === ctx.workspaceId ? 'all' : 'workspace'
-      tokens.set(token, { ...ctx, scope })
+      tokens.set(token, { ...ctx, scope, turnRunId: null })
       const url = `http://127.0.0.1:${port}/mcp`
       const target = { execPath: opts.execPath, execEnv: opts.execEnv, bridgePath: opts.bridgePath, url, token }
       if (ctx.env.kind === 'wsl') {
@@ -188,9 +208,9 @@ export function createMcpHost(opts: McpHostOptions) {
           const { distro } = ctx.env
           const [command, configFile] = await Promise.all([
             opts.toLinux(distro, opts.execPath),
-            opts.toLinux(distro, join(opts.configDir, `${ctx.runId}.json`))
+            opts.toLinux(distro, join(opts.configDir, `${ctx.instanceId}.json`))
           ])
-          writeMcpConfig(opts.configDir, ctx.runId, target, ctx.agentKind, ctx.dialect, { command })
+          writeMcpConfig(opts.configDir, ctx.instanceId, target, ctx.agentKind, ctx.dialect, { command })
           // claude에 넘기는 `--mcp-config`는 WSL 안의 경로다
           return { token, url, configFile }
         } catch (err) {
@@ -198,25 +218,36 @@ export function createMcpHost(opts: McpHostOptions) {
           throw err
         }
       }
-      const configFile = writeMcpConfig(opts.configDir, ctx.runId, target, ctx.agentKind, ctx.dialect)
+      const configFile = writeMcpConfig(opts.configDir, ctx.instanceId, target, ctx.agentKind, ctx.dialect)
       return { token, url, configFile }
     },
 
     /**
-     * 토큰을 폐기하고 설정 파일을 지운다.
-     *
-     * **prepare()로 토큰을 받은 run을 포기하는 모든 자리에서 부른다.** "슬롯을
-     * 돌려주는 모든 자리"가 아니다 — `execution.ts`의 `cancel()`이 대기 중인
-     * run을 취소하는 분기처럼, 슬롯을 쥔 적이 없어도 토큰은 이미 쥐고 있을 수
-     * 있는 자리가 있다(자세한 사정은 `core/execution.ts`의 releaseMcp 주석).
-     * 한 자리라도 빠지면 끝난(혹은 시작도 못한) run의 토큰으로 workspace를
-     * 계속 읽고 쓸 수 있다.
+     * 그 프로세스의 토큰으로 턴 하나를 연다 — 이때부터 `endTurn`까지만 요청을 받는다 (agent-sessions FR-16).
+     * 모르는 프로세스면 아무 일도 하지 않는다(이미 폐기됐다).
      */
-    release(runId: string): void {
-      for (const [token, ctx] of tokens) {
-        if (ctx.runId === runId) tokens.delete(token)
+    beginTurn(instanceId: string, runId: string): void {
+      for (const ctx of tokens.values()) {
+        if (ctx.instanceId === instanceId) ctx.turnRunId = runId
       }
-      removeMcpConfig(opts.configDir, runId)
+    },
+
+    /** 턴을 닫는다. 프로세스가 살아 있어도 그 토큰은 다음 `beginTurn`까지 401이다 */
+    endTurn(instanceId: string): void {
+      for (const ctx of tokens.values()) {
+        if (ctx.instanceId === instanceId) ctx.turnRunId = null
+      }
+    },
+
+    /**
+     * 토큰을 폐기하고 설정 파일을 지운다. **세션 프로세스를 내리는 자리에서 한 번 부른다** — 프로세스를 띄우지 못했을 때도
+     * (prepare가 토큰을 등록한 뒤에 실패했을 수 있다). 등록된 적이 없으면 아무 일도 하지 않는다.
+     */
+    release(instanceId: string): void {
+      for (const [token, ctx] of tokens) {
+        if (ctx.instanceId === instanceId) tokens.delete(token)
+      }
+      removeMcpConfig(opts.configDir, instanceId)
     },
 
     close(): void {

@@ -1,0 +1,86 @@
+{
+ "case": "slash",
+ "version": "2.1.330 (Claude Code)",
+ "model": "haiku",
+ "wallMs": 5459,
+ "marks": [
+  {
+   "sent": "/probe-cmd",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed"
+  },
+  {
+   "sent": "/probe-cmd tail-arg",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed"
+  },
+  {
+   "sent": "hello\n/probe-cmd",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed"
+  },
+  {
+   "sent": "/probe-cmd\n\n<context>ctx-line</context>",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed"
+  }
+ ],
+ "slashCommandsInInit": true,
+ "results": [
+  {
+   "t": 3110,
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "duration_ms": 250,
+   "session_id": "f635352d-f36b-4c32-8318-40869f464907",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed",
+   "keys": {
+    "omitted": 23
+   }
+  },
+  {
+   "t": 3184,
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "duration_ms": 66,
+   "session_id": "f635352d-f36b-4c32-8318-40869f464907",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed",
+   "keys": {
+    "omitted": 23
+   }
+  },
+  {
+   "t": 3288,
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "duration_ms": 51,
+   "session_id": "f635352d-f36b-4c32-8318-40869f464907",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed",
+   "keys": {
+    "omitted": 23
+   }
+  },
+  {
+   "t": 3342,
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "duration_ms": 48,
+   "session_id": "f635352d-f36b-4c32-8318-40869f464907",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed",
+   "keys": {
+    "omitted": 23
+   }
+  }
+ ],
+ "end": {
+  "closedAt": 3342,
+  "exit": {
+   "code": 1,
+   "signal": null,
+   "t": 5458
+  },
+  "killed": false,
+  "msAfterClose": 2116,
+  "stderr": ""
+ }
+}

@@ -7,7 +7,7 @@ const FAKE_MCP = resolve(process.cwd(), 'core/runner/fixtures/fake-claude-mcp.mj
 
 describe('MCP', () => {
   it('agent가 MCP로 이슈를 만들고 앱에 뜬다', async () => {
-    // 전달 사슬(core/index → execution → manager → buildCommand)과 설정 파일·토큰·
+    // 전달 사슬(core/index → execution → manager → 어댑터의 세션 명령)과 설정 파일·토큰·
     // 포트·workspace 범위가 실제로 맞물리는지는 진짜 프로세스를 띄워야만 안다.
     const app = await launchApp({ agentPath: FAKE_MCP })
     const page = app.page

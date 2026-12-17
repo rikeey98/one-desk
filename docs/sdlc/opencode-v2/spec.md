@@ -10,6 +10,11 @@
   바이너리(2.0.18)는 전체 허용만 돌린다**(§5의 4).
 - 뒤집는 결정: `conversation-fixes` FR-17(2.x 차단) — 지원 범위의 2.x는 통과시킨다. OpenCode 어댑터 설계 §2("권한은
   `OPENCODE_PERMISSION` 환경변수로")는 1.x 방언에만 남는다.
+- 개정 (2026-12-17, `docs/sdlc/agent-sessions/`): OpenCode는 `run`이 아니라 **`opencode acp`로 대화 동안 떠 있다.** FR-6의 `--agent build`는 세션의
+  `mode=build` 고정이 됐고(agent-sessions FR-13), FR-10의 인자는 `acp` 하나이며 variant는 설정 옵션으로 간다(FR-22), FR-7의 자동 승인
+  플래그는 1.x에서도 붙이지 않는다(FR-15), FR-8의 실행 직전 확인은 턴마다가 아니라 프로세스를 띄울 때와 설정 지문이 바뀌었을 때다
+  (FR-14), FR-14의 "세션이 있는지 미리 본다"는 `session/load`의 거부가 대신한다. 권한 규칙(FR-4·5)과 지원 범위의 2.x 쪽은 그대로이고
+  1.x의 최소는 1.18.30이 됐다(FR-23). 줄 모양(0-3·FR-17~21)은 `run`의 것이라 기록으로 남는다.
 
 ## 0. 실측 (2026-11-19, opencode 2.3.2 · Windows 11 · 모델 `opencode/big-pickle`)
 

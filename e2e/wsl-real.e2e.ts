@@ -10,14 +10,14 @@ import { waitConvStatus } from './dock'
 /**
  * WSL repo 실측 (docs/sdlc/wsl-support/ spec §4-B·§4-C). `wsl.e2e.ts`가 가짜 wsl.exe로 본 것을 **진짜 WSL과 진짜 claude**로 본다 —
  * 등록 · 실행 환경 저장 · CLI 상태 · `@` 목록(WSL 안의 git) · 코드 칸(UNC 읽기) · 터미널(WSL 셸) · MCP 도구와 `@` 멘션 ·
- * 큰 출력 · 취소 뒤 남는 프로세스 · 터미널 백그라운드 작업(다시 시작·앱 종료 뒤) · 앱 종료 뒤 남는 프로세스(WSL은 cwd로, Windows는
+ * 큰 출력 · 멈춘 뒤 남는 프로세스와 그 프로세스가 받는 다음 턴(agent-sessions FR-8) · 터미널 백그라운드 작업(다시 시작·앱 종료 뒤) · 앱 종료 뒤 남는 프로세스(WSL은 cwd로, Windows는
  * 데이터 폴더를 품은 명령줄로 찾는다). 데이터 폴더 이름은 적대적이다(한글·공백·`&^%!()` — §4-C).
  *
  * 가짜로는 못 잡는 것을 잡으려고 있다 — v0.24.0·v0.25.0은 wsl.exe를 `--`로 띄워 모든 WSL run이 시작조차 못 했는데, 가짜
  * wsl.exe가 인자를 배열 그대로 띄워 단위·e2e가 전부 초록이었다. 이 테스트의 첫 실행이 그것을 찾았다(2026-10-12).
  *
  * 선택 실행이다: `ONE_DESK_REAL_WSL=1`, 배포판은 `ONE_DESK_REAL_WSL_DISTRO`(기본 Ubuntu-24.04). WSL 안의 claude가 로그인돼
- * 있어야 하고 실제 모델 호출을 세 번 한다. 관찰한 것은 단계마다 기록하고(하나가 실패해도 다음 단계를 본다) 로그와 함께
+ * 있어야 하고 실제 모델 호출을 네 번 한다. 관찰한 것은 단계마다 기록하고(하나가 실패해도 다음 단계를 본다) 로그와 함께
  * `ONE_DESK_REAL_WSL_OUT`(기본 e2e/artifacts/wsl-real-<시각>)에 남긴다.
  */
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -55,6 +55,10 @@ function wslOurs(): string {
   ].join('; '))
 }
 const pidsOf = (scan: string) => new Set(scan.split('\n').filter(Boolean).map((l) => l.split(' ')[0]!))
+/** 스캔에서 대화의 프로세스 — 떠 있는 claude와 그것이 interop으로 띄운 MCP 브리지 (agent-sessions) */
+const sessionPidsOf = (scan: string) => scan.split('\n')
+  .filter((l) => l.includes('--input-format stream-json') || l.includes('bridge.mjs')).map((l) => l.split(' ')[0]!)
+const claudePidsOf = (scan: string) => scan.split('\n').filter((l) => l.includes('--input-format stream-json')).map((l) => l.split(' ')[0]!)
 
 /**
  * 터미널에서 띄우는 백그라운드 작업 다섯 모양 — `&` · `nohup` · `( … &)` · `sh -c` 안의 자식 · `disown`. 전부 셸과 **같은 세션**이고
@@ -384,31 +388,37 @@ describe.skipIf(process.env['ONE_DESK_REAL_WSL'] !== '1')('WSL 실측 (진짜 ws
         let seen = ''
         await expect.poll(() => { seen = wslOurs(); return seen.includes('time.sleep(300)') }, { timeout: 180_000, interval: 2_000 }).toBe(true)
         const before = seen
-        // 이 run이 새로 띄운 것 — 터미널 셸(기준선)을 뺀 claude · Bash 도구의 셸 · python
+        // 터미널 셸(기준선)을 뺀 것 — claude · 브리지 · Bash 도구의 셸 · python
         const spawned = [...pidsOf(before)].filter((pid) => !baseline.has(pid))
-        // 브리지가 Windows 쪽에 보여야 "취소 뒤 없다"가 의미 있다
+        // **멈추기는 말로 한다**(agent-sessions FR-8): 그 턴이 띄운 것(Bash 도구의 셸 · python)은 끝나고, 대화의 프로세스(claude)와 그것이 쥔
+        // MCP 브리지는 남아 다음 턴을 받는다. 전부 내려가는 것은 앱 종료다(9단계)
+        const sessionPids = sessionPidsOf(before).filter((pid) => !baseline.has(pid))
+        const turnPids = spawned.filter((pid) => !sessionPids.includes(pid))
+        // 브리지가 Windows 쪽에 보여야 "멈춘 뒤에도 남는다"가 의미 있다
         const winBefore = winOurs(app.dataDir)
         const pidfilesBefore = existsSync(join(app.dataDir, 'wsl')) ? readdirSync(join(app.dataDir, 'wsl')) : []
         await page.getByRole('button', { name: '중지', exact: true }).click()
         const clicked = Date.now()
         await waitConvStatus(page, REPO_NAME, 'canceled', 60_000)
         const canceledMs = Date.now() - clicked
-        let left: string[] = spawned
-        let winAfter = winBefore
+        let left: string[] = turnPids
         let clearedMs: number | null = null
         try {
           await expect.poll(() => {
             const now = pidsOf(wslOurs())
-            left = spawned.filter((pid) => now.has(pid))
-            winAfter = winOurs(app.dataDir)
-            return left.length === 0 && winAfter === ''
+            left = turnPids.filter((pid) => now.has(pid))
+            return left.length === 0
           }, { timeout: 20_000, interval: 1_000 }).toBe(true)
           clearedMs = Date.now() - clicked
         } catch { /* 남은 것을 그대로 기록한다 */ }
+        const after = wslOurs()
+        const sessionLeft = sessionPids.filter((pid) => pidsOf(after).has(pid))
+        const winAfter = winOurs(app.dataDir)
         const pidfilesAfter = existsSync(join(app.dataDir, 'wsl')) ? readdirSync(join(app.dataDir, 'wsl')) : []
         await shot('8-cancel')
-        const result = { before, spawned, winBefore, left, winAfter, canceledMs, clearedMs, pidfilesBefore, pidfilesAfter }
-        if (spawned.length === 0) throw Object.assign(new Error('이 run의 프로세스가 WSL 스캔에 보이지 않는다'), result)
+        const result = { before, spawned, sessionPids, turnPids, winBefore, left, sessionLeft, winAfter, canceledMs, clearedMs, pidfilesBefore, pidfilesAfter }
+        if (turnPids.length === 0) throw Object.assign(new Error('이 턴이 띄운 프로세스가 WSL 스캔에 보이지 않는다'), result)
+        if (claudePidsOf(before).length !== 1) throw Object.assign(new Error('떠 있는 claude가 WSL 스캔에 하나가 아니다'), result)
         if (winBefore === '') throw Object.assign(new Error('MCP 브리지가 Windows 쪽에 보이지 않는다 — 감지 통로를 믿을 수 없다'), result)
         // 브리지는 claude가 interop으로 띄운 Electron 자신이다 — cmd.exe를 거치지 않는다 (FR-23 개정, §4-C)
         const bridgeLines = winBefore.split('\n')
@@ -416,7 +426,26 @@ describe.skipIf(process.env['ONE_DESK_REAL_WSL'] !== '1')('WSL 실측 (진짜 ws
         if (!bridgeLines.some((l) => /^\d+ (electron|one-desk)\.exe /i.test(l) && l.includes('.bridge.json'))) {
           throw Object.assign(new Error('Electron 브리지가 인자 파일을 받아 뜨지 않았다'), result)
         }
-        if (left.length > 0 || winAfter !== '') throw Object.assign(new Error('취소 뒤 프로세스가 남았다'), result)
+        if (left.length > 0) throw Object.assign(new Error('멈춘 뒤 그 턴이 띄운 프로세스가 남았다'), result)
+        if (sessionLeft.length !== sessionPids.length || winAfter !== winBefore) {
+          throw Object.assign(new Error('멈췄는데 대화의 프로세스나 브리지가 내려갔다 — 멈추기는 프로세스를 끝내지 않는다'), result)
+        }
+        return result
+      })
+
+      await step('8b-turn-after-stop', async () => {
+        // 멈춘 그 프로세스가 다음 턴을 받는다 — wsl.exe 아래의 stdin이 턴 사이에 살아 있다
+        const claudeBefore = claudePidsOf(wslOurs())
+        await prompt.fill('Do not use any tools. Reply with exactly one line: AFTER_OK')
+        await page.getByRole('button', { name: '실행', exact: true }).click()
+        await expect.poll(() => lastAnswer(), { timeout: 240_000, interval: 1_000 }).toContain('AFTER_OK')
+        await waitConvStatus(page, REPO_NAME, ['succeeded', 'failed', 'canceled', 'interrupted'], 60_000)
+        await shot('8b-turn-after-stop')
+        const claudeAfter = claudePidsOf(wslOurs())
+        const result = { claudeBefore, claudeAfter }
+        if (claudeBefore.length !== 1 || claudeAfter.join() !== claudeBefore.join()) {
+          throw Object.assign(new Error('멈춘 뒤의 턴이 같은 프로세스에서 돌지 않았다'), result)
+        }
         return result
       })
     } finally {

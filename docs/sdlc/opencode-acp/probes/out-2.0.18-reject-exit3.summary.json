@@ -1,0 +1,132 @@
+{
+ "name": "reject-exit3",
+ "version": "2.0.18",
+ "exit": 0,
+ "timings": {
+  "initializeMs": 405,
+  "sessionNewMs": 783,
+  "promptMs": 2679
+ },
+ "agentCapabilities": {
+  "loadSession": true,
+  "mcpCapabilities": {
+   "http": true,
+   "sse": false
+  },
+  "promptCapabilities": {
+   "embeddedContext": true,
+   "image": true
+  },
+  "sessionCapabilities": {
+   "close": {},
+   "delete": {},
+   "fork": {},
+   "list": {},
+   "resume": {}
+  },
+  "_meta": {
+   "opencode/child-session-updates": true
+  }
+ },
+ "authMethods": [
+  "opencode-login"
+ ],
+ "sessionNewKeys": [
+  "sessionId",
+  "configOptions"
+ ],
+ "currentModel": null,
+ "permissionRequests": [
+  {
+   "toolCallId": "aa25af11-d4f2-443c-99bc-0070a32aa669",
+   "title": "exit 3",
+   "kind": "execute",
+   "status": "pending",
+   "rawInput": {
+    "command": "exit 3",
+    "cwd": "<작업 폴더>\\2.0.18-reject-exit3"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "reject_once"
+  }
+ ],
+ "toolCalls": {
+  "aa25af11-d4f2-443c-99bc-0070a32aa669": {
+   "title": "exit 3",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "command": "exit 3",
+    "cwd": "<작업 폴더>\\2.0.18-reject-exit3"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\2.0.18-reject-exit3"
+    }
+   ]
+  }
+ },
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 1,
+  "tool_call_update": 2,
+  "usage_update": 1
+ },
+ "text": "",
+ "stopReasons": [
+  "cancelled"
+ ],
+ "otherAgentRequests": [],
+ "diffs": [],
+ "errors": [],
+ "protocolVersion": 1,
+ "agentInfo": {
+  "name": "OpenCode",
+  "version": "2.0.18"
+ },
+ "commands": [
+  "init",
+  "review"
+ ],
+ "modelCount": null,
+ "modes": null,
+ "configOptions": [
+  "model=opencode/deepseek-v4.1-flash-free",
+  "effort=default",
+  "mode=build"
+ ],
+ "setModel": "ok",
+ "usage": {
+  "used": 11108,
+  "size": 200000,
+  "cost": {
+   "amount": 0,
+   "currency": "USD"
+  }
+ },
+ "promptResultKeys": [
+  "stopReason",
+  "usage",
+  "_meta"
+ ],
+ "finishedBy": "completed",
+ "totalSecs": 4,
+ "files": {
+  "shellMade": false,
+  "made": false,
+  "seedChanged": false
+ },
+ "stderr": ""
+}

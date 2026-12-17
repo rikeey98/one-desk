@@ -1,0 +1,141 @@
+{
+ "name": "subagent",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1529
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 718,
+   "at": 2263,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 3600,
+    "outputTokens": 36,
+    "totalTokens": 3636
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "call_fake7": {
+   "name": "subagent",
+   "title": "subagent",
+   "kind": "think",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "metadataKeys": [
+    "sessionID",
+    "status",
+    "truncated"
+   ]
+  }
+ },
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 1,
+  "tool_call_update": 3,
+  "agent_message_chunk": 3,
+  "usage_update": 1
+ },
+ "text": "ECHO[You are a subagent spawned by another session.\nsay hi]DONEDONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 2263,
+   "exitedAfterMs": 23,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "wallMs": 2286,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 5,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nPROBE_TOOL subagent {\"agent\":\"general\",\"description\":\"probe child\",\"prompt\":\"say hi\"}\n</message>\n\nReply with only the title."
+  },
+  {
+   "n": 6,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL subagent {\"agent\":\"general\",\"description\":\"probe child\",\"prompt\":\"say hi\"}"
+  },
+  {
+   "n": 7,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "You are a subagent spawned by another session.\nsay hi"
+  },
+  {
+   "n": 8,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 4,
+   "lastUser": "PROBE_TOOL subagent {\"agent\":\"general\",\"description\":\"probe child\",\"prompt\":\"say hi\"}"
+  },
+  {
+   "n": 9,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 6,
+   "lastUser": "<subagent sessionID=\"ses_d820c6934ffeXPTDKj0qK9WEHy\" state=\"completed\" description=\"probe child\">\nECHO[You are a subagent spawned by another session.\nsay hi]\n</subagent>"
+  }
+ ]
+}

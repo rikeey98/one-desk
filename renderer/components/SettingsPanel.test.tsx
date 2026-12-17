@@ -36,7 +36,7 @@ function makeRepo(over: Partial<Repo> = {}): Repo {
 }
 
 const INFO: AppInfo = {
-  version: '0.9.1', dataDir: 'C:\data', dbFile: 'C:\data\one-desk.db', logDir: 'C:\data\logs'
+  version: '0.9.1', dataDir: 'C:\data', dbFile: 'C:\data\one-desk.db', logDir: 'C:\data\logs', liveAgentProcesses: 0
 }
 
 const WSL_OK: WslDistros = { supported: true, distros: ['Ubuntu', 'Debian'], defaultDistro: 'Ubuntu', reason: null }
@@ -79,6 +79,8 @@ function makeClient(
         const path = (p ?? '').trim() || null
         return { path, resolved: path ?? '/opt/pwsh/pwsh' }
       }),
+      sessionIdleMinutes: vi.fn(async () => 10),
+      setSessionIdleMinutes: vi.fn(async (n: number) => n),
       // WSL (docs/sdlc/wsl-support/) — 실제 저장소처럼 다듬고, 비우면 null·기본값
       wslClaudePath: vi.fn(async () => null),
       setWslClaudePath: vi.fn(async (p: string | null) => (p ?? '').trim() || null),
@@ -1255,6 +1257,87 @@ describe('SettingsPanel — 정보 탭', () => {
     renderPanel(makeClient({}, {}, {}, { info }))
     await openInfoTab()
     expect(await screen.findByRole('alert')).toHaveTextContent('못 읽음')
+  })
+})
+
+describe('SettingsPanel — agent 프로세스의 유지 시간 (docs/sdlc/agent-sessions/ FR-27)', () => {
+  const openApp = async () => {
+    await userEvent.click(screen.getByRole('tab', { name: '앱' }))
+    return screen.findByLabelText('유지 시간(분)')
+  }
+
+  it('앱 탭의 절이 저장된 값을 보이고, 고치기 전에는 저장이 잠겨 있다', async () => {
+    renderPanel(makeClient({ sessionIdleMinutes: vi.fn(async () => 25) }))
+    const input = await openApp()
+    expect(screen.getByRole('heading', { name: 'agent 프로세스' })).toBeInTheDocument()
+    expect(input).toHaveValue(25)
+    expect(screen.getByRole('button', { name: '유지 시간 저장' })).toBeDisabled()
+  })
+
+  it('저장하면 그 수를 보내고 돌려받은 값으로 다시 채운다 — 0도 값이다', async () => {
+    const setSessionIdleMinutes = vi.fn(async (n: number) => n)
+    renderPanel(makeClient({ setSessionIdleMinutes }))
+    const input = await openApp()
+    await userEvent.clear(input)
+    await userEvent.type(input, '0')
+    await userEvent.click(screen.getByRole('button', { name: '유지 시간 저장' }))
+
+    expect(setSessionIdleMinutes).toHaveBeenCalledWith(0)
+    await waitFor(() => expect(screen.getByRole('button', { name: '유지 시간 저장' })).toBeDisabled())
+    expect(screen.getByLabelText('유지 시간(분)')).toHaveValue(0)
+  })
+
+  it.each(['', '121', '-1', '1.5'])('범위 밖의 값("%s")은 보내지 않고 이유를 말한다 — 빈 칸은 0이 아니다', async (bad) => {
+    const setSessionIdleMinutes = vi.fn(async (n: number) => n)
+    renderPanel(makeClient({ setSessionIdleMinutes }))
+    const input = await openApp()
+    await userEvent.clear(input)
+    if (bad !== '') await userEvent.type(input, bad)
+    await userEvent.click(screen.getByRole('button', { name: '유지 시간 저장' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('유지 시간은 0~120분의 정수여야 합니다')
+    expect(setSessionIdleMinutes).not.toHaveBeenCalled()
+  })
+
+  it('저장이 실패하면 그 절에 이유를 보이고 입력은 남긴다', async () => {
+    const setSessionIdleMinutes = vi.fn().mockRejectedValue(new Error('디스크가 가득 찼습니다'))
+    renderPanel(makeClient({ setSessionIdleMinutes }))
+    const input = await openApp()
+    await userEvent.clear(input)
+    await userEvent.type(input, '30')
+    await userEvent.click(screen.getByRole('button', { name: '유지 시간 저장' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('디스크가 가득 찼습니다')
+    expect(screen.getByLabelText('유지 시간(분)')).toHaveValue(30)
+  })
+
+  it('탭을 옮겼다 돌아와도 고치던 값이 그대로다 (settings-screen FR-11)', async () => {
+    renderPanel(makeClient())
+    const input = await openApp()
+    await userEvent.clear(input)
+    await userEvent.type(input, '45')
+    await userEvent.click(screen.getByRole('tab', { name: '정보' }))
+    await userEvent.click(screen.getByRole('tab', { name: '앱' }))
+    expect(screen.getByLabelText('유지 시간(분)')).toHaveValue(45)
+  })
+
+  it('처음 읽기가 늦게 와도 고치던 칸을 덮지 않는다', async () => {
+    let resolveLoad: (n: number) => void = () => {}
+    const sessionIdleMinutes = vi.fn(() => new Promise<number>((r) => { resolveLoad = r }))
+    renderPanel(makeClient({ sessionIdleMinutes }))
+    await userEvent.click(screen.getByRole('tab', { name: '앱' }))
+    // 읽기 전에는 칸이 없다 — 빈 칸에 저장을 누르게 두지 않는다
+    expect(screen.queryByLabelText('유지 시간(분)')).not.toBeInTheDocument()
+    await act(async () => { resolveLoad(10) })
+    const input = screen.getByLabelText('유지 시간(분)')
+    expect(input).toHaveValue(10)
+  })
+
+  it('읽지 못하면 그 절에 이유를 보인다', async () => {
+    renderPanel(makeClient({ sessionIdleMinutes: vi.fn().mockRejectedValue(new Error('설정을 읽지 못했습니다')) }))
+    await userEvent.click(screen.getByRole('tab', { name: '앱' }))
+    expect(await screen.findByText('설정을 읽지 못했습니다')).toBeInTheDocument()
+    expect(screen.queryByLabelText('유지 시간(분)')).not.toBeInTheDocument()
   })
 })
 

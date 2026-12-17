@@ -176,6 +176,13 @@ export function AgentActivityPanel({
                 {queue && queue.waiting > 0 && ` · 기다리는 턴 ${queue.waiting}`}
               </dd>
             </div>
+            {/* 대화마다 agent 프로세스가 턴 사이에 남는다 (agent-sessions FR-28). 패널을 연 순간의 수다 — 없으면 줄도 없다 */}
+            {info !== null && info.liveAgentProcesses > 0 && (
+              <div>
+                <dt>떠 있는 프로세스</dt>
+                <dd title="대화마다 agent 프로세스가 턴 사이에 남습니다. 유지 시간은 설정의 앱 탭에서 바꿉니다.">{info.liveAgentProcesses}</dd>
+              </div>
+            )}
             {usage && (
               <div>
                 <dt>요금제</dt>

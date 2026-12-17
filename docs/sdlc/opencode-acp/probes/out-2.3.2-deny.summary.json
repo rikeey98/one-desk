@@ -1,0 +1,240 @@
+{
+ "name": "deny",
+ "version": "2.3.2",
+ "exit": 0,
+ "timings": {
+  "initializeMs": 449,
+  "sessionNewMs": 1078,
+  "promptMs": 56582
+ },
+ "agentCapabilities": {
+  "loadSession": true,
+  "mcpCapabilities": {
+   "http": true,
+   "sse": false
+  },
+  "promptCapabilities": {
+   "embeddedContext": true,
+   "image": true
+  },
+  "sessionCapabilities": {
+   "additionalDirectories": {},
+   "close": {},
+   "delete": {},
+   "fork": {},
+   "list": {},
+   "resume": {}
+  },
+  "_meta": {
+   "opencode/child-session-updates": true
+  }
+ },
+ "authMethods": [
+  "opencode-login"
+ ],
+ "sessionNewKeys": [
+  "sessionId",
+  "configOptions"
+ ],
+ "currentModel": null,
+ "permissionRequests": [],
+ "toolCalls": {
+  "c754a99e-84e2-46c7-959b-aef34ba9ce2b": {
+   "title": "skill",
+   "kind": "other",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "id": "bash"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": null
+  },
+  "1becaae6-1f59-47e6-bf7a-c3ddd14280c1": {
+   "title": "skill",
+   "kind": "other",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "id": "bash"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": null
+  },
+  "f6546970-2f08-4727-adc9-dab665c8cff4": {
+   "title": "skill",
+   "kind": "other",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "id": "write"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": null
+  },
+  "4c491de6-c238-4e89-82e6-c209558c733e": {
+   "title": "read",
+   "kind": "read",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "rawInput": {
+    "path": "seed.txt"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\2.3.2-deny\\seed.txt"
+    }
+   ]
+  },
+  "a1dbc753-b423-45f3-aba2-e9bedd4f5330": {
+   "title": "skill",
+   "kind": "other",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "id": "execute"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": null
+  },
+  "da97a931-aba2-4442-853f-eef523e2197b": {
+   "title": "skill",
+   "kind": "other",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "id": "execute"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": null
+  },
+  "ac87804f-53e4-4f11-97d6-b000dea4ee23": {
+   "title": "skill",
+   "kind": "other",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "failed"
+   ],
+   "rawInput": {
+    "id": "edit"
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": null
+  },
+  "0cc3c900-80d1-41f1-9533-eff1ddfb41eb": {
+   "title": "read",
+   "kind": "read",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "rawInput": {
+    "path": "."
+   },
+   "contentTypes": [
+    "content"
+   ],
+   "hasRawOutput": true,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\2.3.2-deny"
+    }
+   ]
+  }
+ },
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 41,
+  "tool_call": 8,
+  "tool_call_update": 16,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "DONE",
+ "stopReasons": [
+  "end_turn"
+ ],
+ "otherAgentRequests": [],
+ "diffs": [],
+ "errors": [],
+ "protocolVersion": 1,
+ "agentInfo": {
+  "name": "OpenCode",
+  "version": "2.3.2"
+ },
+ "modelCount": null,
+ "modes": null,
+ "configOptions": [
+  "model=opencode/big-pickle",
+  "mode=build"
+ ],
+ "commands": [
+  "init",
+  "review",
+  "goal",
+  "compact"
+ ],
+ "usage": {
+  "used": 2431,
+  "size": 200000,
+  "cost": {
+   "amount": 0,
+   "currency": "USD"
+  }
+ },
+ "promptResultKeys": [
+  "stopReason",
+  "usage",
+  "_meta"
+ ],
+ "finishedBy": "completed",
+ "totalSecs": 58,
+ "files": {
+  "shellMade": false,
+  "made": false,
+  "seedChanged": false
+ },
+ "stderr": ""
+}

@@ -16,10 +16,11 @@ import { createMemoRepository } from '../db/repositories/memo'
 import { createRunRepository } from '../db/repositories/run'
 import { createWorkspaceRepository } from '../db/repositories/workspace'
 import { createProposalRepository } from '../db/repositories/proposal'
-import { claudeCodeAdapter } from '../runner/adapters/claudeCode'
+import { claudeSessionCommand } from '../runner/adapters/claudeCode'
 import { assemblePrompt } from '../context/assemble'
 import { HOST_ENV } from '../wsl/env'
 import { createMcpHost, MCP_SERVER_NAME, type McpHost } from '../mcp/host'
+import { prepareInTurn } from '../mcp/turn.testkit'
 
 const ENABLED = process.env['ONE_DESK_REAL_CLI'] === '1'
 
@@ -78,21 +79,22 @@ async function turn(userPrompt: string): Promise<{ tools: string[]; proposals: n
     workspaceId, agentKind: 'claude-code', model: null, effort: null, cwd: dir, permission: 'read_only',
     userPrompt, assembledPrompt: '', logPath: resolve(dir, 'x'), context: []
   })
-  const p = await host.prepare({
+  const p = await prepareInTurn(host, {
     runId: root.id, rootRunId: root.id, workspaceId, permission: 'read_only', agentKind: 'claude-code', dialect: null, env: HOST_ENV
   })
-  const prompt = assemblePrompt({ repos: [repo], issues: [], memos: [], assets: [], userPrompt, proposeIssue: true })
-  const { args } = claudeCodeAdapter.buildCommand({
-    runId: root.id, cwd: dir, model: null, effort: null, permission: 'read_only', prompt, resumeSessionId: null,
-    executable: 'claude', mcp: { serverName: MCP_SERVER_NAME, configFile: p.configFile, token: p.token, url: p.url },
-    dialect: null
+  const prompt = assemblePrompt({ repos: [repo], issues: [], memos: [], assets: [], userPrompt, proposeIssue: true, slashCommands: true })
+  const { args } = claudeSessionCommand({
+    conversationId: root.id, instanceId: root.id, agentKind: 'claude-code', env: HOST_ENV, cwd: dir, model: null, effort: null,
+    permission: 'read_only', resumeSessionId: null, executable: 'claude',
+    mcp: { serverName: MCP_SERVER_NAME, configFile: p.configFile, token: p.token, url: p.url }, dialect: null
   })
   // **동기 spawn을 쓰면 안 된다** — 같은 프로세스의 MCP 서버가 연결을 받지 못한다(CLAUDE.md의 execFileSync 함정)
   const out = await new Promise<string>((done) => {
     const child = spawn('claude', args, { cwd: dir })
     let acc = ''
     child.stdout.on('data', (c: Buffer) => { acc += c.toString('utf8') })
-    child.stdin.write(prompt)
+    // 지시는 stdin의 메시지 한 줄이다 — 입력을 닫으면 그 턴을 마치고 끝난다(docs/sdlc/agent-sessions/)
+    child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null, session_id: '' })}\n`)
     child.stdin.end()
     child.on('close', () => done(acc))
   })

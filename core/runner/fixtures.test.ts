@@ -1,12 +1,11 @@
-import { describe, it, expect } from 'vitest'
-import { execFileSync } from 'node:child_process'
+import { describe, it, expect, vi } from 'vitest'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, resolve } from 'node:path'
-import { opencodeAdapter, parseOpencodeVersion } from './adapters/opencode'
+import { parseOpencodeVersion } from './adapters/opencode'
 import { claudeCodeAdapter } from './adapters/claudeCode'
-import type { ResolvedRunSpec } from './types'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const FAKE = resolve(HERE, 'fixtures/fake-claude.mjs')
@@ -85,20 +84,8 @@ describe.skipIf(POSIX_ONLY)('fake-opencode.mjs', () => {
     expect(statSync(FAKE_OPENCODE).mode & 0o111).toBeGreaterThan(0)
   })
 
-  it('직접 실행하면 opencode 형식 NDJSON을 낸다', () => {
-    const out = execFileSync(FAKE_OPENCODE, [], { input: '', encoding: 'utf8' })
-    const lines = out.trim().split('\n')
-    expect(lines.length).toBeGreaterThan(1)
-    const first = JSON.parse(lines[0]!) as { type: string; sessionID: string }
-    expect(first).toMatchObject({ type: 'step_start' })
-    expect(String(first.sessionID)).toMatch(/^ses/)
-    // 마지막에 최종 텍스트가 있어야 result가 합성된다.
-    expect(lines.some((l) => (JSON.parse(l) as { type: string }).type === 'text')).toBe(true)
-  })
-
   it('debug config에는 해결된 설정을 낸다', () => {
-    // verifyRunnable이 실행 직전에 이걸 부른다. NDJSON을 뱉으면 JSON.parse가
-    // 깨져 모든 run이 거부된다.
+    // 실행 직전 확인이 세션을 띄우기 전에 부른다 — JSON이 아니면 모든 턴이 거부된다
     const out = execFileSync(FAKE_OPENCODE, ['debug', 'config'], {
       input: '', encoding: 'utf8',
       env: { ...process.env, OPENCODE_PERMISSION: '{"bash":"deny"}' }
@@ -108,79 +95,25 @@ describe.skipIf(POSIX_ONLY)('fake-opencode.mjs', () => {
 })
 
 /**
- * 가짜 opencode의 `ONE_DESK_FAKE_SCRIPT=events` (`docs/sdlc/conversation-events/` plan 2단계).
- *
- * **node로 띄운다** — `.mjs`를 직접 실행하지 않으므로 Windows에서도 실제로 돈다(위 POSIX 전용
- * 검사들과 다르다). 실제 run 루프(`run.ts`:766)처럼 `--thinking`이 있을 때만 reasoning 줄을 낸다 —
- * 그래서 인자를 **`buildCommand`에서 받아** 띄운다: 어댑터가 플래그를 빼면 여기가 빨개진다
- * (CLAUDE.md "배선도 검증 대상이다").
+ * 가짜 opencode의 조회 갈래. **node로 띄운다** — `.mjs`를 직접 실행하지 않으므로 Windows에서도 실제로 돈다(위 POSIX 전용 검사들과
+ * 다르다). 대화(`acp`)는 `session/acpSession.test.ts`가 본다.
  */
-describe('fake-opencode.mjs — events 스크립트', () => {
-  const EVENTS_ENV = { ...process.env, ONE_DESK_FAKE_SCRIPT: 'events', ONE_DESK_FAKE_STEP_MS: '0' }
+describe('fake-opencode.mjs — 조회', () => {
+  const run = (args: string[], env: NodeJS.ProcessEnv = process.env) =>
+    spawnSync(process.execPath, [FAKE_OPENCODE, ...args], { input: '', encoding: 'utf8', env })
 
-  function spec(): ResolvedRunSpec {
-    return {
-      runId: 'run-1', cwd: process.cwd(), model: null, effort: null, permission: 'edit',
-      prompt: '', resumeSessionId: null, executable: FAKE_OPENCODE, mcp: null, dialect: 'v1'
-    }
-  }
-
-  function run(args: string[], env: NodeJS.ProcessEnv = EVENTS_ENV): Record<string, unknown>[] {
-    const out = execFileSync(process.execPath, [FAKE_OPENCODE, ...args], { input: '', encoding: 'utf8', env })
-    return out.split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Record<string, unknown>)
-  }
-
-  const reasoningLines = (lines: Record<string, unknown>[]) => lines.filter((l) => l['type'] === 'reasoning')
-
-  it('buildCommand가 만든 인자로 띄우면 reasoning 줄을 낸다', () => {
-    expect(reasoningLines(run(opencodeAdapter.buildCommand(spec()).args)).length).toBeGreaterThan(0)
+  it('--version에는 1.x 버전 한 줄만 낸다', () => {
+    expect(parseOpencodeVersion(run(['--version']).stdout)).toEqual({ version: '1.18.30', major: 1, minor: 18, patch: 30 })
   })
 
-  it('--thinking이 없으면 reasoning 줄을 내지 않는다 — 나머지 줄은 같다', () => {
-    const withFlag = run(['run', '--format', 'json', '--thinking'])
-    const without = run(['run', '--format', 'json'])
-    expect(reasoningLines(without)).toEqual([])
-    expect(without.map((l) => l['type'])).toEqual(
-      withFlag.filter((l) => l['type'] !== 'reasoning').map((l) => l['type'])
-    )
-  })
-
-  it('--version에는 1.x 버전 한 줄만 낸다 — 버전 게이트가 시나리오를 돌리며 기다리지 않는다', () => {
-    const out = execFileSync(process.execPath, [FAKE_OPENCODE, '--version'], { input: '', encoding: 'utf8', env: EVENTS_ENV })
-    expect(parseOpencodeVersion(out)).toEqual({ version: '1.18.30', major: 1, minor: 18, patch: 30 })
-  })
-
-  it('기본 시나리오는 --thinking이 있어도 그대로다 — reasoning이 없다', () => {
-    const plain = { ...process.env, ONE_DESK_FAKE_SCRIPT: '' }
-    const lines = run(['run', '--format', 'json', '--thinking'], plain)
-    expect(lines.map((l) => l['type'])).toEqual(['step_start', 'tool_use', 'text', 'step_finish'])
-  })
-
-  it('어댑터가 읽으면 생각·셸·검색·편집·하위 에이전트·권한 거부가 모두 나온다', () => {
-    const events = run(opencodeAdapter.buildCommand(spec()).args)
-      .flatMap((l) => opencodeAdapter.parseLine(JSON.stringify(l), 'run-1'))
-
-    // 생각 — CLI가 잰 정확한 시간(2초)
-    const reasoning = events.find((e) => e.type === 'reasoning')
-    expect(reasoning).toMatchObject({ text: expect.stringContaining('만료') })
-    expect(reasoning && reasoning.type === 'reasoning' && reasoning.startedAt !== null && reasoning.endedAt !== null
-      ? reasoning.endedAt - reasoning.startedAt : null).toBe(2000)
-
-    const details = events.flatMap((e) => e.type === 'tool_result' && e.detail ? [e.detail] : [])
-    expect(details).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'shell', exitCode: 1 }),
-      expect.objectContaining({ kind: 'search', count: 12, unit: 'matches' }),
-      expect.objectContaining({ kind: 'subagent' })
-    ]))
-    const edit = details.find((d) => d.kind === 'edit')
-    expect(edit).toMatchObject({ files: [{ operation: 'edit', hunks: [{ oldStart: 41, newStart: 41 }] }] })
-
-    expect(events.filter((e) => e.type === 'notice')).toEqual([
-      expect.objectContaining({ kind: 'permission_denied', text: expect.stringContaining('권한 때문에 막힘: bash') })
-    ])
-    // 마지막 답이 있어야 result가 합성된다
-    expect(events.at(-2)).toMatchObject({ type: 'result', status: 'succeeded' })
-    expect(events.some((e) => e.type === 'raw')).toBe(false)
+  it.each([
+    ['1.x', process.env],
+    ['2.x', { ...process.env, ONE_DESK_FAKE_OPENCODE_VERSION: '2.3.2' }]
+  ])('%s — run은 흉내 내지 않는다: 턴마다 띄우던 옛 길이 남아 있으면 여기서 드러난다', (_, env) => {
+    const out = run(['run'], env)
+    expect(out.status).toBe(2)
+    expect(out.stdout).toBe('')
+    expect(out.stderr).toContain('흉내 내지 않는 명령')
   })
 })
 
@@ -202,10 +135,13 @@ describe('fake-claude.mjs — events 스크립트', () => {
     expect(lines()).toEqual(lines())
   })
 
-  it('마지막 줄은 JSON이 아니고, 나머지는 전부 claude stream-json 줄이다', () => {
+  it('JSON이 아닌 줄이 하나 있고, 나머지는 전부 claude stream-json 줄이다 — 마지막 줄은 result다', () => {
     const all = lines()
-    expect(all.at(-1)).toBe('fake-claude: 이 줄은 JSON이 아니다')
-    for (const line of all.slice(0, -1)) expect(JSON.parse(line)).toHaveProperty('type')
+    const junk = all.filter((line) => line === 'fake-claude: 이 줄은 JSON이 아니다')
+    expect(junk).toHaveLength(1)
+    for (const line of all.filter((l) => l !== junk[0])) expect(JSON.parse(line)).toHaveProperty('type')
+    // 턴은 result에서 끝난다 — 그 뒤에 줄을 두면 떠 있는 프로세스에서는 어느 턴에도 실리지 않는다
+    expect(JSON.parse(all.at(-1)!)).toMatchObject({ type: 'result' })
     // 서명은 원본 줄에만 있다 — raw.jsonl이 그것을 남기는지 e2e가 본다
     expect(all.some((line) => line.includes('"signature"'))).toBe(true)
   })
@@ -247,7 +183,7 @@ describe('fake-claude.mjs — events 스크립트', () => {
     expect(events.filter((e) => e.type === 'notice').map((e) => e.type === 'notice' && e.kind)).toEqual([
       'retry', 'permission_denied', 'compact', 'permission_denied'
     ])
-    expect(events.at(-1)).toMatchObject({ type: 'raw', line: 'fake-claude: 이 줄은 JSON이 아니다' })
+    expect(events.filter((e) => e.type === 'raw')).toMatchObject([{ line: 'fake-claude: 이 줄은 JSON이 아니다' }])
     expect(events.find((e) => e.type === 'result')).toMatchObject({ status: 'succeeded' })
   })
 
@@ -297,5 +233,70 @@ describe.skipIf(POSIX_ONLY)('fake-claude.mjs — auth status (docs/sdlc/home/ pl
     expect(JSON.parse(ok.trim())).toMatchObject({ loggedIn: true })
     const def = execFileSync(FAKE, ['auth', 'status', '--json'], { input: '', encoding: 'utf8' })
     expect(JSON.parse(def.split('\n')[0]!)).toMatchObject({ type: 'system', subtype: 'init' })
+  })
+})
+
+/**
+ * 세션 모드 (`docs/sdlc/agent-sessions/` plan 3단계). 떠 있는 프로세스가 메시지 한 줄마다 시나리오를 한 번 돈다.
+ * **시나리오의 줄은 예전 모드와 같아야 한다** — e2e 전부가 그 줄에 기댄다.
+ */
+describe('fake-claude.mjs — 세션 모드', () => {
+  const userLine = (text: string) =>
+    `${JSON.stringify({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '' })}\n`
+
+  /** 세션 모드로 띄워 메시지를 보내고, 조용해지면 stdin을 닫는다 */
+  function session(env: NodeJS.ProcessEnv, messages: string[], quietMs = 400): Promise<{ out: string; code: number | null }> {
+    return new Promise((done) => {
+      const child = spawn(process.execPath, [FAKE, '--input-format', 'stream-json'], { env })
+      let out = ''
+      let quiet: NodeJS.Timeout | null = null
+      const arm = () => {
+        if (quiet) clearTimeout(quiet)
+        quiet = setTimeout(() => child.stdin.end(), quietMs)
+      }
+      child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8'); arm() })
+      child.on('close', (code) => done({ out, code }))
+      for (const message of messages) child.stdin.write(userLine(message))
+      arm()
+    })
+  }
+
+  const probeMode = (env: NodeJS.ProcessEnv, prompt: string): string =>
+    execFileSync(process.execPath, [FAKE], { input: prompt, encoding: 'utf8', env })
+
+  it.each([
+    ['기본', { ONE_DESK_FAKE_SCRIPT: '' }],
+    ['timeline', { ONE_DESK_FAKE_SCRIPT: 'timeline', ONE_DESK_FAKE_STEP_MS: '0' }],
+    ['events', { ONE_DESK_FAKE_SCRIPT: 'events', ONE_DESK_FAKE_STEP_MS: '0' }],
+    ['home', { ONE_DESK_FAKE_SCRIPT: 'home' }]
+  ])('%s 시나리오의 줄은 예전 모드와 한 글자도 다르지 않다', async (_name, vars) => {
+    const env = { ...process.env, ...vars }
+    const { out, code } = await session(env, ['[질문] 어디에 둘까요'])
+    expect(out).toBe(probeMode(env, '[질문] 어디에 둘까요'))
+    // 내리라는 말(stdin 닫힘)에 깨끗하게 끝난다
+    expect(code).toBe(0)
+  })
+
+  it('메시지를 받기 전에는 아무것도 내지 않는다 — init도 (2.1.330 실측)', async () => {
+    const { out } = await session({ ...process.env, ONE_DESK_FAKE_SCRIPT: '' }, [])
+    expect(out).toBe('')
+  })
+
+  it('도는 중에 온 메시지는 줄 세웠다가 앞 턴이 끝난 뒤에 돈다', async () => {
+    const { out } = await session({ ...process.env, ONE_DESK_FAKE_SCRIPT: '' }, ['하나', '둘'])
+    const types = out.trim().split('\n').map((l) => (JSON.parse(l) as { type: string }).type)
+    expect(types).toEqual(['system', 'assistant', 'result', 'system', 'assistant', 'result'])
+  })
+
+  it('실패 시나리오는 실패를 보고하고도 끝나지 않는다 — 실패는 is_error가 말한다', async () => {
+    const child = spawn(process.execPath, [FAKE, '--scenario', 'fail', '--input-format', 'stream-json'])
+    let out = ''
+    child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8') })
+    child.stdin.write(userLine('x'))
+    await vi.waitFor(() => expect(out).toContain('"is_error":true'))
+    expect(child.exitCode).toBeNull()
+    const closed = new Promise<number | null>((done) => child.on('close', done))
+    child.stdin.end()
+    expect(await closed).toBe(0)
   })
 })

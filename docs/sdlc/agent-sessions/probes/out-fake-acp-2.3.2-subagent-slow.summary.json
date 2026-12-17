@@ -1,0 +1,151 @@
+{
+ "name": "subagent-slow",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1529
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 605,
+   "at": 2153,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 2400,
+    "outputTokens": 24,
+    "totalTokens": 2424
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "call_fake2": {
+   "name": "subagent",
+   "title": "subagent",
+   "kind": "think",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "metadataKeys": [
+    "sessionID",
+    "status",
+    "truncated"
+   ]
+  }
+ },
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 1,
+  "tool_call_update": 3,
+  "agent_message_chunk": 3,
+  "usage_update": 1
+ },
+ "text": "DONE1\n2\nDONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 17156,
+   "exitedAfterMs": 26,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "slowChild": {
+  "promptReturnedAt": 2153,
+  "stopReason": "end_turn",
+  "updatesAfterTurn": {
+   "agent_message_chunk": 1
+  },
+  "modelRequestsAfterTurn": [
+   "<subagent sessionID=\"ses_d820bff29ffeR6yL4HVEfE3uLl\" state=\"completed\" descripti"
+  ]
+ },
+ "wallMs": 17183,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 0,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nPROBE_TOOL subagent {\"agent\":\"general\",\"description\":\"slow child\",\"prompt\":\"PROBE_SLOW 8000\"}\n</message>\n\nReply with only the title."
+  },
+  {
+   "n": 1,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL subagent {\"agent\":\"general\",\"description\":\"slow child\",\"prompt\":\"PROBE_SLOW 8000\"}"
+  },
+  {
+   "n": 2,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "You are a subagent spawned by another session.\nPROBE_SLOW 8000"
+  },
+  {
+   "n": 3,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 4,
+   "lastUser": "PROBE_TOOL subagent {\"agent\":\"general\",\"description\":\"slow child\",\"prompt\":\"PROBE_SLOW 8000\"}"
+  },
+  {
+   "n": 4,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 6,
+   "lastUser": "<subagent sessionID=\"ses_d820bff29ffeR6yL4HVEfE3uLl\" state=\"completed\" description=\"slow child\">\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n3"
+  }
+ ]
+}

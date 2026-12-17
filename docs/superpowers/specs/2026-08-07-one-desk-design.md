@@ -378,6 +378,10 @@ UI와 저장 로직은 agent 종류를 알 필요가 없다. 세 번째 agent를
 
 취소는 SIGTERM 후 유예를 두고 SIGKILL. 앱 종료 시 실행 중인 모든 프로세스를 정리한다.
 
+> **2026-12-17 개정 (`docs/sdlc/agent-sessions/`):** agent 프로세스는 run이 아니라 **대화마다 하나**이고 턴이 끝나도 떠 있다 — claude는
+> `--input-format stream-json`으로 stdin을 열어 두고, OpenCode는 `opencode acp`다. 턴의 끝은 프로세스 종료가 아니라 CLI의 보고이고,
+> 취소는 먼저 말로 멈춘 뒤(`interrupt`·`session/cancel`) 5초 안에 안 끝나면 트리 종료다. 앱 종료는 도는 것·노는 것을 전부 정리한다.
+
 ### 세션 이어서 실행
 
 run 상세의 "이어서 실행"은 저장된 `external_session_id`로 `--resume` / `--session`을 붙여 새 run을 만들고, `parent_run_id`로 원본을 가리킨다. 이전 대화 맥락이 이미 세션에 있으므로 맥락은 기본적으로 다시 첨부하지 않으며, 필요하면 추가로 선택할 수 있다.
@@ -439,6 +443,9 @@ runner는 `result_text`의 첫 줄이 `[NEEDS_ANSWER]`인지 검사해 `run.need
 `core/mcp`가 HTTP MCP 서버 하나를 `127.0.0.1`의 임의 포트에 띄운다. run을 시작할 때마다 랜덤 토큰을 발급하고, agent에게는 `Authorization: Bearer <token>` 헤더가 포함된 MCP 설정을 전달한다. 토큰은 run 종료와 함께 폐기된다.
 
 ### 토큰은 run에 묶인다
+
+> **2026-12-17 개정 (`docs/sdlc/agent-sessions/` FR-16):** 토큰은 run이 아니라 **agent 프로세스**에 묶이고 **턴이 도는 동안에만** 받는다 — 설정 파일은
+> CLI가 뜰 때 한 번 읽기 때문이다. 토큰이 가리키는 run은 지금 도는 턴이고, workspace 경계는 그대로다.
 
 서버는 토큰으로부터 "이 호출은 workspace 3의 run 87"임을 알아낸다. 따라서 agent는 자신의 workspace 밖 데이터를 읽을 수도 수정할 수도 없다. 다른 로컬 프로세스가 포트에 접근해도 토큰 없이는 거부된다.
 

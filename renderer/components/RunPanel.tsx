@@ -7,18 +7,16 @@ import { useDraftStore } from '../store/DraftContext'
 import { draftKeyOf, isBlankDraft } from '../store/drafts'
 import { baseIssueOf, cwdMismatch, pickCwd, type PendingIssue } from '../cwdRule'
 import { PERMISSION_LABELS } from '../permission'
-import { AGENT_KINDS, AGENT_LABELS } from '../agents'
 import { agentBlockedReason, agentEnvOfCwd } from '../agentEnv'
 import { defaultEffortOf, defaultModelOf } from '../runDefaults'
 import { runShortcutLabel } from '../shortcut'
 import type { AgentKind, AssignedIssue, CommandInfo, FileHit, Permission, Repo, Run, Workspace } from '@shared/models'
 import type { Conversation } from '../conversation'
 import type { ContextChip } from '../context'
-import { ModelField } from './ModelField'
+import { ModelPicker } from './ModelPicker'
 import { CopyButton } from './CopyButton'
 import { repoLabel } from './ConversationList'
 import { IconClose, IconSend, IconStop } from './icons'
-import { EFFORT_OPTIONS } from '../effort'
 import { historyOf, stepHistory, NO_HISTORY } from '../promptHistory'
 import { findMentionToken, insertMention } from '@shared/mentions'
 import { FilePicker } from './FilePicker'
@@ -242,10 +240,30 @@ export function RunPanel({
   // 대화를 이어갈 때는 손대지 않는다 — 아래 대화 effect가 마지막 턴의 모델을 세운다.
   // 여기서도 세우면 workspace 조회가 늦게 도착할 때 그 값을 조용히 덮는다(바로 아래
   // 권한 effect의 경고와 같은 사고다).
+  //
+  // **피커에서 다른 agent의 모델을 고르면 그 이름이 이긴다** (docs/sdlc/model-picker/ FR-5). agent가 바뀌었으니 이 effect가
+  // 돌지만, 방금 고른 이름을 그 agent의 기본값으로 덮으면 안 된다 — 고른 것을 ref에 적어 두고 한 번 쓴다.
+  const pickedModel = useRef<{ kind: AgentKind; model: string } | null>(null)
   useEffect(() => {
+    const picked = pickedModel.current
+    pickedModel.current = null
+    if (picked && picked.kind === agentKind) {
+      setModel(picked.model)
+      return
+    }
     if (conversation) return
     setModel(defaultModelOf(workspace, agentKind))
   }, [workspace, conversation, agentKind])
+
+  /** 피커의 줄을 골랐다. 같은 agent면 모델만, 다른 agent면(검색) agent와 함께 바꾼다 */
+  const pickModel = (kind: AgentKind, value: string): void => {
+    if (kind === agentKind) {
+      setModel(value)
+      return
+    }
+    pickedModel.current = { kind, model: value }
+    setAgentKind(kind)
+  }
 
   // effort도 **모델과 같은 규칙**이다 — agent별 칸에서 오고, agent를 바꾸면 따라
   // 바뀐다. 이 effect가 없으면 claude에 넣은 `high`가 opencode의 `--variant`로
@@ -587,68 +605,21 @@ export function RunPanel({
             `<label>`로 감싸지 않고 aria-label로 이름을 준다: 감싸면 옵션 글자가 이름에 빨려
             들어가 e2e의 getByLabel이 다른 것과 부딪힌다(CLAUDE.md). */}
         <div className="composer-controls">
-          {/* 대화를 이어갈 때만 잠긴다 — 세션은 특정 CLI가 만든 것이라
-              다른 CLI로 이어받을 수 없다 (전체 설계 §362). */}
-          <select
-            className="pill"
-            aria-label="agent"
-            value={agentKind}
-            disabled={Boolean(conversation)}
-            onChange={(e) => setAgentKind(e.target.value as AgentKind)}
-          >
-            {/* 이름은 한 표에서 온다 (docs/sdlc/conversation-timeline/ spec FR-46). */}
-            {AGENT_KINDS.map((kind) => {
-              const blocked = agentBlockedReason(cwdEnv, kind)
-              return (
-                <option key={kind} value={kind} disabled={blocked !== null} title={blocked ?? undefined}>
-                  {AGENT_LABELS[kind]}
-                </option>
-              )
-            })}
-          </select>
-          {/* 빈 칸이면 -m을 붙이지 않아 CLI 자신의 기본값으로 돈다. workspace
-              기본값은 설정 화면에서 agent별로 정한다 (설계 §403).
-              **설정 화면과 같은 컴포넌트다** — 두 화면이 같은 값을 다른 말로
-              부르면 안 된다(docs/sdlc/agent-setup/ FR-11). 알약 모양은 CSS가 입힌다 —
-              컴포넌트가 그리는 "모델" 글자가 알약의 머리가 된다. */}
-          <ModelField
+          {/* agent · 모델 · effort는 알약 하나가 연 풍선에서 고른다 (docs/sdlc/model-picker/). 이어 가는 대화에서는 agent가
+              잠긴다 — 세션은 특정 CLI가 만든 것이라 다른 CLI로 이어받을 수 없다 (전체 설계 §362). 모델을 비우면 -m을 붙이지
+              않아 CLI 자신의 기본값으로 돌고, workspace 기본값은 설정 화면에서 agent별로 정한다 (설계 §403). */}
+          <ModelPicker
+            workspaceId={workspaceId}
+            cwd={homeCwd ?? conversation?.last.cwd ?? cwd}
             agentKind={agentKind}
-            label="모델"
-            value={model}
-            onChange={setModel}
-            compact
+            model={model}
+            effort={effort}
+            agentLocked={Boolean(conversation)}
+            blockedReasonOf={(kind) => agentBlockedReason(cwdEnv, kind)}
+            onSwitchAgent={setAgentKind}
+            onPickModel={pickModel}
+            onEffort={setEffort}
           />
-
-          {/* claude는 다섯 단계가 정해져 있고(`--help`가 열거한다), opencode의
-              variant는 provider마다 값이 달라 자유 입력이다(FR-12·FR-13).
-              값이 비면 "기본값"만 보여 무엇의 기본값인지 모른다 — 알약에 칸 이름을 머리로 단다. */}
-          {agentKind === 'opencode' ? (
-            <label className="pill pill-field">
-              <input
-                aria-label="variant"
-                value={effort}
-                placeholder="variant 기본값"
-                onChange={(e) => setEffort(e.target.value)}
-              />
-            </label>
-          ) : (
-            <span className="pill pill-field">
-              <select
-                aria-label="effort"
-                value={effort}
-                onChange={(e) => setEffort(e.target.value)}
-              >
-                {/* 표에 없는 값(설정에 손으로 넣은 것)을 잃지 않는다 — select에 없는
-                    값을 주면 브라우저가 ''로 정규화해 문제가 화면에서 사라진다. */}
-                {effort && !EFFORT_OPTIONS.some((o) => o.value === effort) && (
-                  <option value={effort}>{effort} (표에 없는 값)</option>
-                )}
-                {EFFORT_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-            </span>
-          )}
           {homeCwd !== null ? (
             // 잠긴 알약은 readOnly 입력이다 — disabled면 title 풍선이 뜨지 않아 이유가 보이지 않는다
             <input

@@ -1,0 +1,95 @@
+{
+ "name": "two-turns",
+ "version": "2.3.2",
+ "exit": 0,
+ "timings": {
+  "initializeMs": 398,
+  "sessionNewMs": 1045,
+  "promptMs": 3293,
+  "secondPromptMs": 3487
+ },
+ "agentCapabilities": {
+  "loadSession": true,
+  "mcpCapabilities": {
+   "http": true,
+   "sse": false
+  },
+  "promptCapabilities": {
+   "embeddedContext": true,
+   "image": true
+  },
+  "sessionCapabilities": {
+   "additionalDirectories": {},
+   "close": {},
+   "delete": {},
+   "fork": {},
+   "list": {},
+   "resume": {}
+  },
+  "_meta": {
+   "opencode/child-session-updates": true
+  }
+ },
+ "authMethods": [
+  "opencode-login"
+ ],
+ "sessionNewKeys": [
+  "sessionId",
+  "configOptions"
+ ],
+ "currentModel": null,
+ "permissionRequests": [],
+ "toolCalls": {},
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 8,
+  "agent_message_chunk": 2,
+  "usage_update": 2
+ },
+ "text": "ONETWO",
+ "stopReasons": [
+  "end_turn",
+  "end_turn"
+ ],
+ "otherAgentRequests": [],
+ "diffs": [],
+ "errors": [],
+ "protocolVersion": 1,
+ "agentInfo": {
+  "name": "OpenCode",
+  "version": "2.3.2"
+ },
+ "modelCount": null,
+ "modes": null,
+ "configOptions": [
+  "model=opencode/big-pickle",
+  "mode=build"
+ ],
+ "commands": [
+  "init",
+  "review",
+  "goal",
+  "compact"
+ ],
+ "usage": {
+  "used": 10324,
+  "size": 200000,
+  "cost": {
+   "amount": 0,
+   "currency": "USD"
+  }
+ },
+ "promptResultKeys": [
+  "stopReason",
+  "usage",
+  "_meta"
+ ],
+ "finishedBy": "completed",
+ "totalSecs": 8,
+ "files": {
+  "shellMade": false,
+  "made": false,
+  "seedChanged": false
+ },
+ "stderr": ""
+}

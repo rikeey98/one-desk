@@ -1,18 +1,21 @@
 import { describe, it, expect } from 'vitest'
-import { claudeCodeAdapter } from './claudeCode'
+import { claudeSessionCommand } from './claudeCode'
 import { MCP_SERVER_NAME } from '../../mcp/host'
-import type { ResolvedRunSpec } from '../types'
+import { HOST_ENV } from '../../wsl/env'
+import type { SessionSpec } from '../session/types'
 import { ORIGINAL_LD_LIBRARY_PATH } from '../userEnv'
 import { asLinuxPackage, USER_LD_LIBRARY_PATH } from '../fixtures/linuxPackageEnv'
 
-function spec(over: Partial<ResolvedRunSpec> = {}): ResolvedRunSpec {
+function spec(over: Partial<SessionSpec> = {}): SessionSpec {
   return {
-    runId: 'r1',
+    conversationId: 'c1',
+    instanceId: 'i1',
+    agentKind: 'claude-code',
+    env: HOST_ENV,
     cwd: '/tmp/repo',
     model: null,
     effort: null,
     permission: 'edit',
-    prompt: '테스트 프롬프트',
     resumeSessionId: null,
     executable: '/usr/local/bin/claude',
     mcp: null,
@@ -31,40 +34,42 @@ const MCP = {
   url: 'http://127.0.0.1:51234/mcp'
 }
 
-describe('claudeCodeAdapter.buildCommand', () => {
+describe('claude 세션의 명령', () => {
   it('stream-json에는 반드시 --verbose를 함께 넣는다', () => {
-    const { args } = claudeCodeAdapter.buildCommand(spec())
+    const { args } = claudeSessionCommand(spec())
     expect(args).toContain('--output-format')
     expect(args).toContain('stream-json')
     // --verbose가 없으면 CLI가 실행을 거부한다 (실측 확인됨)
     expect(args).toContain('--verbose')
   })
 
-  it('프롬프트는 인자가 아니라 stdin으로 넘긴다', () => {
-    const { args } = claudeCodeAdapter.buildCommand(spec({ prompt: '아주 긴 프롬프트' }))
-    expect(args.join(' ')).not.toContain('아주 긴 프롬프트')
+  it('지시는 인자가 아니라 stdin의 메시지로 받는다 — 프로세스가 대화 동안 떠 있다 (agent-sessions FR-25)', () => {
+    const { args } = claudeSessionCommand(spec())
+    const i = args.indexOf('--input-format')
+    expect(args.slice(i, i + 2)).toEqual(['--input-format', 'stream-json'])
+    expect(args[0]).toBe('-p')
   })
 
   it('resumeSessionId가 있으면 --resume을 붙인다', () => {
-    const { args } = claudeCodeAdapter.buildCommand(spec({ resumeSessionId: 'sess-1' }))
+    const { args } = claudeSessionCommand(spec({ resumeSessionId: 'sess-1' }))
     const i = args.indexOf('--resume')
     expect(i).toBeGreaterThanOrEqual(0)
     expect(args[i + 1]).toBe('sess-1')
   })
 
   it('resumeSessionId가 없으면 --resume을 붙이지 않는다', () => {
-    const { args } = claudeCodeAdapter.buildCommand(spec())
+    const { args } = claudeSessionCommand(spec())
     expect(args).not.toContain('--resume')
   })
 
   it('model이 있으면 --model을 붙인다', () => {
-    const { args } = claudeCodeAdapter.buildCommand(spec({ model: 'sonnet' }))
+    const { args } = claudeSessionCommand(spec({ model: 'sonnet' }))
     const i = args.indexOf('--model')
     expect(args[i + 1]).toBe('sonnet')
   })
 
   it('effort가 있으면 --effort를 붙인다', () => {
-    const { args } = claudeCodeAdapter.buildCommand(spec({ effort: 'high' }))
+    const { args } = claudeSessionCommand(spec({ effort: 'high' }))
     const i = args.indexOf('--effort')
     expect(i).toBeGreaterThanOrEqual(0)
     expect(args[i + 1]).toBe('high')
@@ -72,33 +77,33 @@ describe('claudeCodeAdapter.buildCommand', () => {
 
   it('effort가 null이면 --effort를 아예 붙이지 않는다', () => {
     // 빈 값은 "CLI 자신의 기본값"이다 — `--effort ''`를 붙이면 그 뜻이 깨진다.
-    expect(claudeCodeAdapter.buildCommand(spec({ effort: null })).args).not.toContain('--effort')
+    expect(claudeSessionCommand(spec({ effort: null })).args).not.toContain('--effort')
   })
 
   it('표에 없는 effort 값도 그대로 넘긴다', () => {
     // CLI가 값을 검증하지 않는다(`--effort bogus`도 통과, 2026-09-22 실측).
     // 어댑터가 거르면 새 단계가 생겼을 때 앱이 먼저 막는다.
-    const { args } = claudeCodeAdapter.buildCommand(spec({ effort: 'ultra' }))
+    const { args } = claudeSessionCommand(spec({ effort: 'ultra' }))
     expect(args[args.indexOf('--effort') + 1]).toBe('ultra')
   })
 
   it('cwd와 executable을 SpawnSpec에 담는다', () => {
-    const s = claudeCodeAdapter.buildCommand(spec())
+    const s = claudeSessionCommand(spec())
     expect(s.cwd).toBe('/tmp/repo')
     expect(s.cmd).toBe('/usr/local/bin/claude')
   })
 })
 
-describe('claudeCodeAdapter.buildCommand — MCP', () => {
+describe('claude 세션의 명령 — MCP', () => {
   it('mcp가 null이면 MCP 인자를 붙이지 않는다', () => {
-    const { args } = claudeCodeAdapter.buildCommand(spec())
+    const { args } = claudeSessionCommand(spec())
     expect(args).not.toContain('--mcp-config')
     expect(args).not.toContain('--strict-mcp-config')
     expect(args.join(' ')).not.toContain('mcp__')
   })
 
   it('설정 파일 경로를 --mcp-config로 넘긴다', () => {
-    const { args } = claudeCodeAdapter.buildCommand(spec({ mcp: MCP }))
+    const { args } = claudeSessionCommand(spec({ mcp: MCP }))
     const i = args.indexOf('--mcp-config')
     expect(i).toBeGreaterThanOrEqual(0)
     expect(args[i + 1]).toBe(MCP.configFile)
@@ -107,14 +112,14 @@ describe('claudeCodeAdapter.buildCommand — MCP', () => {
   it('--strict-mcp-config로 사용자의 개인 MCP 설정을 차단한다', () => {
     // 이것이 없으면 사용자 홈의 MCP 서버가 실행에 딸려 들어와, 우리가 통제하지
     // 못하는 도구가 agent에게 열린다.
-    const { args } = claudeCodeAdapter.buildCommand(spec({ mcp: MCP }))
+    const { args } = claudeSessionCommand(spec({ mcp: MCP }))
     expect(args).toContain('--strict-mcp-config')
   })
 
   it('토큰과 URL이 커맨드 인자에 나타나지 않는다', () => {
     // ps aux로 같은 머신의 다른 사용자에게 인자가 그대로 보인다. 토큰이 인자에
     // 실리면 그 순간 workspace가 열린다.
-    const built = claudeCodeAdapter.buildCommand(spec({ mcp: MCP }))
+    const built = claudeSessionCommand(spec({ mcp: MCP }))
     const joined = built.args.join(' ')
     expect(joined).not.toContain(MCP.token)
     expect(joined).not.toContain(MCP.url)
@@ -123,7 +128,7 @@ describe('claudeCodeAdapter.buildCommand — MCP', () => {
 
   it('세 권한 모두 allowedTools에 mcp__<MCP_SERVER_NAME>이 들어간다', () => {
     for (const permission of ['read_only', 'edit', 'full'] as const) {
-      const { args } = claudeCodeAdapter.buildCommand(spec({ permission, mcp: MCP }))
+      const { args } = claudeSessionCommand(spec({ permission, mcp: MCP }))
       const i = args.indexOf('--allowedTools')
       expect(i, `${permission}에 --allowedTools가 없다`).toBeGreaterThanOrEqual(0)
       expect(args[i + 1]!.split(',')).toContain(`mcp__${MCP_SERVER_NAME}`)
@@ -133,7 +138,7 @@ describe('claudeCodeAdapter.buildCommand — MCP', () => {
 
 describe('띄우는 환경 (docs/sdlc/linux-launch-env/)', () => {
   it('리눅스 패키지에서는 claude를 사용자의 LD_LIBRARY_PATH로 띄우고 표식은 넘기지 않는다', async () => {
-    const env = await asLinuxPackage(() => claudeCodeAdapter.buildCommand(spec()).env)
+    const env = await asLinuxPackage(() => claudeSessionCommand(spec()).env)
     expect(env['LD_LIBRARY_PATH']).toBe(USER_LD_LIBRARY_PATH)
     expect(env[ORIGINAL_LD_LIBRARY_PATH]).toBeUndefined()
     // 프록시 예외는 그대로 얹힌다
@@ -151,7 +156,7 @@ describe('프록시 예외', () => {
         if (v === undefined) delete process.env[k]
         else process.env[k] = v
       }
-      return claudeCodeAdapter.buildCommand(spec()).env['NO_PROXY'] ?? ''
+      return claudeSessionCommand(spec()).env['NO_PROXY'] ?? ''
     } finally {
       for (const k of ['NO_PROXY', 'no_proxy']) delete process.env[k]
       for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v
@@ -184,7 +189,7 @@ describe('프록시 예외', () => {
   })
 
   it('대소문자 두 키에 같은 값을 넣는다 — 도구마다 읽는 키가 다르다', () => {
-    const env = claudeCodeAdapter.buildCommand(spec()).env
+    const env = claudeSessionCommand(spec()).env
     expect(env['no_proxy']).toBe(env['NO_PROXY'])
   })
 })

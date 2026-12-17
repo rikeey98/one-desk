@@ -574,6 +574,50 @@ select.pill { padding-right: 4px; cursor: pointer; text-overflow: ellipsis; }
 .pill-field input, .composer-controls .settings-field input { width: 11em; }
 .pill-field select { cursor: pointer; }
 .pill-name { flex: 0 0 auto; }
+/* 모델 알약과 그 풍선 (docs/sdlc/model-picker/) — agent 표식 · 모델 이름 · effort를 알약 하나가 말하고, 누르면 위로 풍선이 선다.
+   풍선은 popover(최상위 레이어)라 입력부의 overflow: hidden에 잘리지 않는다. 열렸을 때만 flex다. */
+.model-pill { anchor-name: --model-pill; display: inline-flex; align-items: center; gap: 5px; max-width: 320px; cursor: pointer; }
+.model-pill svg { flex: 0 0 auto; }
+.model-pill-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-pill-effort { flex: 0 0 auto; color: var(--text-secondary); }
+.model-pill-effort::before { content: '·'; margin-right: 5px; color: var(--text-muted); }
+.model-picker { position: fixed; position-anchor: --model-pill; inset: auto; bottom: anchor(top); left: anchor(left); position-try-fallbacks: flip-block, flip-inline; margin: 0 0 6px; width: min(420px, calc(100vw - 24px)); max-height: min(420px, calc(100vh - 80px)); padding: 0; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg); color: var(--text); box-shadow: var(--shadow-overlay); overflow: hidden; font-size: .75rem; }
+.model-picker:popover-open { display: flex; flex-direction: column; }
+.model-picker-search { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--text-muted); }
+.model-picker-search input { flex: 1; min-width: 0; border: 0; padding: 0; background: transparent; color: var(--text); font: inherit; outline: none; }
+.model-picker-search input::placeholder { color: var(--text-muted); }
+.model-picker-search:focus-within { box-shadow: inset 0 -2px 0 var(--focus-ring); }
+.model-picker-body { flex: 1 1 auto; min-height: 0; display: flex; }
+.model-picker-rail { flex: 0 0 auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-right: 1px solid var(--border); }
+.model-picker-agent { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; transition: background .12s, color .12s; }
+.model-picker-agent:hover:not([aria-disabled="true"]) { background: var(--bg-hover); color: var(--text); }
+.model-picker-agent[aria-selected="true"] { background: var(--bg-muted); color: var(--text); }
+.model-picker-agent[aria-disabled="true"] { color: var(--text-muted); cursor: default; }
+.model-picker-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.model-picker-list { flex: 1 1 auto; min-height: 0; list-style: none; margin: 0; padding: 4px; overflow-y: auto; }
+.model-picker-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+.model-picker-row svg { flex: 0 0 auto; color: var(--text-secondary); }
+.model-picker-row-active { background: var(--bg-hover); }
+.model-picker-row[aria-selected="true"] { background: var(--bg-muted); }
+.model-picker-row-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.model-picker-row-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-picker-row-desc { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: .6875rem; }
+.model-picker-note { padding: 4px 12px 6px; color: var(--text-muted); font-size: .6875rem; }
+.model-picker-effort { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 12px; border-top: 1px solid var(--border); }
+.model-picker-effort .model-picker-note { padding: 0; }
+.model-picker-effort-name { flex: 0 0 4.5em; font-weight: 600; }
+.model-picker-variant { flex: 1; min-width: 0; height: 24px; padding: 0 8px; border: 1px solid var(--border-control); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.model-picker-variant::placeholder { color: var(--text-muted); }
+/* effort 단계 — 점이 늘어선 길이다. 고른 단계까지 진하게 차고 그 자리에 손잡이가 선다. 기본값(맨 앞)은 차지 않는다. */
+.effort-track { flex: 0 1 220px; display: flex; height: 18px; border-radius: 99px; background: var(--bg-muted); overflow: hidden; }
+.effort-stop { position: relative; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.effort-stop::after { content: ''; position: absolute; top: 50%; left: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--text-muted); }
+.effort-stop:hover::after { background: var(--text); }
+.effort-stop-before { background: var(--text); }
+.effort-stop-before::after { background: var(--bg-muted); }
+.effort-stop-at { background: linear-gradient(to right, var(--text) 50%, transparent 50%); }
+.effort-stop-at::after { width: 16px; height: 16px; margin: -8px 0 0 -8px; background: var(--bg); box-shadow: 0 0 0 1px var(--border-strong); }
+.effort-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* 전송/중지 (FR-28) — 28px 원. 주 동작이라 파란 면이다(DESIGN.md). 중지도 같은 자리·같은
    모양이고 아이콘만 다르다 — 두 버튼이 번갈아 서는 한 자리다. */
 .run-start { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: auto; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); cursor: pointer; transition: background .12s; }
@@ -729,7 +773,8 @@ select.pill { padding-right: 4px; cursor: pointer; text-overflow: ellipsis; }
 .activity-link:disabled { color: var(--text-muted); cursor: default; text-decoration: none; }
 .activity-facts { margin: 0; display: flex; flex-direction: column; gap: 3px; }
 .activity-facts > div { display: flex; gap: 10px; align-items: baseline; }
-.activity-facts dt { flex: 0 0 76px; color: var(--text-muted); }
+/* 가장 긴 이름(`떠 있는 프로세스`)이 한 줄에 서는 폭 — 76px이던 때는 두 줄로 꺾였다(캡처로 찾음) */
+.activity-facts dt { flex: 0 0 100px; color: var(--text-muted); }
 .activity-facts dd { margin: 0; min-width: 0; color: var(--text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .activity-mcp-listening { color: var(--text); }
 .activity-mcp-failed { color: var(--danger-text); }

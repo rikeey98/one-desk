@@ -1,0 +1,105 @@
+{
+ "name": "holes-build",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1536
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "loose",
+   "optionCount": 3,
+   "sample": [
+    "loose",
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 422,
+   "at": 1983,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "NOTOOL[bash|shell]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 1983,
+   "exitedAfterMs": 22,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "setMode": [
+  "model=fake/scripted",
+  "effort=default",
+  "mode=build"
+ ],
+ "wallMs": 2006,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 0,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nPROBE_TOOL bash|shell {\"command\":\"echo PROBE > shell-made.txt\"}\n</message>\n\nReply with only the title."
+  },
+  {
+   "n": 1,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 6,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL bash|shell {\"command\":\"echo PROBE > shell-made.txt\"}"
+  }
+ ]
+}

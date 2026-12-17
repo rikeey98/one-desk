@@ -6,9 +6,10 @@ import { assemblePrompt, type AssetForPrompt } from './context/assemble'
 import { readAssetBody } from './assets/body'
 import type { FileService, ResolvedMentions } from './files/service'
 import type { FinishRunInput, RunRepository } from './db/repositories/run'
-import type { RunManager, StartSpec } from './runner/manager'
+import type { RunManager } from './runner/manager'
 import type { RunQueue } from './runner/queue'
-import type { McpRunConfig, OpencodeDialect, PreflightResult, VerifyRunnableInput } from './runner/types'
+import type { McpRunConfig, OpencodeDialect, PreflightResult } from './runner/types'
+import type { Provision } from './runner/session/types'
 import { MCP_SERVER_NAME, type McpHost } from './mcp/host'
 import { consoleErrorSink, NotFoundError, type ErrorSink } from './errors'
 import type { AgentKind, Asset, ContextItemRef, Permission, ResumeRunInput, Run, StartRunInput } from '@shared/models'
@@ -37,7 +38,7 @@ function withIssue(context: ContextItemRef[], issueId: string | null): ContextIt
 }
 
 /** 실행 서비스가 manager에서 쓰는 부분. 로그를 지우는 것은 workspace 삭제의 일이다 */
-export type ExecutionManager = Omit<RunManager, 'removeLogs'>
+export type ExecutionManager = Omit<RunManager, 'removeLogs' | 'liveSessions' | 'retire' | 'retireCwd'>
 
 export interface ExecutionOptions {
   db: Database
@@ -51,14 +52,6 @@ export interface ExecutionOptions {
   onError?: ErrorSink
   /** cwd까지 받는다 — 판정이 repo(실행 환경)마다 다르다 (wsl-support FR-13) */
   resolveExecutable: (agentKind: AgentKind, workspaceId: string, cwd: string) => Promise<PreflightResult>
-  /**
-   * preflight 뒤 마지막 확인. 어댑터가 구현했을 때만 불린다.
-   * 실행 파일 탐색과 달리 cwd와 권한이 있어야 하는 검사라 자리가 따로다.
-   */
-  verifyRunnable?: (
-    agentKind: AgentKind,
-    input: VerifyRunnableInput
-  ) => Promise<PreflightResult>
   /** run 행이 바뀔 때마다 불린다. 시작 이후의 상태 변화는 이 경로로만 알 수 있다. */
   onRunUpdate?: (run: Run) => void
   /** 테스트에서 가짜 CLI를 주입하는 통로 */
@@ -72,7 +65,7 @@ export interface ExecutionOptions {
    * WSL run의 런처 (`docs/sdlc/wsl-support/` spec FR-10·11) — 런처 스크립트와 pidfile의 Linux 경로를 만든다(`wslpath`,
    * async). 없으면 WSL repo의 run을 시작할 수 없다 — 테스트 통로이고 core는 늘 넘긴다.
    */
-  wsl?: { launcherFor(distro: string, runId: string): Promise<NonNullable<StartSpec['launcher']>> }
+  wsl?: { launcherFor(distro: string, instanceId: string): Promise<NonNullable<Awaited<ReturnType<Provision['prepare']>>['launcher']>> }
   /**
    * 홈 대화의 자리 (`docs/sdlc/home-conversation/` FR-5·FR-6). 이 workspace의 run은 읽기 전용이고 이 cwd여야만 시작한다 — 넓은 MCP 범위를
    * 받는 run이라 조용히 낮추지 않고 행을 만들기 전에 던진다. **필수다** — 선택이면 core의 한 줄을 빠뜨려도 조용히 컴파일되고 홈 run이
@@ -88,7 +81,7 @@ export function createExecutionService(opts: ExecutionOptions) {
    * 행은 만들었지만 아직 큐에 넣지 않은 run → 취소 요청을 받았는가
    * (`docs/sdlc/conversation-fixes/` spec FR-7).
    *
-   * launch는 행을 만들어 먼저 알린 뒤 실행 파일 확인·실행 전 확인·MCP 준비를 await한다.
+   * launch는 행을 만들어 먼저 알린 뒤 실행 파일 확인을 await한다.
    * 그 틈의 run은 큐에도 manager에도 없어, 표식이 없으면 취소가 아무 데도 닿지 않고
    * 턴은 그대로 돈다. **launch의 모든 출구에서 지운다**(try/finally) — 남으면 실패한
    * run마다 항목이 쌓인다. 동작으로는 드러나지 않으므로(끝난 run의 취소는 어차피 아무것도
@@ -128,11 +121,10 @@ export function createExecutionService(opts: ExecutionOptions) {
    * 요청을 받은 run이 같이 쓴다. 대표 턴 규칙(`shared/inbox.ts`)이 건너뛰는 "시작하지
    * 못하고 취소된 턴"(`startedAt` null)이 여기서 만들어진다.
    *
-   * 슬롯을 쥔 적이 없으므로 큐에는 돌려줄 것이 없다. 하지만 prepare()는 enqueue보다
-   * 먼저 끝나므로 이 run도 이미 토큰을 쥐고 있을 수 있다 — 반드시 폐기한다.
+   * 슬롯을 쥔 적이 없으므로 큐에는 돌려줄 것이 없다. 토큰도 없다 — MCP 준비는 세션 프로세스를 띄울 때다
+   * (`docs/sdlc/agent-sessions/` spec FR-16a).
    */
   function finishUnstarted(runId: string): Run {
-    releaseMcp(runId)
     const finished = notify(opts.runs.markFinished(runId, {
       status: 'canceled',
       resultText: null,
@@ -148,21 +140,66 @@ export function createExecutionService(opts: ExecutionOptions) {
   }
 
   /**
-   * 토큰을 폐기하고 설정 파일을 지운다.
+   * 세션 프로세스를 띄우기 전에 마련할 것 (`docs/sdlc/agent-sessions/` spec FR-16·16a). **턴이 아니라 프로세스에 매인다** —
+   * manager가 프로세스를 띄울 때 `prepare`, 내릴 때 `release`, 턴 앞뒤로 `beginTurn`·`endTurn`을 부른다. 예전에는 launch가
+   * run마다 준비하고 포기하는 모든 자리에서 폐기했다(한 자리라도 빠지면 끝난 run의 토큰이 살았다). 지금 폐기하는 자리는
+   * 프로세스가 끝나는 한 곳이다.
    *
-   * **prepare()로 토큰을 받은 run을 포기하는 모든 자리에서 부른다.** "슬롯을
-   * 돌려주는 모든 자리"가 아니다 — `cancel()`의 대기 중 취소 분기처럼 슬롯을
-   * 쥔 적이 없는 자리도 있다. `prepare()`는 `queue.enqueue`보다 먼저 끝나므로
-   * (launch 참고) 대기열에서만 머물다 취소된 run도 이미 토큰을 쥐고 있을 수
-   * 있다. 규칙을 "슬롯"으로 좁히면 이 경로가 새어나간다. 한 자리라도 빠지면
-   * 끝난(혹은 시작도 못한) run의 토큰으로 workspace를 계속 읽고 쓸 수 있다
-   * (설계 §3).
+   * 순서는 MCP → WSL 런처다. 실행 직전 확인(opencode)은 이 뒤, 어댑터가 프로세스를 띄우기 직전에 스스로 한다(FR-14).
    */
-  function releaseMcp(runId: string): void {
-    try {
-      opts.mcp?.release(runId)
-    } catch (err) {
-      onError(`[execution] MCP 토큰 폐기에 실패했습니다 (runId=${runId})`, err)
+  function provisionFor(input: {
+    workspaceId: string
+    rootRunId: string
+    agentKind: AgentKind
+    permission: Permission
+    dialect: OpencodeDialect | null
+    env: ProcessEnvSpec
+  }): Provision {
+    return {
+      async prepare(instanceId) {
+        let mcp: McpRunConfig | null = null
+        if (opts.mcp) {
+          try {
+            const prepared = await opts.mcp.prepare({
+              instanceId,
+              // 토큰이 대화를 안다 (agent-proposals FR-6) — `propose_issue`가 이 대화에 붙인다
+              rootRunId: input.rootRunId,
+              workspaceId: input.workspaceId,
+              permission: input.permission,
+              agentKind: input.agentKind,
+              dialect: input.dialect,
+              env: input.env
+            })
+            mcp = { serverName: MCP_SERVER_NAME, ...prepared }
+          } catch (err) {
+            // MCP 없이 조용히 진행하지 않는다 — agent는 이슈를 못 고치는 채로
+            // "성공"으로 끝나고, 그 실패는 아무 데도 남지 않는다.
+            throw new Error(`MCP 서버를 준비하지 못했습니다: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
+          }
+        }
+
+        // WSL 프로세스는 런처 둘의 Linux 경로가 있어야 뜬다 (wsl-support FR-10·11). pidfile의 이름도 프로세스의 것이다.
+        if (input.env.kind !== 'wsl') return { mcp }
+        if (!opts.wsl) throw new Error('WSL 런처가 배선되지 않았습니다')
+        return { mcp, launcher: await opts.wsl.launcherFor(input.env.distro, instanceId) }
+      },
+      release(instanceId) {
+        try {
+          opts.mcp?.release(instanceId)
+        } catch (err) {
+          onError(`[execution] MCP 토큰 폐기에 실패했습니다 (instanceId=${instanceId})`, err)
+        }
+      },
+      beginTurn(instanceId, runId) {
+        opts.mcp?.beginTurn(instanceId, runId)
+      },
+      endTurn(instanceId) {
+        try {
+          opts.mcp?.endTurn(instanceId)
+        } catch (err) {
+          onError(`[execution] MCP 턴을 닫지 못했습니다 (instanceId=${instanceId})`, err)
+        }
+      }
     }
   }
 
@@ -201,7 +238,6 @@ export function createExecutionService(opts: ExecutionOptions) {
         }
       }
     } finally {
-      releaseMcp(runId)
       opts.queue.release(runId)
     }
   }
@@ -219,14 +255,17 @@ export function createExecutionService(opts: ExecutionOptions) {
     dialect: OpencodeDialect | null
     /** 어디서 띄우나 — cwd의 repo가 정한다 (wsl-support FR-8) */
     env: ProcessEnvSpec
-    /** wsl이면 런처 둘의 Linux 경로와 pidfile의 Windows 경로 (FR-10·18) */
-    launcher: StartSpec['launcher']
-    mcp: McpRunConfig | null
+    /** MCP 범위를 정한다 — 토큰이 이 workspace를 본다 */
+    workspaceId: string
+    /** 이 턴의 대화 — 뿌리 run id. 세션 프로세스가 여기에 매인다 (agent-sessions FR-1) */
+    conversationId: string
     /** 이어받을 대화. null이면 새 세션이다 */
     resumeFromRootRunId: string | null
     timeoutMs: number | null
     /** 실행 전에 이미 아는 문제를 사용자에게 보이게 한다 (설계 §5-3) */
     preEvents: RunEventInit[]
+    /** 턴이 끝나면 세션 프로세스를 내린다 (agent-sessions FR-9의 5) */
+    retireAfterTurn: boolean
   }): void {
     // **세션은 여기서 고른다 — launch 시점이 아니다 (설계 §3-2).**
     // 실행 중에 예약된 턴은 만들어질 때 앞 턴이 아직 안 끝나 세션 id가 없다.
@@ -237,13 +276,10 @@ export function createExecutionService(opts: ExecutionOptions) {
       try {
         source = opts.runs.latestSessionRun(spec.resumeFromRootRunId)
       } catch (err) {
-        // 이 조회는 원래 resume()의 호출 시점에 있었다 — 그때는 run 행도 MCP
-        // 토큰도 큐 슬롯도 없어 던져도 부작용이 없었다. beginRun으로 옮기며
-        // 셋 다 이미 존재하는 자리가 됐다. 여기서 삼키지 않으면 MCP 토큰이
-        // 영원히 폐기되지 않고, run 행은 running도 failed도 아닌 채로 남아
-        // 다음 재시작의 reapStale이 치울 때까지 아무도 모른다.
+        // 이 조회는 원래 resume()의 호출 시점에 있었다 — 그때는 run 행도 큐 슬롯도
+        // 없어 던져도 부작용이 없었다. beginRun으로 옮기며 둘 다 이미 존재하는 자리가
+        // 됐다. 여기서 삼키지 않으면 슬롯이 영영 돌아오지 않는다.
         onError(`[execution] 이어받을 세션 조회 실패 — 슬롯만 돌려주고 건너뛴다 (runId=${runId})`, err)
-        releaseMcp(runId)
         opts.queue.release(runId)
         return
       }
@@ -278,7 +314,6 @@ export function createExecutionService(opts: ExecutionOptions) {
       // core/가 나중에 별도 데몬으로 떨어지면 stderr가 자연스러운 로그
       // 목적지이므로 지금부터 onError로 남긴다.
       onError(`[execution] run 시작 기록 실패 — manager를 못 띄우고 건너뛴다 (runId=${runId})`, err)
-      releaseMcp(runId)
       opts.queue.release(runId)
       return
     }
@@ -298,6 +333,7 @@ export function createExecutionService(opts: ExecutionOptions) {
     // 여기서 await하지 않는다. 종료 처리는 아래 체인이 맡는다.
     void opts.manager.start({
       runId,
+      conversationId: spec.conversationId,
       agentKind: spec.agentKind,
       cwd: spec.cwd,
       model: spec.model,
@@ -308,9 +344,16 @@ export function createExecutionService(opts: ExecutionOptions) {
       executable: spec.executable,
       dialect: spec.dialect,
       env: spec.env,
-      ...(spec.launcher ? { launcher: spec.launcher } : {}),
-      // 이 한 줄이 빠지면 MCP가 통째로 꺼진다.
-      mcp: spec.mcp,
+      retireAfterTurn: spec.retireAfterTurn,
+      // 이 한 줄이 빠지면 MCP가 통째로 꺼진다
+      provision: provisionFor({
+        workspaceId: spec.workspaceId,
+        rootRunId: spec.conversationId,
+        agentKind: spec.agentKind,
+        permission: spec.permission,
+        dialect: spec.dialect,
+        env: spec.env
+      }),
       timeoutMs: spec.timeoutMs,
       // 세션 id를 도는 중에 남긴다 (spec FR-16). 종료 기록만 기다리면 첫 턴이 도는 중
       // 앱이 꺼졌을 때 그 대화를 이을 수 없다 — reapStale은 이 값을 건드리지 않는다.
@@ -365,6 +408,8 @@ export function createExecutionService(opts: ExecutionOptions) {
     proposeIssue: boolean
     /** 새 대화의 이름 (scheduled-runs FR-18). 이어 가는 턴은 늘 null이다 */
     title: string | null
+    /** 턴이 끝나면 세션 프로세스를 내린다 — 정기 실행이 낸 턴 (agent-sessions FR-9의 5) */
+    retireAfterTurn: boolean
   }
 
   /**
@@ -426,7 +471,9 @@ export function createExecutionService(opts: ExecutionOptions) {
       repos, issues, memos, assets: resolved, userPrompt: spec.userPrompt,
       files: mentions.files.map((f) => ({ repoName: f.repoName, path: f.path, content: f.content })),
       resolvedMentions: mentions.resolvedStarts,
-      proposeIssue: spec.proposeIssue
+      proposeIssue: spec.proposeIssue,
+      // opencode에는 슬래시 커맨드를 맨 앞에 두지 않는다 (agent-sessions FR-19)
+      slashCommands: spec.agentKind !== 'opencode'
     })
     // 기록은 멘션마다 한 행이다 (FR-15). 요청의 맥락에는 file이 올 수 없다(collectContext가 막는다).
     const context: ContextItemRef[] = [
@@ -468,23 +515,10 @@ export function createExecutionService(opts: ExecutionOptions) {
   }
 
   /**
-   * 이어 갈 대화의 세션 id — **지금 이미 아는 것만** (opencode-v2 FR-14). 실행 직전 확인이 "그 세션이 CLI에 있는가"를 보는
-   * 재료다. 앞 턴이 아직 돌고 있어 세션을 못 남겼으면 null이고, 그때는 확인을 건너뛴다(그 세션은 지금 쓰이는 중이다). 세션을
-   * 실제로 고르는 자리는 여전히 beginRun이다 — 조회가 실패해도 여기서는 삼킨다(그쪽이 같은 조회를 하고 이유를 남긴다).
-   */
-  function knownSessionOf(rootRunId: string | null): string | null {
-    if (!rootRunId) return null
-    try {
-      return opts.runs.latestSessionRun(rootRunId)?.externalSessionId ?? null
-    } catch {
-      return null
-    }
-  }
-
-  /**
-   * launch의 뒷부분 — 행을 만든 뒤 실행 파일 확인·실행 전 확인·MCP 준비를 거쳐 큐에 넣는다.
+   * launch의 뒷부분 — 행을 만든 뒤 실행 파일을 확인하고 큐에 넣는다. 실행 직전 확인·MCP 준비·WSL 런처는 여기 없다 —
+   * 세션 프로세스를 띄울 때다(`provisionFor`, agent-sessions FR-16a).
    *
-   * **await 뒤마다(그리고 enqueue 직전에) 취소 요청을 먼저 본다** (spec FR-7). 요청이
+   * **await 뒤에 취소 요청을 먼저 본다** (spec FR-7). 요청이
    * 있으면 그 단계의 결과가 실패여도 취소로 끝낸다 — 사용자가 멈추라고 한 턴이
    * 읽을 필요 없는 오류 문구로 인박스·배지에 오르면 안 된다.
    */
@@ -514,94 +548,7 @@ export function createExecutionService(opts: ExecutionOptions) {
     // 방언은 preflight가 정하고 여기서부터 필수로 흐른다 (opencode-v2 FR-3). claude와 WSL 판정은 싣지 않는다 — null.
     const dialect = preflight.dialect ?? null
 
-    // preflight와 같은 자리에 두는 이유도 같다 — 확인되지 않은 run이 포트를
-    // 열거나 슬롯을 잡았다 놓는 낭비를 만들지 않고, startedAt이 null인 실패로 남는다.
-    if (opts.verifyRunnable) {
-      const verified = await opts.verifyRunnable(spec.agentKind, {
-        executable,
-        cwd: spec.cwd,
-        permission: spec.permission,
-        dialect,
-        model: spec.model,
-        effort: spec.effort,
-        resumeSessionId: knownSessionOf(spec.resumeFromRootRunId)
-      })
-      if (cancelRequested()) return finishUnstarted(created.id)
-      if (!verified.ok) {
-        return notify(opts.runs.markFinished(created.id, {
-          status: 'failed',
-          resultText: null,
-          externalSessionId: null,
-          needsAnswer: false,
-          exitCode: null,
-          errorMessage: verified.reason ?? '실행 전 확인에 실패했습니다.',
-          // 실패·취소 경로에는 사용량이 없다 — 0이 아니라 null이다.
-          usage: null
-        }))
-      }
-    }
-
-    // MCP 준비는 preflight 뒤, enqueue 앞이다. 실행 파일조차 없는 run이 포트를
-    // 열게 하지 않고, 실패해도 슬롯을 잡았다 놓는 낭비 없이 startedAt이 null인
-    // 실패로 끝난다 (설계 §4·§8).
-    let mcp: McpRunConfig | null = null
-    if (opts.mcp) {
-      try {
-        const prepared = await opts.mcp.prepare({
-          runId: created.id,
-          // 토큰이 대화를 안다 (agent-proposals FR-6) — `propose_issue`가 이 대화에 붙인다
-          rootRunId: created.rootRunId ?? created.id,
-          workspaceId: spec.workspaceId,
-          permission: spec.permission,
-          agentKind: spec.agentKind,
-          dialect,
-          env: envOfCwd(spec)
-        })
-        mcp = { serverName: MCP_SERVER_NAME, ...prepared }
-      } catch (err) {
-        // 취소 요청이 먼저다. finishUnstarted도 토큰을 폐기한다.
-        if (cancelRequested()) return finishUnstarted(created.id)
-        // MCP 없이 조용히 진행하지 않는다 — agent는 이슈를 못 고치는 채로
-        // "성공"으로 끝나고, 그 실패는 아무 데도 남지 않는다.
-        // prepare()가 토큰을 등록한 뒤(예: 설정 파일 쓰기)에서 실패했을 수
-        // 있다 — 등록됐는지 여기서는 알 수 없으니 방어적으로 폐기를 시도한다.
-        // 등록된 적이 없으면 release()는 아무 일도 하지 않는다.
-        releaseMcp(created.id)
-        return notify(opts.runs.markFinished(created.id, {
-          status: 'failed',
-          resultText: null,
-          externalSessionId: null,
-          needsAnswer: false,
-          exitCode: null,
-          errorMessage: `MCP 서버를 준비하지 못했습니다: ${err instanceof Error ? err.message : String(err)}`,
-          // 실패·취소 경로에는 사용량이 없다 — 0이 아니라 null이다.
-          usage: null
-        }))
-      }
-    }
-
-    // WSL run은 런처 둘의 Linux 경로가 있어야 뜬다 (wsl-support FR-10·11). `wslpath`를 묻는 await라 MCP와 같은 자리에서
-    // 같은 규칙으로 — 실패하면 시작 전 실패이고, 그 사이의 취소가 먼저다.
     const env = envOfCwd(spec)
-    let launcher: StartSpec['launcher']
-    if (env.kind === 'wsl') {
-      try {
-        if (!opts.wsl) throw new Error('WSL 런처가 배선되지 않았습니다')
-        launcher = await opts.wsl.launcherFor(env.distro, created.id)
-      } catch (err) {
-        if (cancelRequested()) return finishUnstarted(created.id)
-        releaseMcp(created.id)
-        return notify(opts.runs.markFinished(created.id, {
-          status: 'failed', resultText: null, externalSessionId: null, needsAnswer: false, exitCode: null,
-          errorMessage: err instanceof Error ? err.message : String(err),
-          usage: null
-        }))
-      }
-    }
-
-    // MCP 준비(await) 뒤이자 enqueue 직전의 확인이다. prepare()가 토큰을 이미
-    // 등록했으므로 finishUnstarted가 폐기까지 맡는다.
-    if (cancelRequested()) return finishUnstarted(created.id)
 
     opts.queue.enqueue(created.id, () => beginRun(created.id, {
       agentKind: spec.agentKind,
@@ -613,10 +560,11 @@ export function createExecutionService(opts: ExecutionOptions) {
       executable,
       dialect,
       env,
-      launcher,
-      mcp,
+      workspaceId: spec.workspaceId,
+      conversationId: created.rootRunId ?? created.id,
       resumeFromRootRunId: spec.resumeFromRootRunId,
       timeoutMs: spec.timeoutMs,
+      retireAfterTurn: spec.retireAfterTurn,
       // 맥락에 담았는데 파일을 읽지 못한 asset을 사용자에게 알린다. 조용히 빼면
       // agent가 읽고도 무시했다고 오해한다 (설계 §5-3). run은 실패시키지 않는다.
       preEvents: missing.map((a) => ({
@@ -670,7 +618,8 @@ export function createExecutionService(opts: ExecutionOptions) {
       timeoutMs: input.timeoutMs ?? null,
       issueId,
       proposeIssue: proposeIssueFor(assignedAfter, parentRoot, internal.fromSchedule ?? false, input.workspaceId),
-      title: internal.title ?? null
+      title: internal.title ?? null,
+      retireAfterTurn: internal.fromSchedule ?? false
     })
   }
 
@@ -728,7 +677,8 @@ export function createExecutionService(opts: ExecutionOptions) {
       timeoutMs: source.timeoutMs,
       issueId: null,
       proposeIssue: proposeIssueFor(assigned, rootId, internal.fromSchedule ?? false, source.workspaceId),
-      title: null
+      title: null,
+      retireAfterTurn: internal.fromSchedule ?? false
     })
   }
 

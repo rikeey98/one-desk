@@ -1,0 +1,146 @@
+{
+ "name": "big-edit",
+ "version": "1.18.30",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 2466
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 359,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 3743,
+   "at": 6220,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "call_fake33": {
+   "name": null,
+   "title": "big.txt",
+   "kind": "read",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "metadataKeys": [
+    "preview",
+    "truncated",
+    "loaded",
+    "display"
+   ]
+  },
+  "call_fake34": {
+   "name": null,
+   "title": "big.txt",
+   "kind": "edit",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "metadataKeys": [
+    "diagnostics",
+    "diff",
+    "filediff",
+    "truncated"
+   ]
+  }
+ },
+ "diffs": [
+  {
+   "path": "<작업 폴더>\\1.18.30-big-edit\\big.txt",
+   "oldTextChars": 17,
+   "newTextChars": 16
+  }
+ ],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 2,
+  "tool_call_update": 5,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "DONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 6221,
+   "exitedAfterMs": 183,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "bigFileChars": 304857,
+ "edited": true,
+ "wallMs": 6432,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 31,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "PROBE_TOOL read {\"filePath\":\"<작업 폴더>\\\\1.18.30-big-edit\\\\big.txt\"}\nPROBE_TOOL edit {\"filePath\":\"<작업 폴더>
+  },
+  {
+   "n": 32,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL read {\"filePath\":\"<작업 폴더>\\\\1.18.30-big-edit\\\\big.txt\"}\nPROBE_TOOL edit {\"filePath\":\"<작업 폴더>
+  },
+  {
+   "n": 33,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 4,
+   "lastUser": "PROBE_TOOL read {\"filePath\":\"<작업 폴더>\\\\1.18.30-big-edit\\\\big.txt\"}\nPROBE_TOOL edit {\"filePath\":\"<작업 폴더>
+  },
+  {
+   "n": 34,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 6,
+   "lastUser": "PROBE_TOOL read {\"filePath\":\"<작업 폴더>\\\\1.18.30-big-edit\\\\big.txt\"}\nPROBE_TOOL edit {\"filePath\":\"<작업 폴더>
+  }
+ ]
+}

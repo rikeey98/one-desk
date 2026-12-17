@@ -1,15 +1,13 @@
-import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
 import type { AgentKind, Permission, PlanUsage, RunStatus } from '@shared/models'
 import type { RunEvent, RunEventInit, RunUsage } from '@shared/events'
-import type { AgentAdapter, McpRunConfig, OpencodeDialect } from './types'
-import { createLineSplitter } from './stream'
+import type { AgentAdapter, OpencodeDialect } from './types'
 import { createLogWriter, createRawLogWriter, RAW_LOG_MAX_BYTES } from './logWriter'
-import { taskkillTreeSync, terminate, readPgid } from './terminate'
 import { killGroup as killGroupAsync, killGroupSync as killGroupSyncDefault, type GroupKiller } from '../wsl/kill'
-import { existsSync, rmSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { agentCommand } from './executable'
+import { randomUUID } from 'node:crypto'
+import { createSessionPool, DEFAULT_MAX_IDLE, type Lease } from './session/pool'
+import type { AgentSession, Provision, SessionDeps, TurnEnd, TurnSink } from './session/types'
 import type { ErrorSink } from '../errors'
 import type { ProcessEnvSpec } from '../wsl/env'
 
@@ -37,6 +35,13 @@ export interface RunManagerOptions {
    */
   onPlanUsage: (usage: PlanUsage) => void
   /**
+   * 노는 세션 프로세스를 얼마나 둘 것인가(ms) (`docs/sdlc/agent-sessions/` spec FR-9·27). 놀기 시작할 때마다 읽는다 — 0이면 턴이
+   * 끝나는 대로 내린다. **필수다** — 선택이면 core의 한 줄을 빠뜨려도 조용히 컴파일되고 대화마다 프로세스를 턴마다 새로 띄운다.
+   */
+  sessionIdleMs: () => number
+  /** 멈춰 달라고 한 뒤 끝나기를 기다리는 시간. 테스트가 줄인다 — 기본은 `INTERRUPT_GRACE_MS` */
+  interruptGraceMs?: number
+  /**
    * `raw.jsonl`의 run당 상한(바이트). **테스트가 작게 주는 통로다** — 실제 실행은 비워
    * 두고 `RAW_LOG_MAX_BYTES`(32 MiB)를 쓴다(spec FR-3).
    */
@@ -48,6 +53,11 @@ export interface RunManagerOptions {
 
 export interface StartSpec {
   runId: string
+  /**
+   * 이 턴의 대화 — 뿌리 run id (`docs/sdlc/agent-sessions/` spec FR-1). 턴은 그 대화의 세션 프로세스에서 돈다. **필수다** —
+   * 선택이면 한 자리를 빠뜨려도 컴파일되고 그 길만 턴마다 새로 띄운다.
+   */
+  conversationId: string
   agentKind: AgentKind
   cwd: string
   model: string | null
@@ -65,12 +75,10 @@ export interface StartSpec {
    */
   env: ProcessEnvSpec
   /**
-   * WSL 런처(FR-10·18) — `path`·`pidfile`은 WSL에 넘기는 Linux 경로, `pidfileHost`는 같은 pidfile의 Windows 경로(취소가
-   * 읽고 끝나면 지운다). wsl이 아니면 없다.
+   * 세션 프로세스를 띄우기 전에 마련할 것 — MCP 토큰·설정 파일, WSL 런처, 실행 직전 확인 (agent-sessions FR-16a). **필수다** —
+   * 빠지면 MCP가 통째로 꺼지는데 각 계층의 단위 테스트는 전부 초록이다.
    */
-  launcher?: { path: string; pidfile: string; pidfileHost: string }
-  /** MCP 접속 정보. 없으면 어댑터가 MCP 인자를 통째로 건너뛴다 */
-  mcp?: McpRunConfig | null
+  provision: Provision
   timeoutMs?: number | null
   /** 테스트에서 가짜 CLI를 주입하는 통로. 실제 실행에서는 비어 있다. */
   extraArgs?: string[]
@@ -92,6 +100,11 @@ export interface StartSpec {
    * 저장할 run을 아는 것은 run을 띄우는 쪽이다.
    */
   onSession?: (runId: string, sessionId: string) => void
+  /**
+   * 이 턴이 끝나면 프로세스를 내린다 — 정기 실행이 낸 턴이다(다음 회차는 몇 시간 뒤다, agent-sessions FR-9의 5). **필수다** —
+   * 선택이면 실행 서비스가 빠뜨려도 조용히 컴파일되고 정기 실행마다 프로세스가 유지 시간만큼 남는다.
+   */
+  retireAfterTurn: boolean
 }
 
 /**
@@ -125,35 +138,33 @@ export function mergeUsage(prev: RunUsage | null, next: RunUsage | null): RunUsa
   }
 }
 
-/** 실패 이유로 남기는 stderr 앞부분의 글자 수 */
-const STDERR_KEEP_CHARS = 2000
+/** 멈춰 달라고 말한 뒤 턴이 끝나기를 기다리는 시간. 넘으면 프로세스를 트리째 끝낸다 (spec FR-8) */
+export const INTERRUPT_GRACE_MS = 5000
 
 /**
- * run의 최종 상태 (`docs/sdlc/conversation-fixes/` spec FR-12). **순서가 곧 규칙이다** —
- * 취소 → 타임아웃 → 비정상 종료 → 어댑터의 보고.
+ * 턴의 최종 상태 (`docs/sdlc/conversation-fixes/` spec FR-12, `docs/sdlc/agent-sessions/` spec FR-4). **순서가 곧 규칙이다** —
+ * 취소 → 타임아웃 → 턴 도중 프로세스가 죽음 → CLI의 보고.
  *
- * **어댑터가 보고한 succeeded는 비정상 종료를 이기지 못한다.** opencode에는 종료
- * 이벤트가 없어 어댑터가 text 줄마다 succeeded를 합성한다(설계 2026-09-06 §7). 보고를
- * 종료 코드보다 먼저 보면 중간 텍스트를 낸 뒤 exit 1로 죽은 run이 성공이 된다 — 같은
- * 설계 §6의 "실제 판정은 종료 코드를 보는 runner가 한다"가 이 순서다. 종료 코드
- * null은 신호로 죽었거나 spawn조차 못 한 것이라 역시 실패다.
+ * **CLI가 보고한 succeeded는 죽은 프로세스를 이기지 못한다.** 턴이 끝났다는 말(`reported`) 없이 프로세스가 끝났으면
+ * 그 앞에 무엇을 보고했든 실패다 — 중간 텍스트를 내고 죽은 턴이 성공으로 기록되면 안 된다. 턴마다 끝나는 세션은 종료
+ * 코드 0만 "끝났다는 말"로 친다(그 밖의 종료 코드와 신호·spawn 실패는 `died`다).
  *
- * 반대 방향은 보고가 이긴다: claude는 `is_error: true`를 exit 0으로 낼 수 있다.
+ * 반대 방향은 보고가 이긴다: claude는 `is_error: true`를 낸 뒤에도 프로세스가 멀쩡하다.
  *
- * **타임아웃은 failed다 — 사용자가 누른 취소가 아니다** (spec FR-10). canceled로
- * 끝내면 인박스에서 "대기 중 취소됨"과 섞이고 배지에서도 빠진다. 둘이 겹치면(시간이
- * 다 된 뒤 사용자가 눌렀다) 사용자의 취소가 이긴다.
+ * **타임아웃은 failed다 — 사용자가 누른 취소가 아니다** (conversation-fixes FR-10). canceled로 끝내면 인박스에서
+ * "대기 중 취소됨"과 섞이고 배지에서도 빠진다. 둘이 겹치면(시간이 다 된 뒤 사용자가 눌렀다) 사용자의 취소가 이긴다.
  */
 export function judgeStatus(input: {
   canceled: boolean
   timedOut: boolean
-  exitCode: number | null
+  end: TurnEnd
+  /** 그 턴의 `result` 이벤트가 말한 값. 세션이 직접 말한 값(`end.status`)이 있으면 그것이 먼저다 */
   reportedStatus: RunStatus | null
 }): RunStatus {
   if (input.canceled) return 'canceled'
   if (input.timedOut) return 'failed'
-  if (input.exitCode !== 0) return 'failed'
-  return input.reportedStatus ?? 'succeeded'
+  if (input.end.kind === 'died') return 'failed'
+  return input.end.status ?? input.reportedStatus ?? 'succeeded'
 }
 
 export interface RunOutcome {
@@ -169,10 +180,32 @@ export interface RunOutcome {
 }
 
 export function createRunManager(opts: RunManagerOptions) {
-  const active = new Map<string, ChildProcess>()
-  /** 실행 중인 run의 멈추기. 트리 종료를 바꿔 끼울 수 있다 — 앱 종료 경로는 동기로 죽인다 */
-  /** run id → 취소. 인자는 "앱 종료 경로인가" — true면 동기 트리·그룹 종료다 (wsl-support FR-18) */
-  const cancels = new Map<string, (shutdown: boolean) => void>()
+  /** 도는 턴 → 멈추기. 인자가 참이면 앱 종료 경로다 — 표시만 하고, 끝내는 것은 풀이 전부 동기로 한다 */
+  const active = new Map<string, (shutdown: boolean) => void>()
+
+  /**
+   * 세션 풀 — 대화마다 프로세스 하나 (`docs/sdlc/agent-sessions/` spec §2-3). 어댑터가 띄운(`openSession`) 프로세스는
+   * 턴이 끝나도 남아 다음 턴이 다시 쓴다.
+   */
+  const pool = createSessionPool<{ cwd: string }>({ idleMs: opts.sessionIdleMs, maxIdle: DEFAULT_MAX_IDLE, onError: opts.onError })
+
+  /** 떠 있는 세션 → 그것을 마련한 것. 턴 앞뒤로 토큰을 열고 닫을 때 쓴다 */
+  const instances = new WeakMap<AgentSession, { instanceId: string; provision: Provision }>()
+
+  /** 토큰 폐기는 던지지 않는다 — 프로세스가 끝나는 콜백 안에서 불린다 */
+  function releaseProvision(provision: Provision, instanceId: string): void {
+    try {
+      provision.release(instanceId)
+    } catch (err) {
+      opts.onError(`[manager] 세션 프로세스의 준비물을 치우지 못했습니다 (instanceId=${instanceId})`, err)
+    }
+  }
+
+  const sessionDeps: SessionDeps = {
+    onError: opts.onError,
+    killGroup: opts.killGroup ?? killGroupAsync,
+    killGroupSync: opts.killGroupSync ?? killGroupSyncDefault
+  }
 
   /**
    * run의 로그 파일 경로. 이 함수가 경로의 단일 출처다.
@@ -214,30 +247,12 @@ export function createRunManager(opts: RunManagerOptions) {
 
   async function start(spec: StartSpec): Promise<RunOutcome> {
     // 동시 실행 상한은 RunQueue가 본다. 여기 남은 것은 같은 run을 두 번 띄우지
-    // 않는다는 방어선뿐이다 — 두 번 띄우면 로그 파일 하나에 두 프로세스가 쓴다.
+    // 않는다는 방어선뿐이다 — 두 번 띄우면 로그 파일 하나에 두 턴이 쓴다.
     if (active.has(spec.runId)) {
       throw new Error(`이미 실행 중인 run입니다: ${spec.runId}`)
     }
 
     const adapter = opts.adapters[spec.agentKind]
-    const built = adapter.buildCommand({
-      runId: spec.runId,
-      cwd: spec.cwd,
-      model: spec.model,
-      // model과 같은 성격이다 — 빠뜨려도 타입이 막아주지 않는 자리였다면
-      // effort가 화면에는 남고 CLI에는 안 가는 상태가 조용히 생긴다.
-      effort: spec.effort,
-      permission: spec.permission,
-      prompt: spec.prompt,
-      resumeSessionId: spec.resumeSessionId,
-      executable: spec.executable,
-      // 이 한 줄이 빠지면 MCP가 통째로 꺼진다. 각 계층의 단위 테스트는 전부 초록이다.
-      mcp: spec.mcp ?? null,
-      dialect: spec.dialect
-    })
-
-    // extraArgs가 있으면 그것을 앞에 붙인다 (테스트에서 가짜 CLI 주입)
-    const args = spec.extraArgs ? [...spec.extraArgs, ...built.args] : built.args
 
     const logPath = logPathFor(spec.runId)
     const log = createLogWriter(logPath, opts.onError)
@@ -294,153 +309,218 @@ export function createRunManager(opts: RunManagerOptions) {
     }
 
     /**
-     * 프로세스 쪽(스트림·spawn 오류)에서 온 이벤트. **실패 이유는 여기서만 집는다** —
-     * `preEvents`의 error는 run을 실패시키지 않는 실행 전 알림이라(맥락 파일을 못
-     * 읽었다), 그것이 실패 이유 자리를 차지하면 진짜 원인이 가려진다.
+     * 세션이 턴 동안 내는 것을 받는다. **실패 이유는 여기서만 집는다** — `preEvents`의 error는 run을 실패시키지 않는
+     * 실행 전 알림이라(맥락 파일을 못 읽었다), 그것이 실패 이유 자리를 차지하면 진짜 원인이 가려진다.
      *
-     * 스트림 줄의 error는 **어댑터가 실패 이유라고 한 것만** 집는다
-     * (`errorEventsAreFailureReasons`). claude의 error는 MCP 연결 경고라, 집으면 사내
-     * 프록시 환경에서 실패한 run이 전부 "MCP에 연결하지 못했습니다"로 기록된다.
-     * spawn 오류는 manager가 직접 내는 것이라 늘 실패 이유다.
+     * 스트림 줄의 error는 **어댑터가 실패 이유라고 한 것만** 집는다(세션이 이벤트마다 `failureReason`으로 말한다).
+     * claude의 error는 MCP 연결 경고라, 집으면 사내 프록시 환경에서 실패한 run이 전부 "MCP에 연결하지 못했습니다"로
+     * 기록된다. spawn 오류는 늘 실패 이유다.
      */
-    function emitFromProcess(raw: RunEventInit, failureReason: boolean) {
-      emit(raw)
-      if (failureReason && raw.type === 'error' && raw.message) lastError = raw.message
-    }
-
-    /**
-     * 요금제 사용률을 넘긴다 (plan-usage FR-3). **실패를 삼킨다** — `learnSession`과 같은 이유로,
-     * 스트림 data 핸들러 안이라 새면 메인 프로세스가 내려간다. 잃는 것은 사이드바 한 줄뿐이다.
-     */
-    function readPlanUsage(line: string) {
-      try {
-        const plan = adapter.parsePlanUsage?.(line)
-        if (plan) opts.onPlanUsage({ ...plan, observedAt: Date.now() })
-      } catch (err) {
-        opts.onError(`[manager] 요금제 사용량을 넘기지 못했습니다 (runId=${spec.runId})`, err)
+    const sink: TurnSink = {
+      // stderr와 preEvents는 쓰지 않는다(FR-5) — agent가 보낸 줄만이다. 예외 하나(`rate_limit_event`, spec §7-A)는
+      // writer가 뺀다(`RAW_LOG_EXCLUDED_TYPES`).
+      rawLine: (line) => rawLog.write(line),
+      event(raw, failureReason) {
+        emit(raw)
+        if (failureReason && raw.type === 'error' && raw.message) lastError = raw.message
+      },
+      /**
+       * 요금제 사용률을 넘긴다 (plan-usage FR-3). **실패를 삼킨다** — `learnSession`과 같은 이유로, 스트림 data 핸들러
+       * 안이라 새면 메인 프로세스가 내려간다. 잃는 것은 사이드바 한 줄뿐이다.
+       */
+      planUsage(plan) {
+        try {
+          opts.onPlanUsage({ ...plan, observedAt: Date.now() })
+        } catch (err) {
+          opts.onError(`[manager] 요금제 사용량을 넘기지 못했습니다 (runId=${spec.runId})`, err)
+        }
       }
     }
 
     // 프로세스보다 먼저 흘린다. seq가 0부터라 로그의 맨 앞에 온다.
     for (const raw of spec.preEvents ?? []) emit(raw)
 
-    // Windows는 셔뱅을 모른다 — 가짜 CLI(.mjs)는 런처를 거쳐야 뜬다.
-    const launch = agentCommand(spec.env, built.cmd, args, { cwd: built.cwd, launcher: spec.launcher })
-    const child = spawn(launch.cmd, launch.args, {
-      cwd: launch.cwd,
-      env: built.env,
-      stdio: ['pipe', 'pipe', 'pipe']
-    })
-    active.set(spec.runId, child)
-    // 등록은 spawn 직후여야 한다. 종료를 기다린 뒤에 등록하면 영원히 등록되지 않는다.
-    const wsl = spec.env.kind === 'wsl' && spec.launcher
-      ? { distro: spec.env.distro, pidfileHost: spec.launcher.pidfileHost }
-      : null
-    // 취소와 시간 초과가 같이 쓴다 — WSL에서 wsl.exe만 죽이면 안의 agent가 남는다 (FR-18)
-    const stop = () => terminate(child, wsl ? { wsl: { ...wsl, killGroup: opts.killGroup ?? killGroupAsync } } : {})
-    cancels.set(spec.runId, (shutdown) => {
+    let lease: Lease | null = null
+    let turnEnded = false
+    /** 턴을 프로세스에 보냈다. 보내기 전에 멈춘 프로세스는 멀쩡하다 — 다음 턴이 쓴다 */
+    let turnStarted = false
+    let graceTimer: NodeJS.Timeout | null = null
+    /** 말로 멈추지 못해 프로세스를 끝냈다 — 그 프로세스는 다시 쓰지 않는다 */
+    let killed = false
+
+    /**
+     * 도는 턴을 멈춘다 — 취소와 시간 초과가 같이 쓴다 (spec FR-8). **먼저 말로**(`interrupt`) 하고, 유예 안에 턴이
+     * 끝나지 않으면 프로세스를 트리째 끝낸다. 세션을 아직 받지 못했으면(띄우는 중) 받은 뒤에 `canceled`·`timedOut`을 본다.
+     */
+    function requestStop(): void {
+      const session = lease?.session
+      if (!session || turnEnded) return
+      session.interrupt()
+      if (graceTimer) return
+      graceTimer = setTimeout(() => {
+        if (turnEnded) return
+        killed = true
+        session.dispose('kill')
+      }, opts.interruptGraceMs ?? INTERRUPT_GRACE_MS)
+      graceTimer.unref()
+    }
+
+    // 등록은 첫 await보다 앞이어야 한다 — 실행 서비스의 취소가 `isRunning`으로 이 run을 찾는다.
+    active.set(spec.runId, (shutdown) => {
       canceled = true
-      if (!shutdown) {
-        stop()
-        return
-      }
-      // 앱 종료 경로 — 전부 동기로, 돌아오기 전에 끝나야 한다 (`cancelAll`의 주석).
-      if (wsl) {
-        const pgid = readPgid(wsl.pidfileHost)
-        if (pgid !== null) (opts.killGroupSync ?? killGroupSyncDefault)(wsl.distro, pgid, 'KILL', () => {})
-      }
-      terminate(child, { killTree: taskkillTreeSync })
-    })
-
-    // 프롬프트는 stdin으로 넘긴다 (인자 길이 제한 회피).
-    // 닫지 않으면 Claude Code가 3초를 기다린 뒤에야 진행한다.
-    child.stdin?.write(spec.prompt)
-    child.stdin?.end()
-
-    const splitter = createLineSplitter((line) => {
-      // **파싱하기 전에** 쓴다 (spec FR-1). 어댑터가 버리는 줄·깨진 줄을 남기는 것이 이
-      // 파일의 존재 이유라, parseLine 뒤로 옮겨 이벤트가 된 줄만 쓰면 쓸모가 없어진다.
-      // stderr와 preEvents는 쓰지 않는다(FR-5) — 프로세스의 stdout 줄만이다. 예외 하나
-      // (`rate_limit_event`, spec §7-A)는 writer가 뺀다(`RAW_LOG_EXCLUDED_TYPES`).
-      rawLog.write(line)
-      readPlanUsage(line)
-      for (const raw of adapter.parseLine(line, spec.runId)) {
-        emitFromProcess(raw, adapter.errorEventsAreFailureReasons === true)
-      }
-    })
-    child.stdout?.on('data', (chunk: Buffer) => splitter(chunk))
-
-    let stderr = ''
-    // 실패 이유로 쓰는 것은 앞부분뿐이다 — 끝없이 쓰는 agent의 stderr를 전부 쥐지 않는다
-    child.stderr?.on('data', (chunk: Buffer) => {
-      if (stderr.length < STDERR_KEEP_CHARS) stderr = (stderr + chunk.toString('utf8')).slice(0, STDERR_KEEP_CHARS)
+      // 앱 종료 경로는 풀이 도는 것·노는 것을 한꺼번에 동기로 끝낸다(`cancelAll`)
+      if (!shutdown) requestStop()
     })
 
     let timer: NodeJS.Timeout | null = null
     if (spec.timeoutMs) {
       timer = setTimeout(() => {
         timedOut = true
-        stop()
+        requestStop()
       }, spec.timeoutMs)
     }
 
-    const exitCode = await new Promise<number | null>((resolve) => {
-      child.on('close', (code) => resolve(code))
-      child.on('error', (err) => {
-        // cwd가 없어도 Node는 실행 파일 이름을 단 ENOENT를 낸다 — 멀쩡한 CLI를 탓하지 않게 진짜 원인을 말한다
-        const missingCwd = (err as NodeJS.ErrnoException).code === 'ENOENT' && spec.env.kind === 'host' && !existsSync(spec.cwd)
-        const message = missingCwd ? `작업 디렉토리가 없습니다: ${spec.cwd}. 설정의 repo 탭에서 경로를 고치세요.` : err.message
-        emitFromProcess({ type: 'error', runId: spec.runId, at: Date.now(), message }, true)
-        resolve(null)
+    let end: TurnEnd | null = null
+    try {
+      // 서명 — 띄울 때 정해져 바꿀 수 없는 것. 떠 있는 프로세스의 것과 다르면 풀이 내리고 새로 띄운다 (spec FR-2)
+      const signature = adapter.sessionSignature({
+        executable: spec.executable, env: spec.env, cwd: spec.cwd, permission: spec.permission,
+        dialect: spec.dialect, model: spec.model, effort: spec.effort
       })
-    })
+      const opened = pool.acquire(spec.conversationId, signature, { cwd: spec.cwd }, async () => {
+        // 프로세스마다 새 값이다 — 토큰·설정 파일·pidfile의 이름이 된다 (FR-16)
+        const instanceId = randomUUID()
+        const provision = spec.provision
+        let session: AgentSession
+        try {
+          const prepared = await provision.prepare(instanceId)
+          const sessionSpec = {
+            conversationId: spec.conversationId,
+            instanceId,
+            agentKind: spec.agentKind,
+            executable: spec.executable,
+            env: spec.env,
+            cwd: spec.cwd,
+            permission: spec.permission,
+            dialect: spec.dialect,
+            model: spec.model,
+            effort: spec.effort,
+            resumeSessionId: spec.resumeSessionId,
+            mcp: prepared.mcp,
+            ...(prepared.launcher ? { launcher: prepared.launcher } : {}),
+            ...(spec.extraArgs ? { extraArgs: spec.extraArgs } : {})
+          }
+          session = await adapter.openSession(sessionSpec, sessionDeps)
+        } catch (err) {
+          // 준비가 토큰을 등록한 뒤에 실패했을 수 있다 — 등록된 적이 없으면 아무 일도 하지 않는다
+          releaseProvision(provision, instanceId)
+          throw err
+        }
+        instances.set(session, { instanceId, provision })
+        // 토큰은 프로세스와 함께 죽는다 — 내리는 자리가 어디든 여기 한 곳이다
+        session.onExit(() => releaseProvision(provision, instanceId))
+        return session
+      })
+      try {
+        lease = await opened
+      } catch (err) {
+        // 프로세스를 띄우지 못했다. **멈추라는 말이 먼저 왔으면 실패가 아니다** (conversation-fixes FR-7) — 사용자가 멈춘 턴이
+        // 읽을 필요 없는 오류 문구로 인박스·배지에 오르면 안 된다. 그 밖에는 던진다: 그 글이 실패 이유가 된다.
+        if (!canceled && !timedOut) throw err
+      }
 
-    if (timer) clearTimeout(timer)
-    splitter.flush()
-    active.delete(spec.runId)
-    // 등록을 지우지 않으면 이미 끝난 run의 클로저가 계속 쌓인다.
-    cancels.delete(spec.runId)
-    // 런처가 적은 그룹 id는 이 run과 함께 끝난다 (wsl-support FR-19). 부팅 때 디렉토리째 치우는 것이 그 짝이다.
-    if (spec.launcher) rmSync(spec.launcher.pidfileHost, { force: true })
-    // 둘 다 닫은 뒤에 돌려준다. 닫지 않으면 run마다 파일 핸들이 하나씩 새고, 기다리지
-    // 않으면 돌려받은 쪽이 아직 쓰는 중인 파일을 본다. close는 실패한 writer에서도
-    // 매달리지 않는다(매달리면 동시 실행 슬롯이 영영 점유된다).
-    await Promise.all([log.close(), rawLog.close()])
+      if (lease === null || canceled || timedOut) {
+        // 세션을 받는 사이에 멈추라는 말이 왔다 — 턴을 보내지 않는다
+        end = { kind: 'died', exitCode: null, stderr: '' }
+      } else {
+        // 토큰은 턴이 도는 동안만 받는다 (FR-16). **턴이 어떻게 끝나든 닫는다.**
+        const instance = instances.get(lease.session)
+        instance?.provision.beginTurn(instance.instanceId, spec.runId)
+        turnStarted = true
+        try {
+          end = await lease.session.runTurn(
+            { runId: spec.runId, prompt: spec.prompt, model: spec.model, effort: spec.effort }, sink
+          )
+        } finally {
+          instance?.provision.endTurn(instance.instanceId)
+        }
+      }
+    } finally {
+      turnEnded = true
+      if (timer) clearTimeout(timer)
+      if (graceTimer) clearTimeout(graceTimer)
+      // 등록을 지우지 않으면 이미 끝난 run의 클로저가 계속 쌓인다.
+      active.delete(spec.runId)
+      // 둘 다 닫은 뒤에 돌려준다. 닫지 않으면 run마다 파일 핸들이 하나씩 새고, 기다리지
+      // 않으면 돌려받은 쪽이 아직 쓰는 중인 파일을 본다. close는 실패한 writer에서도
+      // 매달리지 않는다(매달리면 동시 실행 슬롯이 영영 점유된다).
+      await Promise.all([log.close(), rawLog.close()])
+      // 턴이 끝났다고 말한 프로세스만 놀게 둔다. 죽었거나 죽인 것, 턴을 끝내지 못한 것은 풀에서 뺀다.
+      if (lease) {
+        const alive = !killed && (turnStarted ? end !== null && end.kind === 'reported' : true)
+        // 살아 있지만 다시 쓰면 안 되는 프로세스는 정리해서 내린다 — 다음 턴은 새 프로세스가 잇는다
+        if (alive && (spec.retireAfterTurn || (end?.kind === 'reported' && end.retire))) lease.discard('graceful')
+        else if (alive) lease.release()
+        else lease.discard('kill')
+      }
+    }
 
-    const status = judgeStatus({ canceled, timedOut, exitCode, reportedStatus })
+    // 여기까지 왔으면 턴의 끝이 있다 — 세션을 얻지 못했으면 위에서 던졌다
+    if (end === null) throw new Error(`턴의 끝을 받지 못했습니다: ${spec.runId}`)
+
+    const status = judgeStatus({ canceled, timedOut, end, reportedStatus })
 
     // 실패 이유는 **마지막 error 이벤트 → stderr** 순이다 (spec FR-13). json 모드의
     // opencode는 오류를 stderr에 쓰지 않고 stdout의 error 줄로만 낸다 — stderr만 보면
     // 이유 없는 실패가 된다. error 이벤트는 실패 이유로 인정된 것만 모인다
-    // (emitFromProcess) — claude의 MCP 연결 경고는 실패한 run에서도 싣지 않는다.
+    // (sink.event) — claude의 MCP 연결 경고는 실패한 run에서도 싣지 않는다.
     const errorMessage =
       canceled ? null
       : timedOut ? '실행 시간이 초과되어 중단했습니다.'
       : status !== 'failed' ? null
-      : lastError ?? (stderr || null)
+      : lastError ?? (end.stderr || null)
 
     return {
       status, resultText, usage,
-      externalSessionId: sessionId, needsAnswer, exitCode, errorMessage, logPath
+      externalSessionId: sessionId, needsAnswer, exitCode: end.exitCode, errorMessage, logPath
     }
   }
 
   function cancel(runId: string): void {
-    cancels.get(runId)?.(false)
+    active.get(runId)?.(false)
   }
 
   /**
-   * 도는 run을 전부 멈춘다. **앱 종료 경로 전용이다**(`core.shutdown`, will-quit).
+   * 세션 프로세스를 전부 끝낸다 — 도는 것과 노는 것 모두. **앱 종료 경로 전용이다**(`core.shutdown`, will-quit).
    *
-   * Windows에서는 트리 종료를 **기다린다**(`taskkillTreeSync`). 비동기 taskkill은 메인
-   * 프로세스가 끝나며 함께 죽어, agent가 띄운 손자 프로세스가 주인 없이 남는다
-   * (`docs/sdlc/conversation-fixes/` spec FR-18). POSIX는 지금대로다.
+   * 트리 종료를 **기다린다**(`kill-sync`). Windows의 비동기 taskkill은 메인 프로세스가 끝나며 함께 죽어, agent가 띄운
+   * 손자 프로세스가 주인 없이 남는다(`docs/sdlc/conversation-fixes/` spec FR-18). 돌아온 순간 손자까지 없어야 한다
+   * (`docs/sdlc/agent-sessions/` spec FR-10).
    */
   function cancelAll(): void {
-    for (const fn of cancels.values()) fn(true)
+    for (const fn of active.values()) fn(true)
+    pool.disposeAll('kill-sync')
   }
 
-  return { start, cancel, cancelAll, isRunning, logPathFor, rawLogPathFor, removeLogs }
+  /**
+   * 그 대화의 프로세스를 내린다 — 놀고 있으면 지금(stdin을 닫고 유예 뒤 트리 종료), 턴을 도는 중이면 그 턴이 끝날 때
+   * (agent-sessions FR-9의 4). 대화를 끝냈거나 그 workspace를 지웠을 때 부른다. 없는 대화면 아무 일도 없다.
+   */
+  function retire(conversationId: string): void {
+    pool.retire(conversationId)
+  }
+
+  /** 작업 디렉토리가 조건에 맞는 프로세스를 내린다 — 그 repo를 지웠거나 경로·실행 환경을 바꿨다 (FR-9의 4) */
+  function retireCwd(matches: (cwd: string) => boolean): void {
+    pool.retireWhere((info) => matches(info.meta.cwd))
+  }
+
+  /** 지금 떠 있는 세션 프로세스의 수 — 턴을 도는 것(busy)과 다음 턴을 기다리는 것(idle) (spec NFR-4) */
+  function liveSessions(): { busy: number; idle: number } {
+    return pool.count()
+  }
+
+  return { start, cancel, cancelAll, retire, retireCwd, isRunning, liveSessions, logPathFor, rawLogPathFor, removeLogs }
 }
 
 export type RunManager = ReturnType<typeof createRunManager>

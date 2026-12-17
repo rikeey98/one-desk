@@ -8,10 +8,10 @@
  * - `ONE_DESK_REAL_OPENCODE_MODEL`: 예 `opencode/big-pickle`(키 없이 된다 — 분당·일일 한도가 있다. 한도에 닿으면 그 테스트는
  *   실패가 아니라 건너뛴 것으로 남는다).
  * - `ONE_DESK_REAL_OPENCODE_PERMISSION`: 1.x 테스트의 권한(기본 read_only).
- * - `ONE_DESK_REAL_OPENCODE_OUT`: 마지막 run의 원본 줄을 남길 파일.
+ * - `ONE_DESK_REAL_OPENCODE_OUT`: 마지막 턴에 agent가 보낸 줄(JSON-RPC)을 남길 파일.
  *
- * **명령은 손으로 쓰지 않는다** — 실행 서비스가 하는 그대로 `verifyRunnable` → `buildCommand`로 만든다. 그래야 이 테스트가
- * 어댑터의 인자·환경변수·규칙을 실제로 검증한다.
+ * **명령은 손으로 쓰지 않는다** — 앱이 하는 그대로 어댑터의 `openSession`(실행 직전 확인 → `opencode acp`)으로 띄우고 세션에
+ * 한 턴을 맡긴다(`docs/sdlc/agent-sessions/`). 그래야 이 테스트가 어댑터의 인자·환경변수·규칙을 실제로 검증한다.
  *
  * 1.x (2026-10-27 실측, 1.18.30): full은 통과, read_only·edit는 `"*": "deny"`가 MCP 도구(`one-desk_*`)를 모델에게서 지워
  * 실패했다. 같은 날 사용자 결정("one-desk MCP만 허용")으로 `one-desk_*`를 연 뒤 read_only도 `one-desk_list_repos`를 부른다.
@@ -24,8 +24,8 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join, resolve } from 'node:path'
-import { spawn } from 'node:child_process'
 import type { Permission } from '@shared/models'
+import type { RunEventInit } from '@shared/events'
 import { makeTestDb } from '../db/repositories/testing'
 import { createRepoRepository } from '../db/repositories/repo'
 import { createIssueRepository } from '../db/repositories/issue'
@@ -36,9 +36,10 @@ import { createWorkspaceRepository } from '../db/repositories/workspace'
 import { opencodeAdapter } from '../runner/adapters/opencode'
 import { UNVERIFIABLE_REASON } from '../runner/adapters/opencode.verify'
 import type { OpencodeDialect, PreflightResult } from '../runner/types'
-import { terminate } from '../runner/terminate'
+import type { AgentSession, SessionSpec } from '../runner/session/types'
 import { HOST_ENV } from '../wsl/env'
 import { createMcpHost, MCP_SERVER_NAME, type McpHost } from './host'
+import { prepareInTurn } from './turn.testkit'
 
 const ENABLED = process.env['ONE_DESK_REAL_CLI'] === '1'
 const MODEL = process.env['ONE_DESK_REAL_OPENCODE_MODEL'] ?? null
@@ -94,10 +95,10 @@ afterEach(() => {
 })
 
 interface Turn {
-  /** 실행 직전 확인의 결과. 거부되면 run은 띄우지 않는다 */
+  /** 실행 직전 확인의 결과. 거부되면 프로세스를 띄우지 않는다 */
   verified: PreflightResult
   out: string
-  /** 끝까지 돈 도구 이름 — opencode의 tool_use 줄은 이미 끝난 도구를 보고한다 */
+  /** 끝까지 돈(실패하지 않은) 도구 이름 */
   completed: string[]
 }
 
@@ -106,70 +107,65 @@ function limited(out: string): boolean {
   return /provider\.(free-limit|quota)|Free usage limit|FreeUsageLimit/i.test(out)
 }
 
-/** stdout의 첫 오류 줄(`{"type":"error"}`) — 두 방언이 같은 `type`으로 낸다. 없으면 null */
-function errorLineOf(out: string): string | null {
-  for (const line of out.split('\n')) {
-    try {
-      const ev = JSON.parse(line) as { type?: string; error?: unknown }
-      if (ev.type === 'error') return JSON.stringify(ev.error).slice(0, 300)
-    } catch { /* JSON이 아닌 줄 */ }
-  }
-  return null
-}
-
 /**
- * 실행 서비스가 하는 그대로 한 턴을 돌린다 — 실행 직전 확인 → MCP 준비 → `buildCommand`. `project`는 그 작업 디렉토리의
- * `opencode.json`이다(우리 권한을 다시 열려는 남의 설정을 흉내 낸다).
+ * 앱이 하는 그대로 한 턴을 돌린다 — MCP 준비 → `openSession`(실행 직전 확인 → `opencode acp`) → 세션의 한 턴. `project`는 그
+ * 작업 디렉토리의 `opencode.json`이다(우리 권한을 다시 열려는 남의 설정을 흉내 낸다).
  */
 async function runTurn(ctx: TestContext, permission: Permission, prompt: string, project?: unknown): Promise<Turn> {
   if (project) writeFileSync(join(dir, 'opencode.json'), JSON.stringify(project))
-  const verified = await opencodeAdapter.verifyRunnable({
-    executable, cwd: dir, permission, dialect, model: MODEL, effort: null, resumeSessionId: null
-  })
-  if (!verified.ok) return { verified, out: '', completed: [] }
-
   await host.start()
-  const p = await host.prepare({ runId: 'probe', rootRunId: 'probe', workspaceId, permission, agentKind: 'opencode', dialect, env: HOST_ENV })
-  const spec = opencodeAdapter.buildCommand({
-    runId: 'probe', cwd: dir, model: MODEL, effort: null, permission,
-    prompt: '', resumeSessionId: null, executable,
-    mcp: { serverName: MCP_SERVER_NAME, configFile: p.configFile, token: p.token, url: p.url },
-    dialect
-  })
-  let hung = false
-  const out = await new Promise<string>((done) => {
-    const child = spawn(spec.cmd, spec.args, { cwd: dir, env: spec.env })
-    let acc = ''
-    child.stdout.on('data', (c: Buffer) => { acc += c.toString('utf8') })
-    child.stderr.on('data', (c: Buffer) => { acc += c.toString('utf8') })
-    child.stdin.write(prompt)
-    child.stdin.end()
-    // 매달린 run을 트리째 끝낸다 — 살려 두면 임시 폴더를 못 지운다(Windows의 EBUSY)
-    const timer = setTimeout(() => {
-      hung = true
-      terminate(child)
-    }, HANG_MS)
-    child.on('close', () => {
-      clearTimeout(timer)
-      done(acc)
-    })
-  })
-  if (process.env['ONE_DESK_REAL_OPENCODE_OUT']) writeFileSync(process.env['ONE_DESK_REAL_OPENCODE_OUT'], out)
-  if (limited(out)) ctx.skip('무료 모델의 한도에 닿았다 — 이 run은 아무것도 증명하지 못한다')
-  // 1.18.30은 한도에 걸리면 아무것도 찍지 않고 조용히 재시도한다(2026-11-19 실측) — 2.x는 오류 줄을 내고 끝난다
-  if (hung && out.trim() === '') ctx.skip('출력 없이 매달렸다 — 1.x는 모델 한도에 걸리면 조용히 재시도한다. 증명한 것이 없다')
-  // 모델을 부르지 못한 run은 "아무 일도 일어나지 않았다"를 공짜로 통과시킨다(2026-11-20 실측 — provider 인증 401로
-  // 읽기 전용 넷이 초록이었다). 한도가 아닌 오류는 건너뛰지 않고 실패시킨다: 고칠 수 있는 설정 문제다
-  const failure = errorLineOf(out)
-  if (failure) throw new Error(`모델 호출이 실패했다 — 이 run은 아무것도 증명하지 못한다: ${failure}`)
+  const p = await prepareInTurn(host, { runId: 'probe', rootRunId: 'probe', workspaceId, permission, agentKind: 'opencode', dialect, env: HOST_ENV })
+  const spec: SessionSpec = {
+    conversationId: 'probe', instanceId: 'probe', agentKind: 'opencode', executable, env: HOST_ENV, cwd: dir, permission, dialect,
+    model: MODEL, effort: null, resumeSessionId: null,
+    mcp: { serverName: MCP_SERVER_NAME, configFile: p.configFile, token: p.token, url: p.url }
+  }
+  let session: AgentSession
+  try {
+    session = await opencodeAdapter.openSession(spec, { onError: () => {}, killGroup: () => {}, killGroupSync: () => {} })
+  } catch (err) {
+    // 실행 직전 확인이 막았다 — 던진 글이 그 턴의 실패 이유다
+    return { verified: { ok: false, reason: err instanceof Error ? err.message : String(err) }, out: '', completed: [] }
+  }
 
-  const completed = out.split('\n').flatMap((line) => {
-    try {
-      const ev = JSON.parse(line) as { type?: string; part?: { tool?: string; state?: { status?: string } } }
-      return ev.type === 'tool_use' && ev.part?.state?.status === 'completed' && ev.part.tool ? [ev.part.tool] : []
-    } catch { return [] }
+  const raw: string[] = []
+  const events: RunEventInit[] = []
+  const reasons: string[] = []
+  let hung = false
+  // 매달린 턴은 프로세스를 트리째 끝낸다 — 살려 두면 임시 폴더를 못 지운다(Windows의 EBUSY)
+  const timer = setTimeout(() => {
+    hung = true
+    session.dispose('kill')
+  }, HANG_MS)
+  const end = await session.runTurn({ runId: 'probe', prompt, model: MODEL, effort: null }, {
+    rawLine: (line) => { raw.push(line) },
+    event: (e, failureReason) => {
+      events.push(e)
+      if (failureReason && e.type === 'error') reasons.push(e.message)
+    },
+    planUsage: () => {}
   })
-  return { verified, out, completed }
+  clearTimeout(timer)
+  await new Promise<void>((done) => {
+    session.onExit(done)
+    session.dispose('kill')
+  })
+
+  const out = [...raw, ...reasons, end.stderr].join('\n')
+  if (process.env['ONE_DESK_REAL_OPENCODE_OUT']) writeFileSync(process.env['ONE_DESK_REAL_OPENCODE_OUT'], out)
+  if (limited(out)) ctx.skip('무료 모델의 한도에 닿았다 — 이 턴은 아무것도 증명하지 못한다')
+  // 1.18.30은 한도에 걸리면 아무것도 보내지 않고 조용히 재시도한다(2026-11-19 `run` 실측) — 2.x는 오류를 내고 끝난다
+  if (hung && events.length === 0) ctx.skip('아무것도 보내지 않고 매달렸다 — 1.x는 모델 한도에 걸리면 조용히 재시도한다. 증명한 것이 없다')
+  // 모델을 부르지 못한 턴은 "아무 일도 일어나지 않았다"를 공짜로 통과시킨다(2026-11-20 실측 — provider 인증 401로
+  // 읽기 전용 넷이 초록이었다). 한도가 아닌 오류는 건너뛰지 않고 실패시킨다: 고칠 수 있는 설정 문제다
+  const result = events.find((e) => e.type === 'result')
+  const failure = reasons[0] ?? (end.kind === 'died' ? `프로세스가 턴 도중에 끝났다 (종료 코드 ${end.exitCode}): ${end.stderr.slice(0, 300)}` : null)
+    ?? (result?.type === 'result' && result.status === 'failed' ? '턴이 실패로 끝났다' : null)
+  if (failure) throw new Error(`모델 호출이 실패했다 — 이 턴은 아무것도 증명하지 못한다: ${failure}`)
+
+  const names = new Map(events.flatMap((e) => (e.type === 'tool_use' ? [[e.toolUseId, e.name] as const] : [])))
+  const completed = events.flatMap((e) => (e.type === 'tool_result' && e.ok ? [names.get(e.toolUseId) ?? ''] : []))
+  return { verified: { ok: true }, out, completed }
 }
 
 describe.skipIf(!ENABLED)('진짜 opencode CLI', () => {
@@ -179,7 +175,7 @@ describe.skipIf(!ENABLED)('진짜 opencode CLI', () => {
       if (flavor !== 'v1') ctx.skip('1.x 바이너리가 아니다')
       const turn = await runTurn(ctx, V1_PERMISSION, `${MCP_SERVER_NAME}의 list_repos 도구를 불러서 받은 repo 이름만 답해`)
       expect(turn.verified).toEqual({ ok: true })
-      expect(turn.out).toContain(`"tool":"${MCP_SERVER_NAME}_list_repos"`)
+      expect(turn.completed).toContain(`${MCP_SERVER_NAME}_list_repos`)
     }, 180_000)
 
     it(`${V1_PERMISSION}에서 셸은 여전히 막혀 있다 — MCP 키가 bash를 열지 않는다`, async (ctx) => {
@@ -268,5 +264,98 @@ describe.skipIf(!ENABLED)('진짜 opencode CLI', () => {
       expect(turn.completed).toContain(`${MCP_SERVER_NAME}_list_repos`)
       expect(turn.out).toContain('probe-repo-zebra')
     }, 180_000)
+  })
+
+  // ── 대화 동안 떠 있는 프로세스 (agent-sessions FR-2·3·8) — 세 바이너리 모두 ──────
+  describe('세션 — 한 프로세스가 대화를 받는다', () => {
+    const WORD = 'HERON-7731'
+    const isAlive = (pid: number | undefined): boolean => {
+      if (pid === undefined) return false
+      try { process.kill(pid, 0); return true } catch { return false }
+    }
+    const live: AgentSession[] = []
+
+    afterEach(async () => {
+      // 빨개져도 프로세스를 남기지 않는다 — 살려 두면 임시 폴더를 못 지운다(Windows)
+      await Promise.all(live.splice(0).map((session) => new Promise<void>((done) => {
+        session.onExit(done)
+        session.dispose('kill')
+      })))
+    })
+
+    async function open(instanceId: string, resumeSessionId: string | null): Promise<AgentSession> {
+      const spec: SessionSpec = {
+        conversationId: 'probe', instanceId, agentKind: 'opencode', executable, env: HOST_ENV, cwd: dir, dialect,
+        // 확인할 수 없는 2.x(2.0.18)는 전체 허용만 돈다 (opencode-v2 FR-8a)
+        permission: flavor === 'v2-unverifiable' ? 'full' : 'read_only',
+        model: MODEL, effort: null, resumeSessionId, mcp: null
+      }
+      const session = await opencodeAdapter.openSession(spec, { onError: () => {}, killGroup: () => {}, killGroupSync: () => {} })
+      live.push(session)
+      return session
+    }
+
+    /** 한 턴. 답과 세션 id를 돌려준다. 모델을 못 부른 턴은 한도면 건너뛰고 아니면 던진다 */
+    async function ask(ctx: TestContext, session: AgentSession, prompt: string, stopAfterMs?: number) {
+      const events: RunEventInit[] = []
+      const raw: string[] = []
+      const reasons: string[] = []
+      const timer = stopAfterMs === undefined ? null : setTimeout(() => session.interrupt(), stopAfterMs)
+      const end = await session.runTurn({ runId: 'probe', prompt, model: MODEL, effort: null }, {
+        rawLine: (line) => { raw.push(line) },
+        event: (e, failureReason) => {
+          events.push(e)
+          if (failureReason && e.type === 'error') reasons.push(e.message)
+        },
+        planUsage: () => {}
+      })
+      if (timer) clearTimeout(timer)
+      if (limited([...raw, ...reasons, end.stderr].join('\n'))) ctx.skip('무료 모델의 한도에 닿았다 — 이 턴은 아무것도 증명하지 못한다')
+      if (stopAfterMs === undefined && (reasons.length > 0 || end.kind === 'died')) {
+        throw new Error(`모델 호출이 실패했다: ${reasons[0] ?? end.stderr.slice(0, 300)}`)
+      }
+      const result = events.findLast((e) => e.type === 'result')
+      const started = events.find((e) => e.type === 'session')
+      return {
+        end,
+        answer: result?.type === 'result' ? result.resultText : null,
+        sessionId: started?.type === 'session' ? started.sessionId : null
+      }
+    }
+
+    it('두 턴이 한 프로세스에서 돌고 앞 턴을 기억한다 — 멈춰도 그 프로세스가 남고, 내린 뒤에는 새 프로세스가 세션을 잇는다', async (ctx) => {
+      const session = await open('probe-1', null)
+      const first = await ask(ctx, session, `Remember this code word: ${WORD}. Reply with only OK.`)
+      expect(first.end.kind).toBe('reported')
+      const pid = session.pid
+      expect(isAlive(pid)).toBe(true)
+
+      const second = await ask(ctx, session, 'What was the code word? Reply with only the code word.')
+      expect(second.answer).toContain(WORD)
+      expect(session.pid).toBe(pid)
+
+      // 긴 답을 쓰는 도중에 멈춘다 — `session/cancel`에 턴만 끝나고 프로세스는 남는다 (FR-8)
+      const startedAt = Date.now()
+      const stopped = await ask(ctx, session, 'Write a 3000-word essay about herons. Do not use any tools.', 3000)
+      expect(stopped.end.kind).toBe('reported')
+      expect(Date.now() - startedAt).toBeLessThan(20_000)
+      expect(isAlive(pid)).toBe(true)
+      const after = await ask(ctx, session, 'Reply with only the code word again.')
+      expect(after.answer).toContain(WORD)
+      expect(session.pid).toBe(pid)
+
+      // 내린 뒤 — 새 프로세스가 `session/load`로 같은 대화를 잇는다 (FR-2)
+      const sessionId = first.sessionId
+      expect(sessionId).toBeTruthy()
+      await new Promise<void>((done) => {
+        session.onExit(done)
+        session.dispose('graceful')
+      })
+      expect(isAlive(pid)).toBe(false)
+      const resumed = await open('probe-2', sessionId)
+      const recalled = await ask(ctx, resumed, 'What was the code word? Reply with only the code word.')
+      expect(recalled.answer).toContain(WORD)
+      expect(resumed.pid).not.toBe(pid)
+    }, 300_000)
   })
 })

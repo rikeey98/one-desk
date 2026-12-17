@@ -9,6 +9,10 @@ export type RunCli = (input: {
   executable: string
   args: string[]
   timeoutMs?: number
+  /** 띄운 뒤 stdin에 쓰고 닫을 글. 없으면 stdin을 열지 않는다 — claude의 `initialize` 제어 요청이 쓴다 (docs/sdlc/model-picker/ FR-12) */
+  stdin?: string
+  /** 띄울 작업 디렉토리. 없으면 앱의 것이다 */
+  cwd?: string
 }) => Promise<CliOutput>
 
 export interface CliOutput {

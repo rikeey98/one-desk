@@ -19,6 +19,9 @@ export function registerSettingHandlers(core: Core) {
     CHANNELS.settingsSetTerminalShell,
     (_e, path: string | null) => core.settings.setTerminalShell(path)
   )
+  // agent 프로세스의 유지 시간 (docs/sdlc/agent-sessions/ FR-27) — 검증은 core의 저장소가 한다
+  ipcMain.handle(CHANNELS.settingsGetSessionIdleMinutes, () => core.settings.sessionIdleMinutes())
+  ipcMain.handle(CHANNELS.settingsSetSessionIdleMinutes, (_e, minutes: number) => core.settings.setSessionIdleMinutes(minutes))
   // WSL (docs/sdlc/wsl-support/ FR-4·12·27) — core 호출 한 줄씩
   ipcMain.handle(CHANNELS.settingsGetWslClaudePath, () => core.settings.wslClaudePath())
   ipcMain.handle(CHANNELS.settingsSetWslClaudePath, (_e, path: string | null) => core.settings.setWslClaudePath(path))

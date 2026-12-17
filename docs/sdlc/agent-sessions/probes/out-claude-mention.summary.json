@@ -1,0 +1,39 @@
+{
+ "case": "mention",
+ "version": "2.1.330 (Claude Code)",
+ "model": "haiku",
+ "wallMs": 5547,
+ "marks": [
+  {
+   "label": "string @secret.txt",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed"
+  },
+  {
+   "label": "blocks @secret.txt",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed"
+  },
+  {
+   "label": "string @../outside-secret.txt",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed"
+  },
+  {
+   "label": "fullwidth ＠secret.txt",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed"
+  },
+  {
+   "label": "entity &#64;secret.txt",
+   "result": "Failed to authenticate: OAuth session expired and could not be refreshed"
+  }
+ ],
+ "end": {
+  "closedAt": 3398,
+  "exit": {
+   "code": 1,
+   "signal": null,
+   "t": 5530
+  },
+  "killed": false,
+  "msAfterClose": 2132,
+  "stderr": ""
+ }
+}

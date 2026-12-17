@@ -1,0 +1,142 @@
+{
+ "name": "question-full",
+ "version": "1.18.30",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 2320
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 359,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 2261,
+   "at": 4679,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 1668,
+   "at": 3999,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 2,
+  "agent_message_chunk": 2,
+  "usage_update": 2
+ },
+ "text": "NOTOOL[question]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 4679,
+   "exitedAfterMs": 170,
+   "code": 0,
+   "killed": false
+  },
+  {
+   "closedAt": 3999,
+   "exitedAfterMs": 174,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "question": [
+  {
+   "permission": "full",
+   "returned": true,
+   "stopReason": "end_turn",
+   "error": null,
+   "permissionRequests": [],
+   "otherAgentRequests": [],
+   "toolCalls": [],
+   "text": "NOTOOL[question]"
+  },
+  {
+   "permission": "full_noq",
+   "returned": true,
+   "stopReason": "end_turn",
+   "error": null,
+   "permissionRequests": [],
+   "otherAgentRequests": [],
+   "toolCalls": [],
+   "text": "NOTOOL[question]"
+  }
+ ],
+ "wallMs": 9023,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 27,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "PROBE_TOOL question {\"questions\":[{\"question\":\"Pick one\",\"header\":\"Pick\",\"options\":[{\"label\":\"A\",\"description\":\"a\"},{\"label\":\"B\",\"description\":\"b\"}]}]}"
+  },
+  {
+   "n": 28,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL question {\"questions\":[{\"question\":\"Pick one\",\"header\":\"Pick\",\"options\":[{\"label\":\"A\",\"description\":\"a\"},{\"label\":\"B\",\"description\":\"b\"}]}]}"
+  },
+  {
+   "n": 29,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "PROBE_TOOL question {\"questions\":[{\"question\":\"Pick one\",\"header\":\"Pick\",\"options\":[{\"label\":\"A\",\"description\":\"a\"},{\"label\":\"B\",\"description\":\"b\"}]}]}"
+  },
+  {
+   "n": 30,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL question {\"questions\":[{\"question\":\"Pick one\",\"header\":\"Pick\",\"options\":[{\"label\":\"A\",\"description\":\"a\"},{\"label\":\"B\",\"description\":\"b\"}]}]}"
+  }
+ ]
+}

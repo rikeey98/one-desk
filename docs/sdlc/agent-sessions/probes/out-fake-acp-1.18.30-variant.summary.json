@@ -1,0 +1,136 @@
+{
+ "name": "variant",
+ "version": "1.18.30",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 2395
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 359,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 2108,
+   "at": 4517,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 580,
+   "at": 5108,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_message_chunk": 2,
+  "usage_update": 2
+ },
+ "text": "ECHO[hello]ECHO[hello again]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 5111,
+   "exitedAfterMs": 176,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "afterModel": [
+  "model=fake/scripted",
+  "effort=low",
+  "mode=build"
+ ],
+ "effortOption": "effort=low",
+ "paramsDefault": {
+  "model": "scripted",
+  "max_tokens": 8192,
+  "reasoning_effort": "low",
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  }
+ },
+ "setEffort": [
+  "model=fake/scripted",
+  "effort=high",
+  "mode=build"
+ ],
+ "paramsHigh": {
+  "model": "scripted",
+  "max_tokens": 8192,
+  "reasoning_effort": "high",
+  "tool_choice": "auto",
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  }
+ },
+ "wallMs": 5289,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 35,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "hello"
+  },
+  {
+   "n": 36,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 2,
+   "lastUser": "hello"
+  },
+  {
+   "n": 37,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 4,
+   "lastUser": "hello again"
+  }
+ ]
+}

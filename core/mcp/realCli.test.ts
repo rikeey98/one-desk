@@ -22,9 +22,10 @@ import { createMemoRepository } from '../db/repositories/memo'
 import { createRunRepository } from '../db/repositories/run'
 import { createProposalRepository } from '../db/repositories/proposal'
 import { createWorkspaceRepository } from '../db/repositories/workspace'
-import { claudeCodeAdapter } from '../runner/adapters/claudeCode'
+import { claudeSessionCommand } from '../runner/adapters/claudeCode'
 import { HOST_ENV } from '../wsl/env'
 import { createMcpHost, MCP_SERVER_NAME, type McpHost } from './host'
+import { prepareInTurn } from './turn.testkit'
 
 const ENABLED = process.env['ONE_DESK_REAL_CLI'] === '1'
 
@@ -58,14 +59,18 @@ afterEach(() => {
 
 describe.skipIf(!ENABLED)('진짜 claude CLI', () => {
   it('우리 설정 파일로 MCP 서버에 붙고 도구 열두 개를 노출한다', async () => {
-    const p = await host.prepare({ runId: 'probe', rootRunId: 'probe', workspaceId, permission: 'edit', agentKind: 'claude-code', dialect: null, env: HOST_ENV })
-    const { args } = claudeCodeAdapter.buildCommand({
-      runId: 'probe',
+    const p = await prepareInTurn(host, { runId: 'probe', rootRunId: 'probe', workspaceId, permission: 'edit', agentKind: 'claude-code', dialect: null, env: HOST_ENV })
+    // 앱이 띄우는 그대로 — 대화 동안 떠 있는 프로세스의 명령이다(docs/sdlc/agent-sessions/). 지시는 stdin의 메시지 한 줄이고,
+    // 입력을 닫으면 그 턴을 마치고 끝난다
+    const { args } = claudeSessionCommand({
+      conversationId: 'probe',
+      instanceId: 'probe',
+      agentKind: 'claude-code',
+      env: HOST_ENV,
       cwd: dir,
       model: null,
       effort: null,
       permission: 'edit',
-      prompt: '무시',
       resumeSessionId: null,
       executable: 'claude',
       mcp: { serverName: MCP_SERVER_NAME, configFile: p.configFile, token: p.token, url: p.url },
@@ -79,7 +84,7 @@ describe.skipIf(!ENABLED)('진짜 claude CLI', () => {
       const child = spawn('claude', args, { cwd: dir })
       let acc = ''
       child.stdout.on('data', (c: Buffer) => { acc += c.toString('utf8') })
-      child.stdin.write('안녕이라고만 답해')
+      child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: '안녕이라고만 답해' }, parent_tool_use_id: null, session_id: '' })}\n`)
       child.stdin.end()
       child.on('close', () => done(acc))
     })

@@ -20,6 +20,13 @@ const TIMEOUT_MS = 15_000
  * **cwd와 무관하므로 실행 파일마다 캐시한다.** 슬래시 커맨드 캐시가 cwd별인 것과
  * 다르다 — 그쪽은 repo의 커맨드 파일을 훑기 때문이다.
  */
+/**
+ * `provider/model` 모양의 줄만 모델 이름이다 (진짜 2.3.2의 350줄이 전부 이 모양 — 2026-12-17 실측). CLI가 목록 앞뒤에 찍는
+ * 경고·로그 줄이 모델로 목록에 서면, 고른 사람은 실행하고 나서야 틀린 줄 안다.
+ */
+const MODEL_ID = /^[^\s{}"]+\/[^\s{}"]+$/
+export const isModelId = (line: string): boolean => MODEL_ID.test(line)
+
 export function createModelCatalog(run: RunCli) {
   /** 실행 파일 경로 → 목록. 프로세스가 사는 동안만 유지한다 */
   const cache = new Map<string, string[]>()
@@ -36,7 +43,7 @@ export function createModelCatalog(run: RunCli) {
       return stripAnsi(out.stdout)
         .split('\n')
         .map((line) => line.trim())
-        .filter(Boolean)
+        .filter(isModelId)
     } catch {
       return []
     }

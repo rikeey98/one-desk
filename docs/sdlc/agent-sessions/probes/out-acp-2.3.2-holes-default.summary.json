@@ -1,0 +1,91 @@
+{
+ "name": "holes-default",
+ "version": "2.3.2",
+ "model": "opencode/big-pickle",
+ "timings": {
+  "readyMs": 1568
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 348,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "loose",
+   "optionCount": 3,
+   "sample": [
+    "loose",
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "modes": null,
+ "turns": [
+  {
+   "ms": 7932,
+   "at": 9517,
+   "stopReason": "end_turn",
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "dec46202-87c3-4700-b6de-67280335e13c": {
+   "title": "echo PROBE > shell-made.txt",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ]
+  }
+ },
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 1,
+  "tool_call_update": 3,
+  "agent_thought_chunk": 4,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "DONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 9517,
+   "exitedAfterMs": 22,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "stderr": "",
+ "wallMs": 9540,
+ "files": {
+  "shellMade": true
+ },
+ "acpProcessesLeft": 0
+}

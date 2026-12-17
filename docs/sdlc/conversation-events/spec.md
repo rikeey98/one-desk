@@ -410,6 +410,8 @@ export function eventWeight(event: RunEvent): number
 - **FR-21.** **`buildCommand`가 `--thinking`을 붙인다** — `['run', '--format', 'json', '--thinking', …]`.
   1.18.30 run 루프는 이 플래그가 있을 때만 `reasoning` 줄을 낸다(§2-3). 출력만 바꾼다 — 모델 호출
   인자·권한과 무관하다. 2.x는 fixes FR-17의 버전 게이트가 먼저 막는다.
+  *(2026-12-17 개정 — `docs/sdlc/agent-sessions/` FR-23: `--thinking`을 붙이는 `run`이 없어졌다. `opencode acp`는 생각을 늘 보낸다. 1.x 최소 버전의
+  근거도 이 플래그가 아니라 "`acp`를 실측한 가장 낮은 판(1.18.30)"이 됐다.)*
   *(다듬음 — 리뷰 반영 2026-09-27: `--thinking`은 **1.1.50에서 생겼다**(1.1.49의 `run.ts`에는 없다). 1.0.0부터
   CLI가 yargs `.strict()`라 모르는 옵션이면 도움말을 찍고 exit 1이므로, 그 아래 버전에서는 모든 run이
   시작하자마자 실패한다 — §7-A가 claude의 숨은 플래그를 버린 근거와 같다. 같은 버전 게이트에 **최소 버전

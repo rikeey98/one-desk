@@ -61,6 +61,8 @@ intent의 결함 1~5를 고친다. 스키마·이벤트 모델·대화록의 모
 - **FR-12** manager의 판정: 취소 → canceled, 타임아웃 → failed, **종료 코드가 0이 아니거나
   null(신호로 죽음)이면 failed**, 그 밖에는 `reportedStatus ?? 'succeeded'`. 어댑터가
   보고한 succeeded가 비정상 종료를 이기지 못한다.
+  *(2026-12-17 개정 — `docs/sdlc/agent-sessions/` FR-4: 프로세스가 턴이 끝나도 살아 있어 종료 코드가 없다. 턴의 성패는 CLI의 보고이고, 종료 코드는
+  "턴 도중 프로세스가 죽었는가"로만 남는다. 이 FR이 막던 opencode의 합성 succeeded는 합성이 없어져 사라졌다.)*
 - **FR-13** opencode 어댑터가 `{"type":"error"}` 줄을 `RunEvent` `error`로 낸다(메시지는
   `error.data.message` → `error.message` → `error.name` → JSON 순으로 뽑는다). manager는
   실패일 때 errorMessage를 **마지막 error 이벤트의 메시지 → stderr 앞 2000자** 순으로 채운다.
@@ -99,6 +101,8 @@ intent의 결함 1~5를 고친다. 스키마·이벤트 모델·대화록의 모
   `child.kill()`). 다른 OS는 지금대로. 플랫폼은 인자로 주입할 수 있게 해 개발 장비에서 검증한다.
   *(리뷰 반영)* 앱 종료 경로(`cancelAll`)는 taskkill을 **기다린다**(동기) — 비동기면 메인
   프로세스가 끝나며 taskkill도 libuv의 job과 함께 죽어 손자가 남는다(실측).
+  *(2026-12-17 개정 — `docs/sdlc/agent-sessions/` FR-8·FR-10: 취소는 먼저 말로 멈춘다(claude `interrupt`, opencode `session/cancel`). 트리 종료는 5초 안에
+  턴이 끝나지 않을 때와 앱 종료의 길이고, 앱 종료는 놀고 있는 프로세스까지 동기로 끝낸다.)*
 - **FR-19** `readLog`를 비동기로 바꾼다(`fs/promises`). 렌더러 스토어의 `hydrate`는 교체가
   아니라 seq 기준 병합이다(요청 중 push된 이벤트를 지우지 않는다).
 - **FR-20** MCP 브리지는 SSE 본문의 `data:` 줄 중 **요청 id와 같은 id를 가진 JSON-RPC 응답**을

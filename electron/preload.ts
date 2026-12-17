@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { CHANNELS, EVENT_CHANNELS } from '@shared/channels'
 import type { OneDeskClient, Unsubscribe } from '@shared/client'
-import type { Workspace, Repo, Issue, Memo, Run, QueueSnapshot, InboxCounts, McpStatus, PlanUsage, ItemChange, IssueUpdateResult, MemoUpdateResult, Asset, AssetUpdateResult, GlobalRoots, AgentPaths, CommandListResult, AgentStatuses, AgentProbes, AppInfo, ConfigFile, AssetBody, FileSearchResult, ReportData, HomeSummary, FileTreeResult, FileOpenResult, FileSaveResult, FileProbeResult, TerminalSession, TerminalTab, TerminalShellOption, TerminalData, TerminalExit, TerminalShellSetting, WslDistros } from '@shared/models'
+import type { Workspace, Repo, Issue, Memo, Run, QueueSnapshot, InboxCounts, McpStatus, PlanUsage, ItemChange, IssueUpdateResult, MemoUpdateResult, Asset, AssetUpdateResult, GlobalRoots, AgentPaths, CommandListResult, AgentStatuses, AgentProbes, AgentModelChoices, AppInfo, ConfigFile, AssetBody, FileSearchResult, ReportData, HomeSummary, FileTreeResult, FileOpenResult, FileSaveResult, FileProbeResult, TerminalSession, TerminalTab, TerminalShellOption, TerminalData, TerminalExit, TerminalShellSetting, WslDistros } from '@shared/models'
 import type { RunEvent } from '@shared/events'
 import type { HomeConversationPlace, Proposal, Drawing, DrawingSummary, SaveSceneResult, ScheduleFireView, SchedulePreview, ScheduleView } from '@shared/models'
 
@@ -32,6 +32,7 @@ const client: OneDeskClient = {
     checkAgents: (workspaceId) => call<AgentStatuses>(CHANNELS.workspacesCheckAgents, workspaceId),
     probeAgents: (workspaceId, refresh) =>
       call<AgentProbes>(CHANNELS.workspacesProbeAgents, workspaceId, refresh),
+    modelChoices: (workspaceId, cwd) => call<AgentModelChoices>(CHANNELS.workspacesModelChoices, workspaceId, cwd),
     remove: (id) => call<void>(CHANNELS.workspacesRemove, id),
     home: () => call<HomeConversationPlace>(CHANNELS.workspacesHome)
   },
@@ -120,7 +121,9 @@ const client: OneDeskClient = {
     setWslClaudePath: (path) => call<string | null>(CHANNELS.settingsSetWslClaudePath, path),
     wslGlobalRoots: () => call<string[]>(CHANNELS.settingsGetWslGlobalRoots),
     setWslGlobalRoots: (roots) => call<string[]>(CHANNELS.settingsSetWslGlobalRoots, roots),
-    setTerminalShell: (path) => call<TerminalShellSetting>(CHANNELS.settingsSetTerminalShell, path)
+    setTerminalShell: (path) => call<TerminalShellSetting>(CHANNELS.settingsSetTerminalShell, path),
+    sessionIdleMinutes: () => call<number>(CHANNELS.settingsGetSessionIdleMinutes),
+    setSessionIdleMinutes: (minutes) => call<number>(CHANNELS.settingsSetSessionIdleMinutes, minutes)
   },
   wsl: {
     listDistros: () => call<WslDistros>(CHANNELS.wslListDistros)

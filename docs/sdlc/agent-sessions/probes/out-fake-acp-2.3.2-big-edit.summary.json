@@ -1,0 +1,153 @@
+{
+ "name": "big-edit",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1473
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 1016,
+   "at": 2509,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 3600,
+    "outputTokens": 36,
+    "totalTokens": 3636
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "call_fake29": {
+   "name": "read",
+   "title": "read",
+   "kind": "read",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "metadataKeys": [
+    "truncated"
+   ]
+  },
+  "call_fake30": {
+   "name": "edit",
+   "title": "edit",
+   "kind": "edit",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "metadataKeys": [
+    "files",
+    "truncated"
+   ]
+  }
+ },
+ "diffs": [
+  {
+   "path": "<작업 폴더>\\2.3.2-big-edit\\big.txt",
+   "oldTextChars": 304857,
+   "newTextChars": 304856
+  }
+ ],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 2,
+  "tool_call_update": 4,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "DONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 2510,
+   "exitedAfterMs": 25,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "bigFileChars": 304857,
+ "edited": true,
+ "wallMs": 2564,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 27,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nPROBE_TOOL read {\"path\":\"big.txt\"}\nPROBE_TOOL edit {\"path\":\"big.txt\",\"oldString\":\"UNIQUE-ALPHA-LINE\",\"newString\":\"UNIQUE-BETA-LINE\"}\n</message"
+  },
+  {
+   "n": 28,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL read {\"path\":\"big.txt\"}\nPROBE_TOOL edit {\"path\":\"big.txt\",\"oldString\":\"UNIQUE-ALPHA-LINE\",\"newString\":\"UNIQUE-BETA-LINE\"}"
+  },
+  {
+   "n": 29,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 4,
+   "lastUser": "PROBE_TOOL read {\"path\":\"big.txt\"}\nPROBE_TOOL edit {\"path\":\"big.txt\",\"oldString\":\"UNIQUE-ALPHA-LINE\",\"newString\":\"UNIQUE-BETA-LINE\"}"
+  },
+  {
+   "n": 30,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 13,
+   "messages": 6,
+   "lastUser": "PROBE_TOOL read {\"path\":\"big.txt\"}\nPROBE_TOOL edit {\"path\":\"big.txt\",\"oldString\":\"UNIQUE-ALPHA-LINE\",\"newString\":\"UNIQUE-BETA-LINE\"}"
+  }
+ ]
+}

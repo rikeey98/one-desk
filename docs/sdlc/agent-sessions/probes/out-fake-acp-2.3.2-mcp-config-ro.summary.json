@@ -1,0 +1,145 @@
+{
+ "name": "mcp-config-ro",
+ "version": "2.3.2",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 1512
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 349,
+   "sample": [
+    "fake/scripted",
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 501,
+   "at": 2028,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 2400,
+    "outputTokens": 24,
+    "totalTokens": 2424
+   },
+   "error": null
+  },
+  {
+   "ms": 136,
+   "at": 2164,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "call_fake4": {
+   "name": "onedesk_probe_echo",
+   "title": "onedesk_probe_echo",
+   "kind": "other",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "metadataKeys": [
+    "truncated"
+   ]
+  }
+ },
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 1,
+  "tool_call_update": 2,
+  "agent_message_chunk": 2,
+  "usage_update": 2
+ },
+ "text": "NOTOOL[bash|shell]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 2164,
+   "exitedAfterMs": 24,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "mcpAnswer": "DONE",
+ "shellAnswer": "NOTOOL[bash|shell]",
+ "shellMade": false,
+ "wallMs": 2189,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 2,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 2,
+   "lastUser": "Here is the first message of the conversation:\n\n<message>\nPROBE_TOOL onedesk_probe_echo {}\n</message>\n\nReply with only the title."
+  },
+  {
+   "n": 3,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 7,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL onedesk_probe_echo {}"
+  },
+  {
+   "n": 4,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 7,
+   "messages": 4,
+   "lastUser": "PROBE_TOOL onedesk_probe_echo {}"
+  },
+  {
+   "n": 5,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 7,
+   "messages": 6,
+   "lastUser": "PROBE_TOOL bash|shell {\"command\":\"echo PROBE > shell-made.txt\"}"
+  }
+ ]
+}

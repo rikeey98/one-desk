@@ -6,6 +6,7 @@ export const CHANNELS = {
   workspacesUpdatePaths: 'workspaces:updatePaths',
   workspacesCheckAgents: 'workspaces:checkAgents',
   workspacesProbeAgents: 'workspaces:probeAgents',
+  workspacesModelChoices: 'workspaces:modelChoices',
   workspacesRemove: 'workspaces:remove',
   workspacesHome: 'workspaces:home',
   reposList: 'repos:list',
@@ -65,6 +66,9 @@ export const CHANNELS = {
   settingsSetAgentPaths: 'settings:setAgentPaths',
   settingsGetTerminalShell: 'settings:getTerminalShell',
   settingsSetTerminalShell: 'settings:setTerminalShell',
+  /** 노는 agent 프로세스의 유지 시간 (docs/sdlc/agent-sessions/ FR-27) */
+  settingsGetSessionIdleMinutes: 'settings:getSessionIdleMinutes',
+  settingsSetSessionIdleMinutes: 'settings:setSessionIdleMinutes',
   /** WSL (docs/sdlc/wsl-support/ FR-4·12·27) */
   settingsGetWslClaudePath: 'settings:getWslClaudePath',
   settingsSetWslClaudePath: 'settings:setWslClaudePath',

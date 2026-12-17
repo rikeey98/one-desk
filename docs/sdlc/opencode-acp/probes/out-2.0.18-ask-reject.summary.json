@@ -1,0 +1,212 @@
+{
+ "name": "ask-reject",
+ "version": "2.0.18",
+ "exit": 0,
+ "timings": {
+  "initializeMs": 378,
+  "sessionNewMs": 1028,
+  "promptMs": 3854
+ },
+ "agentCapabilities": {
+  "loadSession": true,
+  "mcpCapabilities": {
+   "http": true,
+   "sse": false
+  },
+  "promptCapabilities": {
+   "embeddedContext": true,
+   "image": true
+  },
+  "sessionCapabilities": {
+   "close": {},
+   "delete": {},
+   "fork": {},
+   "list": {},
+   "resume": {}
+  },
+  "_meta": {
+   "opencode/child-session-updates": true
+  }
+ },
+ "authMethods": [
+  "opencode-login"
+ ],
+ "sessionNewKeys": [
+  "sessionId",
+  "configOptions"
+ ],
+ "currentModel": null,
+ "permissionRequests": [
+  {
+   "toolCallId": "8f4af3fb-64a7-4091-bd40-e1019e3ef936",
+   "title": "made.txt",
+   "kind": "edit",
+   "status": "pending",
+   "rawInput": {
+    "files": [
+     {
+      "file": "made.txt",
+      "patch": "Index: made.txt\n===================================================================\n--- made.txt\n+++ made.txt\n@@ -0,0 +1,1 @@\n+hi\n\\ No newline at end of file\n",
+      "status": "added",
+      "additions": 1,
+      "deletions": 0
+     }
+    ],
+    "path": "made.txt",
+    "content": "hi"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "reject_once"
+  },
+  {
+   "toolCallId": "48acf948-c0eb-44e3-bf8b-f937548d1fbd",
+   "title": "seed.txt",
+   "kind": "edit",
+   "status": "pending",
+   "rawInput": {
+    "files": [
+     {
+      "file": "seed.txt",
+      "patch": "Index: seed.txt\n===================================================================\n--- seed.txt\n+++ seed.txt\n@@ -1,3 +1,3 @@\n first line\n-alpha line\n+beta line\n last line\n",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1
+     }
+    ],
+    "path": "seed.txt",
+    "oldString": "alpha",
+    "newString": "beta"
+   },
+   "options": [
+    "allow_once:Allow once",
+    "allow_always:Always allow",
+    "reject_once:Reject"
+   ],
+   "answered": "reject_once"
+  }
+ ],
+ "toolCalls": {
+  "884fb20e-adff-4068-948c-3da81298cb9e": {
+   "title": "echo PROBE > shell-made.txt",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress"
+   ],
+   "rawInput": {
+    "command": "echo PROBE > shell-made.txt",
+    "cwd": "<작업 폴더>\\2.0.18-ask-reject"
+   },
+   "contentTypes": [],
+   "hasRawOutput": false,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\2.0.18-ask-reject"
+    }
+   ]
+  },
+  "d0467701-d0d2-49c1-8e21-f28ade819fbc": {
+   "title": "exit 3",
+   "kind": "execute",
+   "statuses": [
+    "pending",
+    "in_progress"
+   ],
+   "rawInput": {
+    "command": "exit 3",
+    "cwd": "<작업 폴더>\\2.0.18-ask-reject"
+   },
+   "contentTypes": [],
+   "hasRawOutput": false,
+   "locations": [
+    {
+     "path": "<작업 폴더>\\2.0.18-ask-reject"
+    }
+   ]
+  },
+  "8f4af3fb-64a7-4091-bd40-e1019e3ef936": {
+   "title": "write",
+   "kind": "edit",
+   "statuses": [
+    "pending",
+    "in_progress"
+   ],
+   "rawInput": {
+    "path": "made.txt",
+    "content": "hi"
+   },
+   "contentTypes": [],
+   "hasRawOutput": false,
+   "locations": null
+  },
+  "48acf948-c0eb-44e3-bf8b-f937548d1fbd": {
+   "title": "edit",
+   "kind": "edit",
+   "statuses": [
+    "pending",
+    "in_progress"
+   ],
+   "rawInput": {
+    "path": "seed.txt",
+    "oldString": "alpha",
+    "newString": "beta"
+   },
+   "contentTypes": [],
+   "hasRawOutput": false,
+   "locations": null
+  }
+ },
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 4,
+  "tool_call": 4,
+  "tool_call_update": 4
+ },
+ "text": "",
+ "stopReasons": [
+  null
+ ],
+ "otherAgentRequests": [],
+ "diffs": [],
+ "errors": [
+  {
+   "prompt": {
+    "code": -32603,
+    "message": "Internal error: Internal service failure",
+    "data": {
+     "errorName": "PermissionNotFoundError"
+    }
+   }
+  }
+ ],
+ "protocolVersion": 1,
+ "agentInfo": {
+  "name": "OpenCode",
+  "version": "2.0.18"
+ },
+ "commands": [
+  "init",
+  "review"
+ ],
+ "modelCount": null,
+ "modes": null,
+ "configOptions": [
+  "model=opencode/deepseek-v4.1-flash-free",
+  "effort=default",
+  "mode=build"
+ ],
+ "setModel": "ok",
+ "promptResultKeys": null,
+ "finishedBy": "completed",
+ "totalSecs": 5,
+ "files": {
+  "shellMade": false,
+  "made": false,
+  "seedChanged": false
+ },
+ "stderr": ""
+}

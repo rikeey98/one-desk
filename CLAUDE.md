@@ -222,7 +222,7 @@ SKILL.md의 frontmatter는 평문 칸으로 뗀다. 그리고 **창을 닫기 �
 - **답은 마크다운이다** — 원시 HTML은 글자, 링크는 http(s)만, 이미지는 그리지 않고, main도 새 창·
   창 안 탐색·다운로드를 막는다(아래 함정 절).
 - **입력부는 도크 바닥에 고정된 카드 하나다** — 맥락 칩 · 입력칸 · 알약 다섯(agent · 모델 ·
-  effort/variant · 권한 · 작업 디렉토리) · 전송. 도는 턴이 있고 입력이 비었으면 전송이 **중지**가
+  effort/variant · 권한 · 작업 디렉토리 — **지금은 셋이다**: agent·모델·effort가 알약 하나의 풍선으로 모였다, 아래 model-picker 절) · 전송. 도는 턴이 있고 입력이 비었으면 전송이 **중지**가
   된다. 예약(이어 보낸 지시)은 대화록의 버블이 아니라 입력칸 위 칩이다. 대화마다 쓰던 지시가
   남는다 — 대화를 바꾸거나 인박스에 다녀와도.
 - **대화 헤더가 생겼다** — 제목(누르면 이름 바꾸기) · `⋯` 메뉴(이름 바꾸기 · 대화 끝내기) · 부제 ·
@@ -266,13 +266,12 @@ SKILL.md의 frontmatter는 평문 칸으로 뗀다. 그리고 **창을 닫기 �
   때문에 앞이 잘린 턴의 `앞의 기록 N개는 생략했습니다`.
 - **run마다 원본 stdout 줄이 `logs/<runId>/raw.jsonl`에 남는다** — 파서가 좋아지면 지난 대화에 쓸 재료다.
   다시 파싱하는 기능과 읽는 코드는 없다(아래 함정 절).
-- **opencode는 `--thinking`을 늘 붙이고, 그래서 1.1.50 미만을 preflight가 막는다** — 그 플래그가 1.1.50에서
-  생겼고 모르는 옵션이면 CLI가 시작부터 exit 1이다. 같은 이유로 claude의 숨은 `--thinking-display`는 붙이지
-  않는다. **지금 최소 버전은 1.4.0이다** — 아래 함정 절의 "전체 허용의 플래그" 항목.
+- **opencode의 생각은 `acp`가 늘 보낸다** — `--thinking`을 붙이던 길은 없다(agent-sessions). claude의 숨은
+  `--thinking-display`는 붙이지 않는다(모르는 옵션이면 CLI가 시작부터 exit 1이다). **1.x의 최소 버전은 1.18.30이다.**
 - `readLog`는 파일 전체가 아니라 끝에서부터 창만큼 읽고, 렌더러 스토어와 **같은 창**을 본다(아래 함정 절).
 - `e2e/events.e2e.ts`가 가짜 CLI의 `ONE_DESK_FAKE_SCRIPT=events`(claude·opencode 둘 다)로 위 화면과
-  `raw.jsonl`을 검증한다. 가짜 opencode는 `--thinking`이 있을 때만 reasoning 줄을 낸다(실제 run 루프와 같게) —
-  `buildCommand`에서 그 인자를 빼면 e2e가 빨개진다.
+  `raw.jsonl`을 검증한다. 가짜 opencode의 그 시나리오는 `acp` 모드(`fake-opencode-acp.mjs`)가 낸다 —
+  `acpSession.test`의 "events 시나리오"가 세션을 통과시켜 먼저 본다.
 - **리뷰가 남긴 과제 다섯은 spec §9다.** 빈 claude 생각(§9의 1)은 2026-09-27에 "이벤트를 만들지 않는다"로
   정했다. 남은 것 중 둘은 spec의 결정을 다시 정해야 한다 — 화면이 쓰지 않는 Edit `before`의 무게(§9의 2),
   그리고 **`raw.jsonl`이 agent가 읽은 파일 원문(`.env` 같은 것)·생각 서명을 평문으로 무기한 남기는 것**
@@ -398,7 +397,7 @@ WSL run은 전부 시작조차 못 했다** — `wsl.exe -- …`가 인자를 `b
 그룹이 아니라 **세션**째 끝낸다(`pkill -s` — 셸의 `cmd &`·`nohup`·`disown`까지), MCP 브리지는 `cmd.exe` 배치를 걷어내고 Electron을
 interop으로 직접 띄운다(`WSLENV` — 사용자 폴더 이름의 한글·`&^%()`에서 깨지던 것). 같은 시나리오가 **선택 실행 e2e
 `e2e/wsl-real.e2e.ts`**다(`ONE_DESK_REAL_WSL=1`, 배포판은
-`ONE_DESK_REAL_WSL_DISTRO` 기본 `Ubuntu-24.04` — WSL 안의 claude가 로그인돼 있어야 하고 실제 모델을 세 번 부른다. 관찰은
+`ONE_DESK_REAL_WSL_DISTRO` 기본 `Ubuntu-24.04` — WSL 안의 claude가 로그인돼 있어야 하고 실제 모델을 네 번 부른다(2026-12-17부터 — 멈춘 프로세스가 다음 턴을 받는지까지 본다. **멈춘 뒤에도 WSL 안의 claude와 Windows 쪽 브리지는 남는 것이 맞다** — 내려가는 것은 그 턴이 띄운 것과, 앱을 껐을 때의 전부다). 관찰은
 `ONE_DESK_REAL_WSL_OUT`(기본 `e2e/artifacts/wsl-real-<시각>`)에 로그·스크린샷과 함께 남는다. 데이터 폴더 이름은 일부러 적대적이고
 (`홍 a&b^c%PATH%!(x)` — 드라이버의 `dataDirPrefix`), MCP 연결은 답 문구가 아니라 init 줄의 `mcp_servers`로 판정한다). 같은 작업에서 **repo 탭의 저장이 실행
 환경·경로가 바뀌면 CLI 상태를 다시 판정한다**(`SettingsPanel`의 `saveRepo`) — 예전에는 workspace를 고를 때만 물어 WSL 줄이 1분 넘게
@@ -589,20 +588,85 @@ workspace만"을 이 대화 하나에 한해 사용자가 뒤집었다(§8에 �
 
 **OpenCode 2.x CLI를 지원한다** (`docs/sdlc/opencode-v2/`, 2026-11-19). 마이그레이션·IPC 채널 없음. `conversation-fixes` FR-17의 "2.x는
 막는다"를 뒤집었다 — 막은 이유("권한을 강제할 길이 없다")가 실측에서 틀렸다. 지원 범위는 **1.x(1.4.0 이상)와 2.x(2.0.18 이상)** 이고
-3.x와 2.0.17 이하는 preflight가 막는다. agent 종류는 `opencode` 하나 그대로이고 어댑터 안에 **방언**(`OpencodeDialect` — `v1`·`v2`)이
-생겼다: preflight가 버전으로 정해 결과에 싣고, 실행 서비스가 실행 직전 확인·MCP 준비·manager·`buildCommand`에 **필수 값**으로 넘긴다.
+3.x와 2.0.17 이하는 preflight가 막는다(**1.x의 최소는 지금 1.18.30이다** — 아래 agent-sessions 절). agent 종류는 `opencode` 하나 그대로이고 어댑터 안에 **방언**(`OpencodeDialect` — `v1`·`v2`)이
+생겼다: preflight가 버전으로 정해 결과에 싣고, 실행 서비스가 MCP 준비·manager·세션의 명령(`opencodeAcpCommand`)에 **필수 값**으로 넘긴다.
 - **2.x의 권한은 `OPENCODE_CONFIG_CONTENT`의 규칙 목록이다**(`opencodeV2Rules` — 순서가 뜻이고 뒤가 이긴다). 2.x 바이너리에는
-  `OPENCODE_PERMISSION`이라는 글자가 없다. 같은 목록을 **최상위와 `agents.build` 두 자리**에 넣고 run은 늘 `--agent build`다(아래 함정 절).
+  `OPENCODE_PERMISSION`이라는 글자가 없다. 같은 목록을 **최상위와 `agents.build` 두 자리**에 넣고 세션은 늘 `mode=build`다(아래 함정 절).
 - **실행 직전 확인이 긍정 확인이 됐다 — 1.x도.** "ask가 없다"가 아니라 "보낸 권한이 해결된 설정에 그대로 있다"를 본다
   (`opencode.verify.ts`). 버전을 못 읽어 2.x가 1.x 방식으로 뜨려 하면 여기서 막힌다.
 - **`debug agents --standalone`을 모르는 2.x(2.0.18 — 데스크톱 번들의 CLI)는 전체 허용만 돈다.** 그 바이너리에는 "이 run의 환경으로
   해결된 권한"을 묻는 길이 없다. 읽기 전용·편집 허용은 실행 전에 실패하고, 설정 화면의 CLI 상태가 미리 말한다(`AgentProbe.note`).
-- 2.x run은 `run --standalone --format json --thinking --agent build`이고 variant는 `-m model#variant`다. `--auto`를 붙이지 않는다
-  (전체 허용도 규칙의 `* allow`다). MCP 설정 파일은 `mcp.servers.<이름>`에 **`codemode: false`** 다.
-- 줄을 읽는 쪽(`parseLine`·detail)은 방언을 가르지 않고 두 모양을 다 읽는다. 픽스처는 진짜 2.0.18·2.3.2의 출력이다
-  (`core/runner/fixtures/opencode-v2/`, 원본과 실측 스크립트는 `docs/sdlc/opencode-v2/probes/`).
+- 프로세스는 두 방언 모두 `opencode acp` 하나다(agent-sessions) — 모델·variant·agent는 인자가 아니라 프로토콜로 간다. MCP 설정 파일은
+  `mcp.servers.<이름>`에 **`codemode: false`** 다.
+- 읽는 쪽은 ACP 번역기(`core/runner/acp/translate.ts`) 하나이고 세부는 `opencode.detail`이 만든다. 픽스처는 진짜 1.18.30·2.0.18·2.3.2가
+  `acp`로 낸 줄이다(`core/runner/fixtures/opencode-acp/`). `run`의 원본 출력은 `docs/sdlc/opencode-v2/probes/`에 남아 있다.
 - `e2e/opencode-v2.e2e.ts`와 `core/index.test.ts`의 "opencode 2.x"가 가짜 CLI의 2.x 모드로, `ONE_DESK_REAL_CLI=1 pnpm test realOpencode`가
   진짜 CLI로 본다(`ONE_DESK_REAL_OPENCODE_PATH`로 바이너리를 고른다).
+
+**agent 프로세스가 대화 동안 떠 있다** (`docs/sdlc/agent-sessions/`, 2026-12-17 — Orca가 하는 방식). 마이그레이션 없음. 턴마다 CLI를
+띄워 프롬프트를 stdin에 쓰고 닫던 것을 **대화(뿌리 run id)마다 프로세스 하나**로 바꿨다 — claude는 `--input-format stream-json`(stdin에
+사용자 메시지를 한 줄씩), OpenCode는 `opencode acp`(줄 단위 JSON-RPC, `core/runner/acp/`)다. 턴(run 행)·대기열·권한 세 단계·화면은
+그대로이고 **옛 길(`buildCommand`·opencode `run`)은 남기지 않았다**(spec NFR-1). 아래 절들에서 `opencode run`·`--thinking`·
+`--agent build`·`buildCommand`·"run의 프로세스"를 말하는 옛 문장은 이 절과 함정 절의 고친 항목이 이긴다.
+- **턴의 끝은 프로세스 종료가 아니라 CLI의 말이다** — claude는 `result` 줄(백그라운드 작업이 남았으면 그 뒤의 `result`까지 —
+  `background-wait` 그대로), opencode는 `session/prompt`의 응답이다. `run.exit_code`는 턴이 끝날 때 프로세스가 살아 있으면 null이다.
+- **프로세스는 턴이 끝나도 남아 같은 대화의 다음 턴이 다시 쓴다**(`core/runner/session/pool.ts`). 내리는 때: 놀기 시작한 지 유지 시간이
+  지남(설정 앱 탭의 절 `agent 프로세스` — `유지 시간(분)`, `app_setting`의 `agents.session.idleMinutes`, 기본 10 · 0~120 · **0이면 턴이
+  끝날 때마다**) · 노는 것이 넷을 넘음(오래 논 것부터) · 서명이 다른 턴이 옴 · 대화 끝내기 · workspace 삭제 · repo 삭제나 경로·실행 환경
+  변경 · 정기 실행이 낸 턴의 끝. 앱 종료는 도는 것·노는 것 전부를 동기로 트리째 끝낸다.
+- **서명이 다르면 내리고 새로 띄워 세션을 잇는다**(claude `--resume`, opencode `session/load`). 서명은 실행 파일·실행 환경·cwd·권한·MCP
+  범위이고, claude는 모델·effort까지(띄울 때의 인자다), opencode는 방언과 설정 지문까지다(모델·variant는 턴마다
+  `session/set_config_option`으로 맞춘다).
+- **멈추기는 먼저 말로 한다** — claude `interrupt` 제어 요청, opencode `session/cancel`. 5초 안에 턴이 끝나면 프로세스는 남고, 안 끝나면
+  트리 종료다. 화면의 멈추는 자리 셋과 취소가 뿌리에 찍는 규칙은 그대로다.
+- **OpenCode에서 달라진 것**: 1.x의 최소 버전이 1.4.0 → **1.18.30**(그 아래의 `acp`는 본 적이 없다) · 2.x 전체 허용에서 `subagent`·
+  `question` 도구가 빠진다(2.x의 하위 에이전트는 부모 턴이 끝난 뒤에 답해 둘 자리가 없다 — spec FR-7a, 사용자 승인) · `/`로 시작하는
+  지시는 커맨드가 아니라 글자로 간다 · 전체 허용에 붙이던 자동 승인 플래그가 없다(전부 allow라 물을 것이 없고, 그래도 온 권한 물음은
+  거부하고 공지를 남긴다) · 실행 직전 확인(`verifyRunnable`)은 턴마다가 아니라 **프로세스를 띄울 때**다 · 생각·하위 에이전트의 시간은
+  CLI가 아니라 우리 시계로 잰다.
+- **MCP 토큰은 run이 아니라 프로세스의 것이고, 턴이 도는 동안에만 받는다**(spec FR-16) — 노는 프로세스의 토큰은 401이다.
+- 에이전트 현황 패널에 `떠 있는 프로세스 N`(0이면 줄이 없다, `app.info()`의 `liveAgentProcesses`). **노는 프로세스는 메모리(claude 약
+  240 MB, opencode 450~570 MB — 실측)와 작업 디렉토리를 쥔다** — Windows에서는 그동안 탐색기에서 그 repo 폴더의 이름을 바꾸거나 지울 수
+  없다(대화를 끝내거나 유지 시간을 줄이면 풀린다).
+- `e2e/session.e2e.ts`가 가짜 CLI가 답에 적는 pid(`ONE_DESK_FAKE_PID=1`)로 본다 — 같은 대화는 같은 pid, 멈춘 뒤에도 같은 pid, 권한을
+  바꾸면 다른 pid, 유지 시간 0, 대화 끝내기, 앱 종료(놀던 프로세스의 자식까지). 진짜 CLI는 `ONE_DESK_REAL_CLI=1 pnpm test realCli`
+  (`core/runner/session/realCli.test.ts` — 한 프로세스의 두 턴이 앞 턴을 기억하고 멈춰도 프로세스가 남는다)와 `realOpencode`(세
+  바이너리 — 두 턴·멈추기·`session/load`, 읽기 전용 구멍, MCP)다.
+- **재지 않은 것**(spec §6·plan §6): 백그라운드 작업의 남은 수가 0이 된 뒤 뒤따르는 턴이 없는 경우의 5초, ACP에서 `execute`의 안쪽
+  실패 모양, 1.18.30에서 variant를 지정하지 않았을 때 모델에 가는 `low`를 되돌리는 길.
+
+**agent · 모델 · effort를 알약 하나의 풍선에서 고른다 — Orca와 같은 모양** (`docs/sdlc/model-picker/`, 2026-12-17). 마이그레이션 없음.
+입력 카드의 agent 드롭다운 · 모델 입력칸 · effort 드롭다운(variant 입력칸)이 알약 하나(이름 `모델 고르기` — agent 아이콘 · 모델 이름 ·
+고른 effort)가 됐다. 누르면 위로 풍선(`agent와 모델`)이 열린다: 검색 칸(`모델 검색` — 두 agent를 넘는 결과) · 왼쪽 agent 탭 줄 +
+오른쪽 모델 목록(첫 줄은 늘 `기본 모델`) · 바닥의 effort 단계 막대(OpenCode는 `variant` 자유 입력 그대로). 규칙은 순수 함수
+`renderer/modelPicker.ts`, 그리는 것은 `ModelPicker.tsx`다. 설정 화면·정기 실행의 모델 칸(`ModelField`)은 그대로다.
+- **목록은 CLI가 알려 준 것이다** — `workspaces.modelChoices(workspaceId, cwd)`. claude는 세션 모드로 띄워 `initialize` 제어 요청
+  한 줄만 쓰고 닫는다(모델 호출 없음, 약 2.4초 — `core/agent/modelChoices.ts`). 응답의 `models`에 모델마다 받는 effort 단계가 있어
+  막대의 단계가 고른 모델을 따른다. OpenCode는 기존 `opencode models` 캐시다. **그 cwd의 실행 환경에서 묻는다**(WSL repo면 WSL 안의
+  claude). 성공만 기억하고 설정의 `다시 확인`이 비운다.
+- **풍선을 열 때만 부른다 — 그릴 때 부르지 말 것.** claude가 한 번 뜬다(SessionStart 훅까지). `probeAgents`를 하단 줄에 걸지 않는
+  것과 같은 이유다. `ModelPicker.test`의 "열기 전에는 목록을 묻지 않는다"와 `RunPanel.test`가 지킨다.
+- **`initialize` 응답의 `account`(로그인한 계정)는 core 밖으로 나가지 않는다** — `models`만 읽는다. 가짜 CLI가 표식
+  (`FAKE-ACCOUNT-MUST-NOT-LEAK`)을 실어 단위·e2e가 화면과 IPC 결과에 없는지 본다.
+- **목록에 없는 이름도 쓴다** — 검색어와 값이 같은 줄이 없으면 `이 이름 그대로 쓰기` 줄이 선다(agent-setup FR-8). 목록을 못 얻으면
+  까닭을 보이고 claude는 별칭 표(`renderer/models.ts`)를 대신 보인다.
+- **검색으로 다른 agent의 모델을 고르면 그 이름이 이긴다** — agent가 바뀌면 RunPanel의 "그 agent의 workspace 기본 모델" effect가 도는데,
+  방금 고른 것을 ref(`pickedModel`)에 적어 한 번 쓴다. 지우면 화면은 고른 모델인데 실행은 기본 모델로 나간다(`RunPanel.test`의
+  "검색으로 다른 agent의 모델을 고르면…"). agent 탭으로 바꾸면 전처럼 그 agent의 기본값이다.
+- **Esc는 풍선만 닫는다**(`preventDefault` + `stopPropagation` — 도크 Esc 사다리의 맨 안쪽).
+- **도는 턴의 끝줄이 실제 모델을 바로 보인다** — 저장된 관측값 → 흘러온 사용량 이벤트의 모델(`liveModelOf`) → 요청한 이름 순이다.
+  **OpenCode도 실제 모델을 안다**: ACP 세션이 아는 지금 모델(`configOptions`의 `model.currentValue`)을 턴 시작에 세션 id 바로 뒤의
+  사용량 이벤트로 낸다(토큰·비용은 null — manager가 더하는 값이라 0을 실으면 안 된다). `shared/events.ts`의 "opencode는 알 수 없어
+  null"은 옛말이다.
+- **`opencode models`의 출력은 `provider/model` 모양의 줄만 모델이다**(`isModelId` — 진짜 2.3.2의 350줄이 전부 그 모양). 경고·로그
+  줄이 목록에 서지 않는다.
+- **e2e·단위 테스트의 셀렉터가 바뀌었다.** 입력 카드에 `agent`·`모델`·`effort`라는 이름의 칸은 없다. e2e는 `e2e/modelPicker.ts`
+  (`switchAgent`·`pickModel`·`pickEffort`·`modelPill`), 단위 테스트는 `renderer/components/modelPill.testkit.ts`를 쓴다. 알약은
+  **보이는 이름**(`Sonnet 5.5`)을 그리므로 값은 `data-agent`·`data-model`·`data-effort`로 읽는다. RunPanel·Dock·App을 그리는 테스트의
+  가짜 클라이언트에 `workspaces.modelChoices`가 있어야 풍선을 열 수 있다.
+- **가짜 CLI는 지시를 받은 프로세스에서만 `ONE_DESK_ARGS_CAPTURE`를 남긴다** — 뜨자마자 남기던 동안에는 풍선이 띄운 목록 조회
+  (e2e에서는 opencode 자리에도 같은 가짜가 물려 `models`로 뜬다)가 run의 인자를 덮었다(`["models"]`가 남았다 — 전체 e2e가 찾았다).
+- **재지 않은 것**: 진짜 WSL 안의 claude로 목록 묻기(가짜 `wsl.exe`로만 봤다), 진짜 모델을 부른 턴에서의 실제 모델 표시.
 
 ## 환경변수 — Windows에서는 해결됐고, `Workspace.env`는 필요 없다
 
@@ -739,7 +803,7 @@ Playwright의 `getByLabel('본문')`이 부분 일치로 그것까지 잡는다.
 
 **`--output-format stream-json`은 `--verbose` 없이는 실행이 거부된다.** Claude Code 실측 확인.
 
-**Claude Code는 프롬프트를 인자로 줘도 stdin을 읽는다.** 닫지 않으면 3초 대기 후 진행한다. 프로세스를 띄운 뒤 반드시 `stdin.end()`를 부를 것.
+**Claude Code는 프롬프트를 인자로 줘도 stdin을 읽는다.** 닫지 않으면 3초 대기 후 진행한다. **한 번 돌고 끝나는 호출(슬래시 커맨드 probe·`auth status`·`--version`)은 stdin을 닫아 띄운다.** 대화의 프로세스는 반대다 — `--input-format stream-json`으로 띄워 stdin을 열어 두고 사용자 메시지를 한 줄씩 쓴다. 거기서는 닫는 것이 "내려가라"는 말이다(`docs/sdlc/agent-sessions/` FR-25 — 닫으면 도는 턴을 마치고 끝난다). 그 모드의 claude는 **메시지를 받기 전에는 `init`조차 내지 않는다**(2.1.330 실측) — 띄운 직후의 출력을 기다리면 영영 안 온다.
 
 **Dynamic Workflows는 `claude -p`에서 돌지 않는다.** 헤드리스에는 워크플로 도구가 노출되지 않아 `ultracode` 키워드도 `--effort ultracode`도 무력하다(v2.1.226 실측). one-desk가 띄우는 실행에는 해당 없음.
 
@@ -817,17 +881,17 @@ loggedIn: false를 내도 none이다"가 빨개진다. 모델 이름 역시 검�
 `"Not logged in · Please run /login"`). **성공 판정에 `subtype`을 쓰지 말 것** — 어댑터는
 `is_error`를 본다.
 
-**run의 성패는 종료 코드가 어댑터의 보고를 이긴다** (`core/runner/manager.ts`의 순수 함수
-`judgeStatus`, `docs/sdlc/conversation-fixes/` FR-12). 순서가 곧 규칙이다: 취소 → `canceled`,
-타임아웃 → `failed`, 종료 코드가 0이 아니거나 null(신호로 죽음) → `failed`, 그 밖에만
-`reportedStatus ?? 'succeeded'`. 예전에는 보고를 먼저 봐서 **opencode가 `text` 줄마다 합성하는
-succeeded가 exit 1을 이겼다** — 중간 답을 내고 죽은 run이 성공으로 기록됐다. 반대 방향은
-그대로다: exit 0인데 claude가 `is_error`로 실패를 보고하면 보고가 이긴다. **타임아웃은
-`canceled`가 아니다** — 사용자가 누른 취소와 섞이면 인박스에 "대기 중 취소됨"으로 떠 배지에서
-빠진다. 취소와 타임아웃이 겹치면 취소가 이긴다. `manager.test.ts`의 "어댑터가 succeeded를
-보고해도 종료 코드가 0이 아니면 failed다"·"취소가 타임아웃보다, 타임아웃이 종료 코드보다
-먼저다"가 이 순서를 고정한다. 실패 이유(`errorMessage`)는 **어댑터가 인정한 마지막 error
-이벤트 → stderr 앞 2000자** 순이다(아래 "실패 이유는 어댑터가 인정한" 항목).
+**턴의 성패는 CLI의 보고다 — 종료 코드는 "턴 도중에 죽었는가"로만 남는다** (`core/runner/manager.ts`의 순수 함수
+`judgeStatus`, `docs/sdlc/agent-sessions/` FR-4 — `conversation-fixes` FR-12 "종료 코드가 이긴다"를 뒤집었다: 프로세스가 턴이 끝나도
+살아 있어 종료 코드가 없다). 순서가 곧 규칙이다: 취소 → `canceled`, 타임아웃 → `failed`, **턴 도중 프로세스가 죽음**(`TurnEnd.kind === 'died'`)
+→ `failed`, 그 밖에는 세션이 말한 값 → 그 턴의 `result` 이벤트가 말한 값 → `succeeded`. FR-12가 막던 일(opencode가 `text` 줄마다
+합성하던 succeeded가 exit 1을 이긴다)은 합성이 없어져 구조로 사라졌다 — opencode의 끝은 `session/prompt`의 응답이고 `end_turn`만
+성공이다(JSON-RPC 오류, 우리가 멈추지 않았는데 온 `cancelled`, `max_tokens`·`refusal`은 failed이고 이유에 그 값이 선다). claude는 그대로
+`is_error`다. **타임아웃은 `canceled`가 아니다** — 사용자가 누른 취소와 섞이면 인박스에 "대기 중 취소됨"으로 떠 배지에서 빠진다. 취소와
+타임아웃이 겹치면 취소가 이긴다. `run.exit_code`는 턴이 끝날 때 프로세스가 살아 있으면 null이다. `manager.test.ts`의 `judgeStatus`
+describe("턴 도중 죽은 프로세스는 종료 코드가 0이어도 failed다"·"턴이 끝났다는 말을 들었으면 프로세스가 살아 있어도 보고대로다")가
+고정한다. 실패 이유(`errorMessage`)는 **세션이 실패 이유라고 넘긴 마지막 error 이벤트 → stderr 앞 2000자** 순이다(아래 "실패 이유는"
+항목).
 
 **`updatedAt`은 단조 증가해야 낙관적 잠금이 성립한다.** 같은 밀리초 안에 두 번 쓰면 `Date.now()`만으로는 이전 값과 같아져 "그 사이 바뀌었다"를 놓친다. `updateIfUnchanged`의 `buildPatch`는 `Math.max(Date.now(), previousUpdatedAt + 1)`로 반드시 이전 값보다 크게 만든다(`core/db/repositories/issue.ts`·`memo.ts`).
 
@@ -841,11 +905,13 @@ succeeded가 exit 1을 이겼다** — 중간 답을 내고 죽은 run이 성공
 
 **`createWriteStream`의 open은 비동기다 — `error` 리스너가 없으면 앱이 죽는다.** `mkdirSync`가 방금 만든 디렉토리라도 그 사이에 사라질 수 있고, 디스크가 차거나 권한이 막혀도 실패한다. 리스너가 없으면 처리되지 않은 예외가 되어 Electron 메인 프로세스가 통째로 내려간다. `core/runner/logWriter.ts`가 이를 `ErrorSink`로 흘려보내고, 실패한 뒤 `close()`가 매달리지 않게 한다(매달리면 run이 안 끝나 동시 실행 슬롯이 영영 점유된다).
 
+**취소는 먼저 말로 한다 — 트리 종료는 그 말을 듣지 않을 때와 앱 종료의 길이다** (`docs/sdlc/agent-sessions/` FR-8 — `conversation-fixes` FR-18 "취소는 트리 종료"를 좁혔다). 도는 턴의 취소·타임아웃은 claude `interrupt` 제어 요청 / opencode `session/cancel` 알림을 보내고, 5초 안에 턴이 끝나면 **프로세스는 남아 다음 턴을 받는다.** 안 끝나면 아래의 트리 종료로 내리고 다음 턴은 새 프로세스가 세션을 잇는다. 어느 쪽이든 그 턴은 `canceled`다(`interrupt` 뒤의 claude `result`는 `is_error: true`이지만 취소가 이긴다). 프로세스를 내릴 때(유지 시간·서명 변경·대화 끝내기)는 stdin을 닫고 5초를 기다린 뒤 남으면 트리 종료다 — **정리해서 내린 프로세스가 띄워 둔 detached 자식은 남는다**(턴마다 프로세스가 끝나던 때와 같다). `e2e/session.e2e.ts`의 "멈춰도 그 프로세스가 다음 턴을 받는다"가 pid로 본다.
+
 **Windows 취소는 `taskkill /PID <pid> /T /F`로 트리째 죽인다** (`core/runner/terminate.ts`, `docs/sdlc/conversation-fixes/` FR-18). `child.kill()`은 직계만 즉시 강제 종료하므로 Bash 도구가 띄운 손자(dev 서버 등)가 주인 없이 남는다. taskkill이 실패하거나 pid가 없으면(spawn 실패) `child.kill()`로 되돌아가고, Windows 갈래에는 SIGKILL 유예 타이머가 없다(`/F`가 이미 강제다). 플랫폼과 트리 종료 함수는 인자로 주입해 개발 장비에서 두 갈래를 다 본다. **진짜 트리를 죽여 보는 테스트는 손자를 `detached`로 띄워야 한다** — detached가 아닌 손자는 libuv가 부모와 같은 job에 넣어 부모가 죽을 때 같이 죽으므로, 옛 `child.kill()` 코드에서도 테스트가 초록이다(실측). `terminate.test.ts`의 "자식이 띄운 손자 프로세스까지 죽인다"가 그 모양이다.
 
-**앱 종료 경로의 taskkill은 기다려야 한다 — 비동기면 손자가 남는다.** libuv는 detached가 아닌 자식을 "부모가 죽으면 같이 죽는" job에 넣는데 taskkill 자신도 그 자식이다. will-quit의 `core.shutdown()` → `manager.cancelAll()`이 비동기 taskkill만 띄우고 돌아오면 메인 프로세스가 끝나며 taskkill도 함께 죽는다 — 직계 agent는 job 때문에 죽지만, job을 빠져나간 손자(Bash 도구의 dev 서버 등)는 남는다(2026-09-27 실측: 비동기 8/8 생존, 동기 8/8 종료). 그래서 `cancelAll`만 `taskkillTreeSync`를 쓴다. **일반 취소에 동기판을 쓰지 말 것** — 아래 `execFileSync` 함정 그대로 MCP 서버가 멈춘다. `manager.test.ts`의 Windows 전용 테스트 "돌아오기 전에 agent가 띄운 손자까지 죽인다 — 앱이 곧바로 끝나도 남지 않는다"가 **돌아온 순간 손자가 이미 죽어 있는지**로 고정한다(기다려서 확인하면 비동기판도 통과한다).
+**앱 종료 경로의 taskkill은 기다려야 한다 — 비동기면 손자가 남는다.** libuv는 detached가 아닌 자식을 "부모가 죽으면 같이 죽는" job에 넣는데 taskkill 자신도 그 자식이다. will-quit의 `core.shutdown()` → `manager.cancelAll()`이 비동기 taskkill만 띄우고 돌아오면 메인 프로세스가 끝나며 taskkill도 함께 죽는다 — 직계 agent는 job 때문에 죽지만, job을 빠져나간 손자(Bash 도구의 dev 서버 등)는 남는다(2026-09-27 실측: 비동기 8/8 생존, 동기 8/8 종료). 그래서 `cancelAll`만 `taskkillTreeSync`를 쓴다. **`cancelAll`은 도는 턴뿐 아니라 놀고 있는 프로세스까지 끝낸다**(`pool.disposeAll('kill-sync')`, agent-sessions FR-10 — `manager.test`의 "턴을 끝내고 놀고 있는 프로세스의 손자도 돌아오기 전에 죽인다"). **일반 취소에 동기판을 쓰지 말 것** — 아래 `execFileSync` 함정 그대로 MCP 서버가 멈춘다. `manager.test.ts`의 Windows 전용 테스트 "돌아오기 전에 agent가 띄운 손자까지 죽인다 — 앱이 곧바로 끝나도 남지 않는다"가 **돌아온 순간 손자가 이미 죽어 있는지**로 고정한다(기다려서 확인하면 비동기판도 통과한다).
 
-**실패 이유는 어댑터가 인정한 error 이벤트만 된다** (`AgentAdapter.errorEventsAreFailureReasons`). error 이벤트의 뜻이 어댑터마다 다르다: opencode는 json 모드에서 오류를 stdout의 error 줄로만 내고(켠다), claude의 error는 init의 MCP 연결 경고뿐이다(켜지 않는다). 켜면 사내 프록시 환경처럼 MCP 경고가 늘 붙는 곳에서 **다른 이유로 실패한 run이 전부 "MCP 서버에 연결하지 못했습니다"로 기록된다** — stderr의 진짜 원인이 가려진다. spawn 오류(`ENOENT` 등)는 어댑터와 무관하게 늘 실패 이유다. 실행 서비스가 흘리는 `preEvents`의 error(맥락 파일을 못 읽었다는 알림 — run을 실패시키지 않는다)는 후보가 아니다(`manager.test.ts`의 "실행 전에 흘린 error(preEvents)는 실패 이유가 되지 않는다"). 성공한 run에서는 error 이벤트가 있어도 `errorMessage`를 비워 둔다.
+**실패 이유는 세션이 인정한 error 이벤트만 된다** (`TurnSink.event(e, failureReason)`의 둘째 인자 — 예전의 `AgentAdapter.errorEventsAreFailureReasons`). error 이벤트의 뜻이 agent마다 다르다: opencode 세션은 JSON-RPC 오류와 `end_turn`이 아닌 `stopReason`을 error 이벤트로 내며 실패 이유로 넘기고, claude의 error는 init의 MCP 연결 경고뿐이라 넘기지 않는다. 넘기면 사내 프록시 환경처럼 MCP 경고가 늘 붙는 곳에서 **다른 이유로 실패한 run이 전부 "MCP 서버에 연결하지 못했습니다"로 기록된다** — stderr의 진짜 원인이 가려진다. spawn 오류(`ENOENT` 등)는 어댑터와 무관하게 늘 실패 이유다. 실행 서비스가 흘리는 `preEvents`의 error(맥락 파일을 못 읽었다는 알림 — run을 실패시키지 않는다)는 후보가 아니다(`manager.test.ts`의 "실행 전에 흘린 error(preEvents)는 실패 이유가 되지 않는다"). 성공한 run에서는 error 이벤트가 있어도 `errorMessage`를 비워 둔다.
 
 **Windows에서 가짜 CLI는 spawn조차 되지 않는다 — run은 `start()`가 resolve되기도 전에 끝난다.** 픽스처가 `.mjs`라 Windows가 직접 실행하지 못해 spawn이 즉시 실패하고, `markFinished`와 그에 딸린 `onRunUpdate`(인박스 push, asset 재스캔)가 **`await core.execution.start(...)` 안에서 이미 다 지나간다.** 그래서 두 가지가 따라온다. 첫째, run 상태는 항상 `failed`다 — `core/index.test.ts`의 run 테스트들이 `succeeded`가 아니라 `endedAt`만 보는 이유다. 둘째, **`start()` 뒤에 만든 파일은 그 run의 재스캔이 영영 못 본다** — "실행 중에 생긴 파일"을 흉내내려면 run을 띄우기 **전에** 써 둬야 한다. macOS에서는 가짜 CLI가 실제로 100ms쯤 돌아 순서가 늘 맞아떨어지므로 **로컬은 초록인데 릴리스 CI만 깨진다**(v0.7.0·v0.7.1 릴리스 빌드가 이것으로 연속해서 깨졌다). 로컬에서 재현하려면 `ONE_DESK_AGENT_PATH`를 없는 경로로 주면 된다.
 
@@ -948,8 +1014,12 @@ junction/심링크가 밖을 가리키는 것을 못 막는다. `..` 검사 테�
 agent 기본값 → 프로젝트 최상위 `permissions` → 환경변수 최상위 → **프로젝트 `agents.<id>.permissions`** → 환경변수 `agents.<id>` →
 agent 꼬리다. 그래서 환경변수의 최상위에만 `* deny`를 넣으면 프로젝트의 `agents.build.permissions: [shell allow]`가 그 뒤에 붙어 셸이
 열리고, `default_agent`로 다른 agent를 지정하면 우리 규칙이 없는 agent로 돈다(둘 다 파일이 만들어지는 것까지 실측). `opencodeV2Config`의
-`agents.build`를 빼거나 `buildCommand`의 `--agent build`를 빼면 `permission.test`·`opencode.command.test`·가짜 CLI(exit 2)·
-`realOpencode`의 3·4번이 빨개진다. 조용히 깨지는 것 여섯. (1) **규칙의 `ask`와 좁힌 resource는 샌다** — `* * ask` 아래에서 `exit 3`이 묻지
+`agents.build`를 빼거나 세션의 `mode=build`(`session/new`·`session/load` 뒤에 **늘** 보내는 `session/set_config_option` — agent-sessions
+FR-13. 예전의 `--agent build`다)를 빼면 `permission.test`·`acpSession.test`의 "세션을 연 뒤 mode=build를 보내고 나서야 프롬프트를 보낸다"·가짜 CLI(exit 2)·`realOpencode`의
+3·4번이 빨개진다. 조용히 깨지는 것 여섯 — **(2)·(5)·(6)의 `run` 이야기는 지금 이렇게 읽는다**: 프로세스는 `acp`라 `--standalone`이 필요한 것은
+조회(`auth list`·`models`·`debug agents`)뿐이고, 없는 세션은 `session/load`가 거부하며(`api session.get`으로 미리 보지 않는다), 줄의 모양은
+ACP의 것이다(호출 id `toolCallId`, 세부는 `rawOutput.metadata` **한 겹**). `verifiable`도 턴마다가 아니라 프로세스를 띄울 때와 설정 지문이
+바뀌었을 때 다시 읽는다. (1) **규칙의 `ask`와 좁힌 resource는 샌다** — `* * ask` 아래에서 `exit 3`이 묻지
 않고 실행됐다(셸이 명령에서 resource를 못 뽑으면 볼 규칙이 없다). action 전체를 `deny`하면 도구가 모델에게서 사라진다 — 그래서
 `OpencodeRule`의 타입에 `ask`가 없고 resource가 리터럴 `'*'`다. (2) **`--standalone`을 빼면 2.x가 백그라운드 서비스를 띄우고 남긴다** —
 run뿐 아니라 `auth list`·`models`·`debug agents`·`api`도 그렇다(`--version`만 무관). 서비스에 붙은 조회는 **서비스가 뜰 때의 환경**으로
@@ -966,7 +1036,7 @@ run뿐 아니라 `auth list`·`models`·`debug agents`·`api`도 그렇다(`--ve
 (`opencode/*`)은 계정 단위 한도가 있다: 2.x는 오류 줄을 내고 끝나지만 **1.18.30은 아무것도 찍지 않고 매달린다**.
 
 **지원 범위 밖의 OpenCode는 preflight가 막는다 — 권한 정책이 조용히 무시될 수 있다** (`docs/sdlc/conversation-fixes/` FR-17, 범위는
-`docs/sdlc/opencode-v2/` FR-1: 1.x는 1.4.0 이상, 2.x는 2.0.18 이상, 3.x는 막는다. 아래의 "2.x를 막는다"는 그 범위 밖의 이야기로 읽는다). 데스크톱 번들의 `opencode-cli.exe` 2.0.18을 경로로 주면 `--variant`가 없고 바이너리에 `OPENCODE_PERMISSION` 문자열조차 없다 — **읽기 전용 run이 파일을 고칠 수 있다.** 그래서 preflight가 `--version` 첫 줄의 major를 보고 2 이상이면 거부한다(명시 경로와 PATH 탐색이 합류한 뒤, `.cmd` 거부 다음 — 한쪽 갈래에만 두면 다른 쪽으로 샌다). 버전을 못 읽으면 막지 않는다(게이트 전의 동작). 판정은 (경로, 크기, mtime)으로 **프로미스째** 캐시해 동시에 들어온 조회도 프로세스를 한 번만 띄운다. **못 읽은 판정(실패·시간 초과)은 캐시에서 뺀다** — 통과(fail-open)가 굳으면 Windows 백신이 새 바이너리의 첫 실행을 붙잡은 한 번의 시간 초과가 앱이 사는 동안 2.x 차단을 꺼 둔다. 되살리면 `opencode.version.test.ts`의 "못 읽은 판정은 캐시하지 않는다"가 빨개진다. **`--version`을 띄울 때도 stdin을 닫고 `agentCommand`를 거친다** — 닫지 않으면 stdin을 기다리는 CLI가 5초 타임아웃까지 매달리고, 런처 없이는 가짜 CLI(`.mjs`)가 Windows에서 뜨지 않는다. e2e에서는 두 agent가 모두 가짜 CLI에 물려 있어 설정 화면이 열리면 `node fake-claude.mjs --version`이 한 번 돈다 — 기본 시나리오를 찍으므로(버전이 아니다) 통과하고, `ONE_DESK_FAKE_DELAY_MS`만큼 첫 `checkAgents`가 늦어지며, `ONE_DESK_*_CAPTURE`를 세운 테스트라면 그 파일을 덮는다. **가짜 CLI가 `--version`에 버전 문자열을 찍게 "고치지" 말 것** — 2.x 모양이면 게이트가 e2e의 opencode 실행을 전부 막는다. 2.0.18의 `--version` 출력 형식은 실측하지 않았다 — 파서가 받는 것은 첫 줄의 `[opencode ]v?X.Y.Z`뿐이라 형식이 다르면 "못 읽음 → 통과"로 게이트가 무력해진다.
+`docs/sdlc/opencode-v2/` FR-1과 agent-sessions FR-23: 1.x는 **1.18.30 이상**, 2.x는 2.0.18 이상, 3.x는 막는다. 아래의 "2.x를 막는다"는 그 범위 밖의 이야기로 읽는다). 데스크톱 번들의 `opencode-cli.exe` 2.0.18을 경로로 주면 `--variant`가 없고 바이너리에 `OPENCODE_PERMISSION` 문자열조차 없다 — **읽기 전용 run이 파일을 고칠 수 있다.** 그래서 preflight가 `--version` 첫 줄의 major를 보고 2 이상이면 거부한다(명시 경로와 PATH 탐색이 합류한 뒤, `.cmd` 거부 다음 — 한쪽 갈래에만 두면 다른 쪽으로 샌다). 버전을 못 읽으면 막지 않는다(게이트 전의 동작). 판정은 (경로, 크기, mtime)으로 **프로미스째** 캐시해 동시에 들어온 조회도 프로세스를 한 번만 띄운다. **못 읽은 판정(실패·시간 초과)은 캐시에서 뺀다** — 통과(fail-open)가 굳으면 Windows 백신이 새 바이너리의 첫 실행을 붙잡은 한 번의 시간 초과가 앱이 사는 동안 2.x 차단을 꺼 둔다. 되살리면 `opencode.version.test.ts`의 "못 읽은 판정은 캐시하지 않는다"가 빨개진다. **`--version`을 띄울 때도 stdin을 닫고 `agentCommand`를 거친다** — 닫지 않으면 stdin을 기다리는 CLI가 5초 타임아웃까지 매달리고, 런처 없이는 가짜 CLI(`.mjs`)가 Windows에서 뜨지 않는다. e2e에서는 두 agent가 모두 가짜 CLI에 물려 있어 설정 화면이 열리면 `node fake-claude.mjs --version`이 한 번 돈다 — 기본 시나리오를 찍으므로(버전이 아니다) 통과하고, `ONE_DESK_FAKE_DELAY_MS`만큼 첫 `checkAgents`가 늦어지며, `ONE_DESK_*_CAPTURE`를 세운 테스트라면 그 파일을 덮는다. **가짜 CLI가 `--version`에 버전 문자열을 찍게 "고치지" 말 것** — 2.x 모양이면 게이트가 e2e의 opencode 실행을 전부 막는다. 2.0.18의 `--version` 출력 형식은 실측하지 않았다 — 파서가 받는 것은 첫 줄의 `[opencode ]v?X.Y.Z`뿐이라 형식이 다르면 "못 읽음 → 통과"로 게이트가 무력해진다.
 
 **`agentCommand`는 실행 환경(`ProcessEnvSpec`)을 필수로 받는다 — 선택으로 되돌리지 말 것** (`docs/sdlc/wsl-support/` FR-9).
 WSL repo의 프로세스는 `wsl.exe -d <distro>` 안에서 떠야 하는데, 선택이면 호출 자리 하나만 빠뜨려도 조용히 컴파일되고 그
@@ -1081,18 +1151,23 @@ Electron이 node가 아니라 앱으로 뜬다. `configFile.test`의 "WSL 서버
 3단계에서 이것을 잡았다 — 로컬 재현은 `pnpm install --ignore-scripts`로 돌아 사본이 생기지 않았다. **CI를 재현할 때는 설치 스크립트를
 켠다.** 로컬에 docker가 없으면 이미지를 받아 사용자 네임스페이스 + chroot로 돌린다(spec §3).
 
-**OpenCode 전체 허용의 플래그는 `--auto`가 아니라 `--dangerously-skip-permissions`다** (2026-10-02). `--auto`는
-1.18.0에서 생긴 별칭이라 1.4.0~1.17.x는 모르는 옵션으로 보고 **이유 한 줄 없이 도움말만** 찍고 exit 1로 끝난다 —
-편집 허용으로 잘 되던 대화가 전체 허용으로 바꾸는 순간 "opencode run [message..]"로 실패했다. 옛 이름은 1.4.0에서
-생겨 1.18.x에도 남아 있다(1.3.17의 `run.ts`에는 자동 승인 플래그가 아예 없다). 그래서 최소 버전(`MIN_SUPPORTED`)이
-1.1.50에서 1.4.0으로 올랐다. **`buildCommand`에 옵션을 더하면 그 옵션이 생긴 버전을 소스 태그에서 확인하고
-최소 버전을 다시 볼 것** — 도움말만 찍히는 실패는 앱의 실패 이유(stderr 앞 2000자)에 원인이 남지 않는다.
+**OpenCode에 붙이는 인자는 `acp` 하나다 — 옵션을 더하면 그 옵션이 생긴 버전을 소스 태그에서 확인한다** (agent-sessions FR-23). 예전의 `run`은
+옵션 때문에 두 번 깨졌다: `--thinking`(1.1.50에서 생겼다)과 전체 허용의 `--auto`(1.18.0에서 생긴 별칭 — 1.4.0~1.17.x는 모르는 옵션으로
+보고 **이유 한 줄 없이 도움말만** 찍고 exit 1로 끝났다). 지금은 전체 허용에 자동 승인 플래그가 없다 — 권한 환경이 전부 allow라 물을
+것이 없고, 그래도 `session/request_permission`이 오면 세션이 거부로 답하고 공지를 남긴다(FR-15). 최소 버전(`MIN_SUPPORTED`)은 **1.18.30**이다
+— 그 아래에서 `acp`의 응답 모양을 본 적이 없다. 내리려면 그 바이너리로 `realOpencode` 묶음을 돌린다.
 
-**OpenCode의 `tool_use`는 이미 끝난 도구를 보고한다.** `part.state.status`가 `completed`이고 출력까지 함께 온다(그래서 한 줄이 `tool_use`와 `tool_result` 두 이벤트가 된다). 그 대가로 **전체 설계 §553의 "쓰기 도구 호출을 감지하면 원본을 복사한다"가 OpenCode에서는 성립하지 않는다** — 복사할 시점에 원본이 이미 없다. diff 뷰어 설계에서 정면으로 다뤄야 한다. edit의 줄 번호 hunk는 이제 `metadata.filediff.patch`로 받지만 파일 원본 전체는 여전히 없다(아래 `filediff` 항목).
+**OpenCode의 도구는 ACP에서 시작과 끝이 따로 온다 — 그래도 편집 전 원본은 방언마다 다르다.** `tool_call`(pending) → `tool_call_update`(`in_progress` → `completed`·`failed`)이고 번역기(`core/runner/acp/translate.ts`)가 `tool_use`·`tool_result` 두 이벤트로 옮긴다. 도구 이름은 첫 `tool_call`에만 있다(2.x는 `name`, 1.x는 그때의 `title` — 뒤의 `title`은 명령·파일 이름으로 바뀐다). 편집의 `content`에 든 `oldText`는 **2.x는 파일 전체, 1.x는 바꾼 글자뿐**이라(실측) 이전 내용(`before`)은 2.x에서만 싣는다 — 전체 설계 §553의 "쓰기 도구 호출을 감지하면 원본을 복사한다"는 여전히 앱이 하지 않는다. `run`이 내던 "이미 끝난 도구 한 줄"은 없다.
 
-**OpenCode에는 claude의 `result` 같은 종료 이벤트가 없다.** 스트림이 그냥 끝난다. 그래서 어댑터가 `text` 줄마다 `result`를 함께 내고 `RunManager`가 덮어써 마지막 것이 남는다. `text`에서 `result`를 빼면 `resultText`가 영영 null이 되는데, run은 종료 코드 0이라 **성공으로 끝나고 결과만 비어 보인다.** 그 합성 result는 `status: 'succeeded'`를 싣지만 성패를 정하지 못한다 — 종료 코드가 이긴다(위 `judgeStatus` 항목). 오류는 json 모드에서 stderr가 아니라 stdout의 `{"type":"error"}` 줄로 오고, 어댑터가 그것을 error 이벤트로 낸다(메시지는 `error.data.message` → `error.message` → `error.name` → JSON 순). 1.18.30의 `run`은 error 줄을 낸 run을 `--attach`가 아니면 항상 exit 1로 끝낸다(바이너리 확인).
+**OpenCode 턴의 끝은 `session/prompt`의 응답이다 — 글 조각은 번역기가 모아 답으로 만든다** (agent-sessions FR-3·FR-20). `agent_message_chunk`를 메시지마다 이어 붙여 `text` 이벤트로 내고, 응답이 오면 마지막 글이 `result`의 `resultText`가 된다. 예전의 `run`에는 끝을 알리는 줄이 없어 `text` 줄마다 `result`를 합성했다 — 그 합성과 "종료 코드가 이긴다"는 같이 없어졌다(위 `judgeStatus` 항목). 오류는 JSON-RPC 오류(예: 무료 모델의 한도)로 오고 그 `message`가 실패 이유다. **준비(`initialize` → `session/new`·`session/load` → 2.x의 `mode=build`)는 첫 턴 안에서 한다** — MCP 토큰이 턴이 도는 동안에만 살아 있어서다. `session/load`는 지난 대화를 `session/update`로 다시 흘리므로, 프롬프트를 보내기 전에 온 update는 로그에도 화면에도 쓰지 않는다.
 
-**같은 대화의 두 턴은 동시에 뜨면 안 된다** — `claude --resume`은 이전 프로세스가 끝나야 한다. `RunQueue`의 `groupKey`가 막고 있다.
+**같은 대화의 두 턴은 동시에 돌면 안 된다** — 한 프로세스가 대화 하나를 받고, 세션의 `runTurn`은 한 번에 하나다. `RunQueue`의 `groupKey`(대화의 뿌리 run id)가 막고 풀(`session/pool.ts`)이 한 번 더 지킨다. 예전의 이유(`claude --resume`은 이전 프로세스가 끝나야 한다)는 서명이 바뀌어 다시 띄울 때만 남았다.
+
+**agent 프로세스의 수명에 딸린 것은 run이 아니라 프로세스에 맨다 — 턴에 매면 둘째 턴부터 깨진다** (`docs/sdlc/agent-sessions/` FR-16·16a·26a). 조용히 깨지는 다섯. (1) **MCP 토큰·설정 파일은 프로세스를 띄울 때 만들고 내릴 때 폐기한다** — 설정 파일은 CLI가 뜰 때 한 번 읽는다. 토큰은 죽은 채로 태어나 `host.beginTurn`이 열고 `endTurn`이 닫는다: 노는 프로세스의 토큰은 401이고, `RunContext.runId`는 지금 도는 턴의 것이다(`propose_issue`가 적는다). 테스트는 `core/mcp/turn.testkit.ts`의 `prepareInTurn`을 쓴다 — `host.prepare`만 부르면 모든 도구 호출이 401이다. (2) **claude의 `result.total_cost_usd`와 `modelUsage`는 프로세스가 뜬 뒤의 누적이다**(2.1.330 실측) — 세션이 앞 턴까지의 값을 빼고 싣는다. 그대로 적으면 둘째 턴부터 비용이 부푼다. (3) **준비의 실패는 "시작하지 못한 턴"이 아니라 "시작한 뒤 곧바로 실패한 턴"이다** — MCP 준비·WSL pidfile·opencode의 실행 직전 확인이 대기열에 넣기 전이 아니라 프로세스를 띄우는 순간으로 옮겨 왔다. 실행 파일 확인(preflight)만 대기열 앞이다. (4) **서명의 재료와 대화 id·`retireAfterTurn`은 타입에서 필수다** — 선택이면 한 자리를 빠뜨려도 컴파일되고 그 길만 턴마다 새로 띄우거나 정기 실행의 프로세스가 다음 회차까지 논다. claude의 모델·effort는 서명이고(바꾸면 약 3초를 들여 다시 띄운다) opencode의 것은 서명이 아니다. (5) **턴 밖에 온 줄은 어느 run의 로그에도 쓰지 않는다** — 턴 밖의 `result`만 `onError`로 한 줄 남긴다.
+
+**가짜 CLI는 진짜가 하는 말만 한다 — 가짜 opencode는 `run`을 exit 2로 거부한다** (`core/runner/fixtures/`, agent-sessions NFR-3). `fake-claude.mjs`는 두 가지로 돈다: 인자에 `--input-format stream-json`이 있으면 세션 모드(메시지 한 줄마다 시나리오를 한 번 돌고 프로세스는 남는다, `interrupt`에 답한다, 메시지 전에는 `init`도 내지 않는다), 없으면 뜨자마자 한 번 돌고 끝난다 — **그 예전 모드는 지우지 말 것**: 슬래시 커맨드 probe와 인증 확인이 지금도 그렇게 띄운다. 두 모드의 줄은 한 글자도 다르지 않다(`fixtures.test`). `fake-opencode.mjs`는 조회(`--version`·`debug`·`auth list`·`models`)와 갈래 나누기이고 대화는 `fake-opencode-acp.mjs`다 — **테스트가 가짜를 다른 폴더로 복사할 때는 둘을 같이 복사한다**(정적 import라 하나만 있으면 `--version`조차 죽는다 — `index.test`의 `withV2`). 가짜 acp는 진짜와 뜻이 다른 호출(2.x에서 `mode=build` 없는 프롬프트, 권한 환경 없는 세션, `mcpServers`를 준 `session/new`, 파일·터미널 능력을 켠 `initialize`)을 exit 2로 끝낸다 — 받아 주게 "고치지" 말 것. `ONE_DESK_FAKE_PID=1`은 답 끝에 ` pid:<n>`을, `ONE_DESK_FAKE_CHILD=1`(claude 세션 모드)은 detached 자식을 띄우고 ` child:<n>`을 붙인다. **e2e에서 자식을 띄운 프로세스를 앱이 떠 있는 동안 정리해서 내리지 말 것**(대화 끝내기·유지 시간 0) — 고아가 된 자식이 Electron의 출력 파이프(Playwright가 쥔 것)를 물려받아 `app.close()`가 끝나지 않는다(실측, `session.e2e`가 그래서 두 시나리오로 갈려 있다).
+
+
 
 **`root_run_id`를 NOT NULL로 "고치지" 말 것** — SQLite에서 그러려면 테이블을 다시 만들어야 하고, 그 `DROP TABLE run`이 `run_context_item`의 cascade를 태워 모든 맥락 기록을 지운다. 마이그레이션의 `PRAGMA foreign_keys=OFF`는 트랜잭션 안이라 무시된다.
 
@@ -1433,6 +1508,9 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/issue-flow/` | 이슈 흐름 — intent·spec·plan. 새 대화의 작업 디렉토리가 이슈의 repo를 따르는 규칙(spec FR-1~4, 구현됨), 대화를 끝낼 때 이슈 완료 묻기·MCP 쓰기 범위·agent의 이슈 정리 제안(§(B) 이후, 아직 구현하지 않음), 뒤집은 결정과 우려(§6) |
 | `docs/sdlc/background-wait/` | 답을 낸 뒤 백그라운드 작업을 기다리는 턴 — spec. claude -p가 `result` 뒤에도 프로세스를 붙잡는 실측(§0), 이유를 보여 주기만 하는 결정(§2·§3), 재지 않은 것(§0) |
 | `docs/sdlc/opencode-v2/` | OpenCode 2.x CLI 지원 — intent·spec·plan과 `probes/`(실측 스크립트·원본 출력). 2.x의 권한 통로와 규칙이 붙는 순서(spec 0-1 — 구멍 둘과 막는 방법), action 이름과 `ask`가 새는 실측(0-2), 줄 모양(0-3), 2.0.18과 다른 점과 확인할 길이 없는 이유(0-5), 방언과 긍정 확인(§2), 규칙·두 자리·agent 고정·확인(FR-4~9), 확인할 수 없는 바이너리는 전체 허용만(FR-8a·§5의 4 — 사용자 결정). plan에 0단계 실측·변이 표·완료 증명 |
+| `docs/sdlc/opencode-acp/` | `opencode acp` 첫 실측 — intent와 `probes/`. Orca가 OpenCode를 띄우는 방식, ACP가 주는 것, 권한 물음이 빠짐없이 오는가·편집 전 내용·세 버전의 차이. **구현 없음** |
+| `docs/sdlc/agent-sessions/` | 대화마다 떠 있는 agent 프로세스(claude는 stream-json 입력, OpenCode는 `acp`) — intent·spec·plan과 `probes/`. claude 양방향 모드 실측(spec §0-1·§0-2 — `init`은 입력 뒤·턴마다, `@`는 여전히 권한 밖에서 펼친다, 비용은 프로세스 누적, `interrupt` 뒤 프로세스가 산다), acp 실측(§0-3·§0-4 — 취소·`session/load`·MCP·프로젝트 `default_agent` 구멍과 `mode=build`, 2.x의 하위 에이전트는 턴 밖에서 답한다, 2.x는 떠 있는 채 설정을 다시 읽는다), `probes/fake-model-server.cjs`(모델만 가짜로 바꿔 로그인·한도 없이 진짜 CLI를 돌린다), 서명과 상태(§2), 턴의 끝·성패(FR-3·4), 멈추기·내리기·앱 종료(FR-8~10), 권한과 MCP 토큰의 턴 게이트(FR-12~17), ACP 번역(FR-20), 뒤집는 결정(§5), 우려(§6), 기본값을 고른 결정(§7). plan §6에 단계별 구현 기록·변이 표·진짜 CLI 확인 |
+| `docs/sdlc/model-picker/` | agent · 모델 · effort 풍선(Orca와 같은 모양) — spec. Orca에서 본 것(§0), claude `initialize`로 모델 목록을 얻는 실측(§2), 알약 하나와 풍선(FR-1~9), 목록의 출처와 열 때만 묻는 이유·계정 정보(FR-10~13), 도는 턴의 실제 모델(FR-14·15), 뒤집은 결정(§5), 우려(§6), 변이와 완료 증명(§7) |
 | `docs/backlog.md` | **백로그** — 설계를 바꾸지 않고 할 수 있는데 아직 손대지 않은 작업. 착수하면 `docs/sdlc/<기능>/`로 뗀다 |
 | `docs/ideas.md` | **아이디어 창고** — 하기로 정하지 않은 생각을 던져 두는 곳. 할 일이 아니다. 꺼내 쓰면 백로그나 `docs/sdlc/`로 옮기고 지운다 |
 | `docs/windows-setup.md` | **Windows 개발 환경 이관 가이드** — 빌드 도구(VS 2022 고정), 앱 데이터 옮기기와 경로 재지정(§4), Windows에서 다르게 도는 것(§5), git이 안 실어 나르는 것(§6) |

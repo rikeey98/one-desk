@@ -1,0 +1,128 @@
+{
+ "name": "subagent-slow",
+ "version": "1.18.30",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 2440
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 359,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 11684,
+   "at": 14135,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "call_fake25": {
+   "name": null,
+   "title": "slow child",
+   "kind": "think",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ],
+   "metadataKeys": [
+    "parentSessionId",
+    "sessionId",
+    "model",
+    "truncated"
+   ]
+  }
+ },
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 1,
+  "tool_call_update": 3,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "DONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 29150,
+   "exitedAfterMs": 168,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "slowChild": {
+  "promptReturnedAt": 14135,
+  "stopReason": "end_turn",
+  "updatesAfterTurn": {},
+  "modelRequestsAfterTurn": []
+ },
+ "wallMs": 29319,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 23,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "PROBE_TOOL task {\"description\":\"slow child\",\"prompt\":\"PROBE_SLOW 8000\",\"subagent_type\":\"general\"}"
+  },
+  {
+   "n": 24,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 2,
+   "lastUser": "PROBE_TOOL task {\"description\":\"slow child\",\"prompt\":\"PROBE_SLOW 8000\",\"subagent_type\":\"general\"}"
+  },
+  {
+   "n": 25,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 2,
+   "lastUser": "PROBE_SLOW 8000"
+  },
+  {
+   "n": 26,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 4,
+   "lastUser": "PROBE_TOOL task {\"description\":\"slow child\",\"prompt\":\"PROBE_SLOW 8000\",\"subagent_type\":\"general\"}"
+  }
+ ]
+}

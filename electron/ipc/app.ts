@@ -9,7 +9,7 @@ import type { Windows } from './index'
 export function registerAppHandlers(core: Core, windows: Windows) {
   // 버전은 electron의 것이라 core가 모른다 — 여기서 합친다(경계 규칙 1).
   ipcMain.handle(CHANNELS.appInfo, (): AppInfo => ({
-    ...core.paths(), version: app.getVersion()
+    ...core.paths(), version: app.getVersion(), liveAgentProcesses: core.liveAgentProcesses()
   }))
   // 대상을 실제 경로로 바꾸는 판정은 core의 순수 함수가 한다. 정해진 둘 밖의 값은
   // 거기서 던진다 — 렌더러가 임의 경로를 열 수 없어야 한다(spec NFR-3).

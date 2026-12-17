@@ -25,6 +25,9 @@ export function registerWorkspaceHandlers(core: Core) {
   ipcMain.handle(CHANNELS.workspacesProbeAgents, (_e, workspaceId: string, refresh?: boolean) =>
     core.workspaces.probeAgents(workspaceId, refresh)
   )
+  ipcMain.handle(CHANNELS.workspacesModelChoices, (_e, workspaceId: string, cwd: string) =>
+    core.workspaces.modelChoices(workspaceId, cwd)
+  )
   ipcMain.handle(CHANNELS.workspacesRemove, (_e, id: string) => core.workspaces.remove(id))
   ipcMain.handle(CHANNELS.workspacesHome, () => core.workspaces.home())
 }

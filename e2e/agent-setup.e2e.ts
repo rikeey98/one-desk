@@ -4,13 +4,14 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { launchApp } from './driver'
 import { waitConvStatus } from './dock'
+import { modelPill, pickEffort } from './modelPicker'
 
 /**
  * agent 준비 상태와 실행 조건의 IPC 왕복 (docs/sdlc/agent-setup/).
  *
  * 단위 테스트는 가짜 client와 가짜 spec으로 도므로, 채널 이름·preload 한 줄·핸들러가
  * 어긋나도 전부 초록이다. 그리고 **어댑터가 조립한 인자가 실제로 CLI까지 닿는지**는
- * `buildCommand`의 반환값만 보는 단위 테스트로는 영영 알 수 없다 — manager나
+ * 어댑터가 만든 명령의 반환값만 보는 단위 테스트로는 영영 알 수 없다 — manager나
  * execution이 중간에서 값을 떨어뜨려도 각 계층이 자기 몫만 맞으면 다 통과한다.
  */
 describe('agent 준비 상태', () => {
@@ -69,9 +70,9 @@ describe('agent 준비 상태', () => {
     await page.getByRole('button', { name: '기본값 저장', exact: true }).click()
 
     await ws.click()
-    const runModel = page.getByLabel('모델', { exact: true })
+    const runModel = modelPill(page)
     await runModel.waitFor({ state: 'visible', timeout: 10_000 })
-    await expect.poll(() => runModel.inputValue(), { timeout: 10_000 }).toBe('claude-made-up-9')
+    await expect.poll(() => runModel.getAttribute('data-model'), { timeout: 10_000 }).toBe('claude-made-up-9')
   })
 })
 
@@ -97,7 +98,7 @@ describe('effort', () => {
       .waitFor({ state: 'visible', timeout: 10_000 })
 
     // 실행 패널에서 그 run에만 적용되는 값으로 고른다.
-    await page.getByLabel('effort', { exact: true }).selectOption('xhigh')
+    await pickEffort(page, 'xhigh')
     await page.getByPlaceholder(/무엇을 시킬지/).fill('아무거나')
     await page.getByRole('button', { name: '실행', exact: true }).click()
 

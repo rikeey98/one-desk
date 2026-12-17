@@ -23,11 +23,10 @@ repo 하나를 고르지 않고 workspace 전체를 두고 여는 대화. 기간
   필요하면 repo들을 claude의 `--add-dir`로 얹는다.
 - workspace끼리 가로지르는 것(회사 + 개인)은 반대 — workspace가 데이터를 가르는 유일한 경계다.
 
-## 대화 내내 떠 있는 agent 프로세스 — 2026-11-16
+## 백그라운드 작업이 남은 턴에서 다음 지시 받기 — 2026-12-17
 
-지금은 지시마다 claude를 새로 띄우고 앞의 것이 끝나야 다음 것을 띄운다. 그래서 agent가 백그라운드 작업을
-돌려 두면 그것이 끝날 때까지 다음 지시가 막힌다(`docs/sdlc/background-wait/`). 일반 Claude Code는 창이
-열려 있어 바로 다음 말을 걸 수 있다.
+대화마다 프로세스가 떠 있게 됐지만(`docs/sdlc/agent-sessions/`) agent가 백그라운드 작업을 돌려 두면 여전히 그것이 끝날 때까지 그
+턴이 열려 있다(`background-wait` — 사용자 결정). 일반 Claude Code는 바로 다음 말을 걸 수 있다.
 
-- 안: 대화마다 프로세스 하나를 `--input-format stream-json`으로 띄워 두고 지시를 stdin으로 넣는다.
-- 걸리는 것: run = 프로세스 하나라는 전제(성패 판정·슬롯·취소·`reapStale`)가 전부 바뀐다.
+- 안: `result`에서 턴을 끝내고 다음 지시를 받는다 — 나중에 오는 "시키지 않은 답"을 둘 자리(사용자 지시 없는 턴)를 정해야 한다
+  (agent-sessions spec §7의 2).

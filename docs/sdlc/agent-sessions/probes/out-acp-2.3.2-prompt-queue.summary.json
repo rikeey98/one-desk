@@ -1,0 +1,109 @@
+{
+ "name": "prompt-queue",
+ "version": "2.3.2",
+ "model": "opencode/big-pickle",
+ "timings": {
+  "readyMs": 1586
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 348,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "effort",
+   "type": "select",
+   "current": "default",
+   "optionCount": 4,
+   "sample": [
+    "low",
+    "medium",
+    "high",
+    "default"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "modes": null,
+ "turns": [
+  {
+   "ms": 2,
+   "at": 4691,
+   "stopReason": null,
+   "error": {
+    "code": -32603,
+    "message": "Internal error: Session already has an active ACP prompt: ses_d823af1f7ffewk3eQMJQo4x3lo",
+    "data": {
+     "service": "session"
+    }
+   }
+  },
+  {
+   "ms": 3156,
+   "at": 4756,
+   "stopReason": "end_turn",
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "updateKinds": {
+  "available_commands_update": 1,
+  "agent_thought_chunk": 4,
+  "agent_message_chunk": 1,
+  "usage_update": 1
+ },
+ "text": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40\nFIRST-DONE",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 4756,
+   "exitedAfterMs": 24,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "queue": {
+  "first": {
+   "at": 4756,
+   "stopReason": "end_turn",
+   "error": null
+  },
+  "second": {
+   "at": 4691,
+   "stopReason": null,
+   "error": {
+    "code": -32603,
+    "message": "Internal error: Session already has an active ACP prompt: ses_d823af1f7ffewk3eQMJQo4x3lo",
+    "data": {
+     "service": "session"
+    }
+   }
+  },
+  "textTail": "\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40\nFIRST-DONE"
+ },
+ "stderr": "",
+ "wallMs": 4780,
+ "files": {
+  "shellMade": false
+ },
+ "acpProcessesLeft": 0
+}

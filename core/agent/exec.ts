@@ -11,17 +11,19 @@ const DEFAULT_TIMEOUT_MS = 10_000
  * 명령을 한 번 띄워 출력을 모두 모은다. **던지지 않는다** — 띄우지 못한 것도
  * 시간이 초과된 것도 `failure`에 담아 돌려준다.
  */
-const runVia = (launchOf: (executable: string, args: readonly string[]) => Launch): RunCli => (input) => {
+const runVia = (launchOf: (executable: string, args: readonly string[], cwd: string | undefined) => Launch): RunCli => (input) => {
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
   return new Promise<CliOutput>((resolve) => {
     let child
     try {
-      const launch = launchOf(input.executable, input.args)
+      const launch = launchOf(input.executable, input.args, input.cwd)
       child = spawn(launch.cmd, launch.args, {
+        // WSL 갈래는 cwd를 `--cd`로 넘기고 여기는 비어 온다(wrapForEnv)
+        cwd: launch.cwd,
         // run과 같은 환경 — 리눅스 패키지에서는 사용자의 LD_LIBRARY_PATH가 돌아온다(linux-launch-env)
         env: userProcessEnv(process.env),
-        stdio: ['ignore', 'pipe', 'pipe']
+        stdio: [input.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
       })
     } catch (err) {
       // .cmd처럼 spawn이 동기로 던지는 경우(EINVAL). 아직 치울 것이 없다.
@@ -44,6 +46,12 @@ const runVia = (launchOf: (executable: string, args: readonly string[]) => Launc
       child.kill('SIGKILL')
       settle({ code: null, stdout, stderr, failure: `${timeoutMs}ms 안에 끝나지 않았습니다` })
     }, timeoutMs)
+
+    if (input.stdin !== undefined && child.stdin) {
+      // 받기 전에 끝난 프로세스에 쓰면 EPIPE가 온다 — 리스너가 없으면 메인 프로세스가 죽는다. 결과는 close가 말한다
+      child.stdin.on('error', () => {})
+      child.stdin.end(input.stdin)
+    }
 
     child.stdout?.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
     child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
@@ -70,7 +78,7 @@ const runVia = (launchOf: (executable: string, args: readonly string[]) => Launc
  * 모르므로, 환경이 다른 CLI에는 환경을 미리 묶은 RunCli를 넘긴다. `runCli`는 host에 묶인 것이다.
  */
 export const runCliIn = (env: ProcessEnvSpec): RunCli =>
-  runVia((executable, args) => agentCommand(env, executable, args))
+  runVia((executable, args, cwd) => agentCommand(env, executable, args, cwd === undefined ? {} : { cwd }))
 
 /**
  * WSL 안의 짧은 조회 — preflight의 `test -x`·`bash -lc 'command -v claude'`, distro 홈의 `sh -c 'echo $HOME'`. **agent CLI가
@@ -78,7 +86,7 @@ export const runCliIn = (env: ProcessEnvSpec): RunCli =>
  * 필요한 PATH를 이미 `bash -lc`로 읽는다. wslpath·kill·git과 같은 자리다 — `wrapForEnv`를 직접 탄다.
  */
 export const runQueryIn = (env: ProcessEnvSpec): RunCli =>
-  runVia((executable, args) => wrapForEnv(env, executable, args, {}))
+  runVia((executable, args, cwd) => wrapForEnv(env, executable, args, cwd === undefined ? {} : { cwd }))
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err)

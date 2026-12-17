@@ -44,6 +44,8 @@
 
 ### ⑤ 입력 카드
 
+- *(2026-12-17 — `docs/sdlc/model-picker/`가 아래 FR-5의 알약 다섯을 셋으로 줄였다: agent · 모델 · effort/variant가 알약 하나의
+  풍선으로 모였다. "값만 보인다"는 그대로다.)*
 - **FR-5** 알약 다섯(agent · 모델 · effort/variant · 권한 · 작업 디렉토리)이 **값만** 보인다 — `pill-name` 접두사를 뺀다. 빈 값의
   이름이 종류를 말한다: effort 드롭다운의 빈 항목은 `effort 기본값`(`EFFORT_OPTIONS` 한 표 — 설정 화면도 같은 글자), variant
   placeholder는 `variant 기본값`, 모델 칸은 `compact` 모드에서 placeholder `모델 기본값`이고 이름(`모델`)은 `sr-only`로 남아

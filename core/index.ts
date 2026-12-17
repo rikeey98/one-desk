@@ -14,6 +14,7 @@ import { readAssetBody } from './assets/body'
 import { createCommandService } from './commands/service'
 import { createAgentProbeService } from './agent/service'
 import { createModelCatalog } from './agent/models'
+import { createModelChoiceCatalog } from './agent/modelChoices'
 import { checkAuth } from './agent/auth'
 import { runCli, runCliIn, runQueryIn } from './agent/exec'
 import { probeCommands } from './commands/probe'
@@ -51,13 +52,14 @@ import { createConfigFiles } from './app/configFiles'
 import { listDistros } from './wsl/distros'
 import { folderStartOf } from './wsl/folderStart'
 import { isWslUnc, parseWslPath } from '@shared/wslPath'
+import { pathKey } from '@shared/repoPath'
 import { killSession, killSessionSync } from './wsl/kill'
 import { LAUNCHER_FILE } from './wsl/launch'
 import type { AgentDefaults } from './runner/agentPath'
 import type { PreflightResult } from './runner/types'
 import { findVscodeExecutable, newWindowArgs } from './editor/vscodeLaunch'
 import { vscodeFolderUrl } from './editor/vscodeUrl'
-import type { AgentProbes, AgentStatuses } from '@shared/models'
+import type { AgentModelChoices, AgentProbes, AgentStatuses, ModelChoices } from '@shared/models'
 import { createSettingRepository } from './db/repositories/setting'
 import { createRunQueue } from './runner/queue'
 import { createMcpHost } from './mcp/host'
@@ -408,6 +410,14 @@ export function createCore(opts: CoreOptions) {
    * 모델 목록 조회. 실행 파일마다 캐시하므로 설정 화면과 실행 패널이 나눠 쓴다.
    */
   const modelCatalog = createModelCatalog(runCli)
+  /**
+   * 모델 피커의 목록 (docs/sdlc/model-picker/ FR-10). opencode의 이름은 위 캐시를 그대로 쓰고, claude는 `initialize` 제어
+   * 요청으로 묻는다 — 실행 환경을 묶은 통로(`runCliIn`)라 WSL repo면 WSL 안의 claude가 답한다.
+   */
+  const modelChoices = createModelChoiceCatalog({
+    run: runCliIn,
+    listNames: (kind, executable, dialect) => modelCatalog.list(kind, executable, dialect)
+  })
 
   /**
    * 준비 상태의 느린 칸들 (docs/sdlc/agent-setup/).
@@ -458,8 +468,17 @@ export function createCore(opts: CoreOptions) {
     onPlanUsage: (usage) => {
       planUsage = usage
       emitter.emit(PLAN_USAGE, usage)
-    }
+    },
+    // 대화마다 프로세스가 턴 사이에 남는다 (docs/sdlc/agent-sessions/ FR-9·27). 턴이 끝날 때마다 묻는다 — 설정을 바꾸면 다음에
+    // 끝나는 턴부터 따른다(이미 놀고 있는 프로세스의 타이머는 그대로다)
+    sessionIdleMs: () => settings.sessionIdleMinutes() * 60_000
   })
+
+  /** 그 경로를 작업 디렉토리로 떠 있는 agent 프로세스를 내린다 — repo를 지웠거나 경로·실행 환경을 바꿨다 (agent-sessions FR-9의 4) */
+  const retireSessionsAt = (path: string): void => {
+    const key = pathKey(path)
+    manager.retireCwd((cwd) => pathKey(cwd) === key)
+  }
 
   /**
    * `@` 파일 참조 (docs/sdlc/input-triggers/). 피커의 검색과 보낼 때의 해석이 **같은 서비스**다 —
@@ -530,10 +549,6 @@ export function createCore(opts: CoreOptions) {
     home: { workspaceId: homeWorkspaceId, cwd: homeCwd },
     // 설정 화면·probe와 같은 판정이다 (wsl-support FR-7·13)
     resolveExecutable: (agentKind, workspaceId, cwd) => preflightFor(agentKind, workspaceId, cwd),
-    verifyRunnable: async (agentKind, input) => {
-      const adapter = adapters[agentKind]
-      return adapter.verifyRunnable ? adapter.verifyRunnable(input) : { ok: true }
-    },
     onRunUpdate: (run) => {
       emitter.emit(RUN_UPDATE, run)
       // 종료·취소·확인 표시가 전부 이 경로를 지난다.
@@ -648,6 +663,8 @@ export function createCore(opts: CoreOptions) {
         }
         const result = workspaces.remove(id)
         for (const repo of owned) terminal.killRepo(repo.id)
+        // 그 workspace의 대화에 매인 agent 프로세스도 내린다 — 도는 턴은 위에서 멈췄다 (agent-sessions FR-9의 4)
+        for (const root of new Set(ownedRuns.map((run) => run.rootRunId ?? run.id))) manager.retire(root)
         void manager.removeLogs(runIds)
         return result
       },
@@ -695,11 +712,38 @@ export function createCore(opts: CoreOptions) {
         if (refresh) {
           wslPreflight.clear()
           modelCatalog.refresh()
+          modelChoices.refresh()
           // 첫 repo만이 아니다 — 실행 패널에서 다른 repo를 골랐으면 그 cwd의 옛 실패가
           // 남는다(docs/sdlc/command-cache-auth/ FR-1). 비우기만 하고 띄우지는 않는다.
           for (const repo of repos.list(workspaceId)) commands.invalidate(repo.path)
         }
         return agentProbes.probeAgents(workspaceId)
+      },
+
+      /**
+       * 모델 피커의 목록 — 두 agent의 것을 함께 (docs/sdlc/model-picker/ FR-10·11).
+       *
+       * **피커를 열 때만 부른다.** claude는 프로세스를 한 번 띄우므로(모델 호출은 없다) 늘 떠 있는 입력 카드가 그릴 때마다
+       * 부르면 안 된다 — `probeAgents`를 하단 줄에 걸지 않는 것과 같은 이유다. 실행 파일 해석은 실행과 같은 길
+       * (`preflightFor`)이라, WSL repo의 OpenCode처럼 실행이 막는 조합은 여기서도 까닭과 함께 빈 목록이다.
+       * **던지지 않는다** — 목록이 없어도 칸은 쓸 수 있다.
+       */
+      async modelChoices(workspaceId: string, cwd: string): Promise<AgentModelChoices> {
+        const none = (error: string): ModelChoices => ({ models: [], cliDefault: null, error })
+        const one = async (kind: AgentKind): Promise<ModelChoices> => {
+          try {
+            if (cwd === '') return none('작업 디렉토리를 고르면 목록을 불러옵니다.')
+            const pre = await preflightFor(kind, workspaceId, cwd)
+            if (!pre.ok || !pre.executable) return none(pre.reason ?? '실행 파일을 찾을 수 없습니다')
+            return await modelChoices.choices({
+              kind, executable: pre.executable, dialect: pre.dialect ?? null, env: envOfCwd(workspaceId, cwd), cwd
+            })
+          } catch (err) {
+            return none(`모델 목록을 조회하지 못했습니다 (${err instanceof Error ? err.message : String(err)})`)
+          }
+        }
+        const [claude, opencode] = await Promise.all([one('claude-code'), one('opencode')])
+        return { 'claude-code': claude, opencode }
       }
     },
     commands,
@@ -740,10 +784,13 @@ export function createCore(opts: CoreOptions) {
 
       /** 지운 repo의 셸을 끝낸다 (terminal-spec FR-10) */
       remove(id: string) {
-        let workspaceId: string | null = null
-        try { workspaceId = repos.get(id).workspaceId } catch (err) { if (!(err instanceof NotFoundError)) throw err }
+        let removed: Repo | null = null
+        try { removed = repos.get(id) } catch (err) { if (!(err instanceof NotFoundError)) throw err }
+        const workspaceId = removed?.workspaceId ?? null
         const result = repos.remove(id)
         terminal.killRepo(id)
+        // 그 폴더에서 떠 있는 agent 프로세스도 내린다 — 남으면 지운 repo의 폴더를 붙잡는다 (agent-sessions FR-9의 4)
+        if (removed) retireSessionsAt(removed.path)
         // 그 repo를 쓰던 정기 실행을 끈다 — 지우지 않는다 (scheduled-runs FR-21). 외래키가 repo_id를 null로 만들었다
         if (workspaceId !== null) schedules.disableMissingRepo(workspaceId)
         return result
@@ -811,6 +858,9 @@ export function createCore(opts: CoreOptions) {
           terminal.killRepo(updated.id)
           commands.invalidate(updated.path)
         }
+        // 옛 경로·옛 환경에서 떠 있는 agent 프로세스를 내린다 — 다음 턴은 새 자리에서 새로 뜬다 (agent-sessions FR-9의 4).
+        // 서명(cwd·실행 환경)이 달라 어차피 다시 뜨지만, 그 대화에 다음 턴이 없으면 옛 폴더를 유지 시간만큼 붙잡는다
+        if (updated.agentEnv !== before.agentEnv || updated.path !== before.path) retireSessionsAt(before.path)
         if (updated.path !== before.path) {
           // 옛 경로에서 계속 돌면 칸의 repo와 셸의 디렉토리가 갈린다 (terminal-spec FR-10)
           terminal.killRepo(updated.id)
@@ -866,6 +916,12 @@ export function createCore(opts: CoreOptions) {
         settings.setTerminalShell(trimmed === '' ? null : trimmed)
         return this.terminalShell()
       },
+
+      /** 노는 agent 프로세스의 유지 시간(분) (agent-sessions FR-27). 0이면 턴이 끝나는 대로 내린다 */
+      sessionIdleMinutes: (): number => settings.sessionIdleMinutes(),
+
+      /** 검증은 저장소가 한다 — 범위 밖이면 던진다. 지금 놀고 있는 프로세스는 건드리지 않는다 */
+      setSessionIdleMinutes: (minutes: number): number => settings.setSessionIdleMinutes(minutes),
 
       /** CLI 기본 경로 — workspace가 비워 둔 agent에 쓴다 (`docs/sdlc/agent-path-default/`). */
       agentPaths: (): AgentPaths => settings.agentPaths(),
@@ -957,6 +1013,15 @@ export function createCore(opts: CoreOptions) {
     paths: (): AppPaths => ({ dataDir: opts.dataDir, dbFile, logDir }),
 
     /**
+     * 지금 떠 있는 agent 프로세스의 수 — 턴을 도는 것과 다음 턴을 기다리는 것 (agent-sessions FR-28). 에이전트 현황 패널이 열 때
+     * 한 번 읽는다. push하지 않는다.
+     */
+    liveAgentProcesses(): number {
+      const live = manager.liveSessions()
+      return live.busy + live.idle
+    },
+
+    /**
      * 에이전트 현황 패널의 설정 파일 (docs/sdlc/agent-status/ FR-6~9). 렌더러는 (종류, repo id)만 넘긴다 — `pathOf`가 그것을
      * 검증해 경로로 바꾸고, 여는 것은 electron이다(`paths`·`reveal.ts`와 같은 구조).
      */
@@ -1011,6 +1076,8 @@ export function createCore(opts: CoreOptions) {
       /** 대화를 끝낸다. 확인도 겸하므로 배지에서 내려간다 (spec FR-12). */
       close(rootRunId: string): Run {
         const closed = runs.close(rootRunId)
+        // 끝낸 대화의 agent 프로세스를 내린다 — 놀고 있으면 지금, 도는 턴이 있으면 그 턴 뒤에 (agent-sessions FR-9의 4)
+        manager.retire(rootRunId)
         emitter.emit(RUN_UPDATE, closed)
         emitInbox()
         return closed

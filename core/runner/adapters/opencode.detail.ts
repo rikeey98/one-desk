@@ -9,7 +9,7 @@
  * 파싱 실패로 run을 죽이지도 않는다 — detail이 없을 뿐 요약과 출력은 그대로 남는다.
  */
 
-import { isCount, type NoticeKind, type PatchHunk, type ToolDetail } from '@shared/events'
+import { isCount, type NoticeKind, type PatchHunk, type ToolDetail, type ToolEffect } from '@shared/events'
 import { capEditFiles, type EditFileInput } from './common'
 
 /** 공지 이벤트의 payload. 어댑터가 runId·at·messageId를 얹는다 */
@@ -132,6 +132,24 @@ function search(count: unknown, unit: 'matches' | 'files', truncated: unknown): 
 }
 
 /** 도구 입력의 파일 경로 — 1.x는 `filePath`, 2.x는 `path`다 (opencode-v2 spec FR-15). 없으면 null */
+/**
+ * 도구 이름 → 효과. **소문자다** — claude는 `Edit`, opencode는 `edit`이다.
+ * 어느 도구가 파일을 쓰는지 아는 것은 어댑터의 책임이다 (전체 설계 §329).
+ * `apply_patch`는 파일을 쓰는데도 빠져 있어 `other`로 떨어졌다(conversation-events FR-27).
+ */
+const TOOL_EFFECTS: Record<string, ToolEffect> = {
+  read: 'read', glob: 'read', grep: 'read', list: 'read',
+  webfetch: 'read', websearch: 'read', lsp: 'read',
+  write: 'write', edit: 'write', patch: 'write', apply_patch: 'write',
+  bash: 'execute',
+  // 2.x (opencode-v2 spec FR-17): 셸의 이름이 shell이고, execute는 도구를 부르는 JS 코드를 돌린다
+  shell: 'execute', execute: 'execute'
+}
+
+export function opencodeToolEffect(name: string): ToolEffect {
+  return TOOL_EFFECTS[name] ?? 'other'
+}
+
 export function opencodeInputPath(input: unknown): string | null {
   const obj = record(input)
   return str(obj?.['filePath']) ?? str(obj?.['path'])
@@ -139,24 +157,6 @@ export function opencodeInputPath(input: unknown): string | null {
 
 function inputPath(state: Record<string, unknown>): string | null {
   return opencodeInputPath(state['input'])
-}
-
-/**
- * 세부가 든 객체 (opencode-v2 spec FR-16). 1.x는 `state.metadata` 자신이고, 2.x는 그 안에 **한 겹 더** 있다 —
- * `state.metadata.metadata`(바깥에는 `content`·`rawInput`·`providerCall`이 있다). 안쪽이 객체면 그것이 세부다.
- */
-function detailMeta(state: Record<string, unknown>): Record<string, unknown> | null {
-  const outer = record(state['metadata'])
-  if (!outer) return null
-  return record(outer['metadata']) ?? outer
-}
-
-/**
- * 끝난 것으로 보고됐지만 안에서 실패했는가 (opencode-v2 spec FR-20). 2.x의 `execute`는 안쪽 도구 호출이 권한에
- * 막히거나 코드가 던져도 `status: completed`로 온다 — 세부의 `error`만 참이다. 1.x에는 이 모양이 없다.
- */
-export function opencodeInnerFailure(state: Record<string, unknown>): boolean {
-  return state['status'] === 'completed' && record(record(state['metadata'])?.['metadata'])?.['error'] === true
 }
 
 /** 편집 detail 하나. 파일마다 상한(capEditFiles)을 씌운다 */
@@ -317,7 +317,9 @@ function taskDetail(meta: Record<string, unknown>, state: Record<string, unknown
  * - `metadata`가 없으면 아무것도 싣지 않는다 — 새 파일인지 덮어쓰기인지조차 모른다.
  */
 export function opencodeToolDetail(tool: string, state: Record<string, unknown>): ToolDetail | undefined {
-  const meta = detailMeta(state)
+  // 세부는 `state.metadata` 한 겹이다 — 1.x도 2.x도 ACP의 `rawOutput.metadata`가 그 겹으로 온다(1.18.30·2.0.18·2.3.2 실측).
+  // 2.x `run`의 줄은 한 겹 더 안쪽이었지만 그 길은 없다(agent-sessions 7단계)
+  const meta = record(state['metadata'])
   if (!meta) return undefined
   const isShell = tool === 'bash' || tool === 'shell'
 

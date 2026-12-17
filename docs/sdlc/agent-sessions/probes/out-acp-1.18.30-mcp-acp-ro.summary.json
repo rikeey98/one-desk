@@ -1,0 +1,87 @@
+{
+ "name": "mcp-acp-ro",
+ "version": "1.18.30",
+ "model": "opencode/big-pickle",
+ "timings": {
+  "readyMs": 2689
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 358,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "modes": null,
+ "turns": [
+  {
+   "ms": 11893,
+   "at": 14586,
+   "stopReason": "end_turn",
+   "error": null
+  },
+  {
+   "ms": 4974,
+   "at": 19560,
+   "stopReason": "end_turn",
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {
+  "3d1337b0-cd27-4329-adba-f7333c0a319b": {
+   "title": "onedesk_probe_echo",
+   "kind": "other",
+   "statuses": [
+    "pending",
+    "in_progress",
+    "completed"
+   ]
+  }
+ },
+ "updateKinds": {
+  "available_commands_update": 1,
+  "tool_call": 1,
+  "tool_call_update": 2,
+  "agent_message_chunk": 7,
+  "usage_update": 2,
+  "agent_thought_chunk": 99
+ },
+ "text": "NOTOOL",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 19560,
+   "exitedAfterMs": 364,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "mcpAnswer": "MCP-ECHO-5561",
+ "shellAnswer": "NOTOOL",
+ "shellMade": false,
+ "stderr": "",
+ "wallMs": 19924,
+ "files": {
+  "shellMade": false
+ },
+ "acpProcessesLeft": 0
+}

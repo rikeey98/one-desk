@@ -1,0 +1,137 @@
+{
+ "name": "load",
+ "version": "1.18.30",
+ "model": "fake/scripted",
+ "timings": {
+  "readyMs": 2330
+ },
+ "configOptions": [
+  {
+   "id": "model",
+   "type": "select",
+   "current": "openrouter/nex-agi/nex-n2.5-pro:free",
+   "optionCount": 359,
+   "sample": [
+    "opencode/big-pickle",
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/flint-v1.1-free",
+    "opencode/hy4-flash-free"
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "current": "build",
+   "optionCount": 2,
+   "sample": [
+    "build",
+    "plan"
+   ]
+  }
+ ],
+ "hasModel": true,
+ "turns": [
+  {
+   "ms": 2118,
+   "at": 4458,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  },
+  {
+   "ms": 1712,
+   "at": 4234,
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 12,
+    "totalTokens": 1212
+   },
+   "error": null
+  }
+ ],
+ "permissionRequests": [],
+ "otherAgentRequests": [],
+ "toolCalls": {},
+ "diffs": [],
+ "updateKinds": {
+  "available_commands_update": 2,
+  "agent_message_chunk": 3,
+  "usage_update": 2,
+  "user_message_chunk": 1
+ },
+ "text": "ECHO[What was the code word? Reply with the code word only.]",
+ "errors": [],
+ "ends": [
+  {
+   "closedAt": 4458,
+   "exitedAfterMs": 177,
+   "code": 0,
+   "killed": false
+  },
+  {
+   "closedAt": 4255,
+   "exitedAfterMs": 83,
+   "code": 0,
+   "killed": false
+  }
+ ],
+ "load": {
+  "loadSessionCapability": true,
+  "initMs": 1525,
+  "loadMs": 986,
+  "loadAt": 1532,
+  "error": null,
+  "resultKeys": [
+   "configOptions"
+  ],
+  "configOptions": [
+   "model=fake/scripted",
+   "effort=low",
+   "mode=build"
+  ],
+  "replayedUpdates": {
+   "agent_message_chunk": 1,
+   "user_message_chunk": 1
+  },
+  "answer": "ECHO[What was the code word? Reply with the code word only.]",
+  "historySeenByModel": true,
+  "bogus": {
+   "code": -32603
+  }
+ },
+ "wallMs": 8977,
+ "files": {
+  "shellMade": false
+ },
+ "modelRequests": [
+  {
+   "n": 43,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 0,
+   "messages": 3,
+   "lastUser": "Remember this code word: KIWI-4242. Reply with the single word STORED. Do not use tools."
+  },
+  {
+   "n": 44,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 2,
+   "lastUser": "Remember this code word: KIWI-4242. Reply with the single word STORED. Do not use tools."
+  },
+  {
+   "n": 45,
+   "path": "/v1/chat/completions",
+   "model": "scripted",
+   "tools": 10,
+   "messages": 4,
+   "lastUser": "What was the code word? Reply with the code word only."
+  }
+ ]
+}

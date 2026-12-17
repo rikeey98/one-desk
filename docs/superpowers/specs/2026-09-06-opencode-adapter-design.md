@@ -234,6 +234,9 @@ MCP 서버가 함께 올라온다. 권한 구멍은 아니고 agent에게 여분
 
 ## 6. 이벤트 스트림과 파싱
 
+> **2026-12-17 개정 (`docs/sdlc/agent-sessions/` FR-20):** `run --format json`을 읽지 않는다. OpenCode는 `opencode acp`로 떠 있고, 줄 단위 JSON-RPC의
+> `session/update`를 번역기(`core/runner/acp/translate.ts`)가 같은 이벤트로 옮긴다. 아래는 `run`을 읽던 때의 기록이다.
+
 `--format json`의 출력은 **NDJSON**이다 — 한 줄이 완결된 JSON 객체 하나. 줄 단위인
 `parseLine` 계약과 그대로 맞는다.
 
@@ -291,6 +294,9 @@ opencode run --format json -m opencode/nemotron-3.5-lightning-free \
 `core/runner/adapters/fixtures/`에 저장하고 정규화 결과와 대조한다(§593).
 
 ## 7. 종료 처리 — `result`를 합성한다
+
+> **2026-12-17 개정 (`docs/sdlc/agent-sessions/` FR-3·FR-4):** 합성하지 않는다. 턴의 끝은 `session/prompt`의 응답이고 `stopReason`이 성패를 말한다
+> (`end_turn`만 성공). 답은 번역기가 글 조각을 모아 그 응답에서 한 번 만든다.
 
 **OpenCode에는 claude의 `result` 같은 종료 이벤트가 없다.** 스트림이 그냥 끝나고
 프로세스가 종료한다. 마지막 `step_finish`에 `reason: "stop"`이 있지만 최종

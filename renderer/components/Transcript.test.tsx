@@ -1127,6 +1127,16 @@ describe('Transcript', () => {
       return container.querySelector<HTMLElement>('.turn-meta')
     }
 
+    it('도는 턴은 모델을 비우고 보냈어도 CLI가 알려 온 모델을 보인다 (model-picker FR-15)', () => {
+      const liveUsage = { ...full, model: 'claude-fable-5-2', inputTokens: null, outputTokens: null, costUsd: null }
+      store({ a1: [{ type: 'usage', runId: 'a1', seq: 0, at: 1_500, usage: liveUsage }] })
+      const { container } = renderRuns([
+        makeRun({ id: 'a1', status: 'running', startedAt: 1_000, endedAt: null, resultText: null, model: null, usage: null })
+      ])
+      const row = container.querySelector<HTMLElement>('.turn-meta')!
+      expect([...row.children].map((piece) => piece.textContent)).toEqual(['Claude Code', 'claude-fable-5-2', '편집 허용'])
+    })
+
     it('agent · 모델 · 소요 시간 · effort · 권한을 조각으로 보여준다', () => {
       const row = renderMeta({ model: 'sonnet', effort: 'high', usage: full })!
       expect([...row.children].map((piece) => piece.textContent)).toEqual([

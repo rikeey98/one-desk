@@ -1,10 +1,13 @@
 import { access, constants } from 'node:fs/promises'
-import type { AgentAdapter, PreflightResult, ResolvedRunSpec, SpawnSpec } from '../types'
+import type { AgentAdapter, PreflightResult, SpawnSpec } from '../types'
 import { claudeCodePermissionArgs } from '../permission'
 import { findExecutable, isBatchShim, type LookupOptions } from '../executable'
 import { userProcessEnv } from '../userEnv'
 import type { RunEventInit, RunUsage, ToolEffect } from '@shared/events'
-import type { PlanUsage, PlanWindow } from '@shared/models'
+import type { Permission, PlanUsage, PlanWindow } from '@shared/models'
+import type { McpRunConfig } from '../types'
+import { createClaudeSession, type ClaudeCodec } from '../session/claudeSession'
+import type { AgentSession, SessionDeps, SessionSpec } from '../session/types'
 import {
   emptyUsage, reasoningText, stripNeedsAnswer, summarize, toolResultText, withLoopbackBypass
 } from './common'
@@ -75,6 +78,10 @@ function resultUsage(line: Record<string, unknown>): RunUsage | null {
 
   const iterations = Array.isArray(u['iterations']) ? u['iterations'] : []
   const last = obj(iterations[iterations.length - 1])
+  // **비용과 모델별 사용량은 그 턴의 것만 읽는다** (`docs/sdlc/agent-sessions/` spec FR-26a). `total_cost_usd`와 `modelUsage`는
+  // 프로세스가 뜬 뒤의 누적이라, 떠 있는 프로세스의 둘째 턴부터 앞 턴의 비용이 겹친다(2.1.330 실측). 턴마다의 필드가 없는 판이면
+  // 누적을 그대로 주고 세션이 직전 값과의 차를 낸다.
+  const since = obj(line['model_usage_since_last_result'])
 
   return emptyUsage({
     inputTokens: num(u['input_tokens']),
@@ -82,10 +89,20 @@ function resultUsage(line: Record<string, unknown>): RunUsage | null {
     cacheReadTokens: num(u['cache_read_input_tokens']),
     cacheWriteTokens: num(u['cache_creation_input_tokens']),
     reasoningTokens: num(obj(u['output_tokens_details'])?.['thinking_tokens']),
-    costUsd: num(line['total_cost_usd']),
+    costUsd: since ? turnCost(since) : num(line['total_cost_usd']),
     contextTokens: last ? promptSize(last) : null,
-    contextWindow: mainContextWindow(obj(line['modelUsage']))
+    contextWindow: mainContextWindow(since ?? obj(line['modelUsage']))
   })
+}
+
+/** 그 턴에 쓴 모델들의 비용 합. 수가 하나도 없으면 모른다(null) */
+function turnCost(models: Record<string, unknown>): number | null {
+  let total: number | null = null
+  for (const value of Object.values(models)) {
+    const cost = num(obj(value)?.['costUSD'])
+    if (cost !== null) total = (total ?? 0) + cost
+  }
+  return total
 }
 
 /**
@@ -172,6 +189,49 @@ const BATCH_SHIM_REASON =
 // 테스트가 platform과 env를 넣는 이음매다. 인터페이스로 표기하면 그 인자가
 // 타입에서 잘려 테스트가 부를 수 없고, 인터페이스에 얹으면 OpenCode 어댑터까지
 // 번진다. satisfies는 계약을 지키면서 구체 타입의 추가 인자를 남긴다.
+/**
+ * 명령의 인자. **권한·MCP·모델·effort·이어 가기는 지금과 한 글자도 다르지 않다** — 세션은 `--input-format stream-json` 하나를
+ * 더할 뿐이다 (`docs/sdlc/agent-sessions/` spec FR-25). `--permission-prompt-tool`은 붙이지 않는다: 헤드리스에서 물으면 답할 사람이 없다.
+ */
+function claudeArgs(
+  spec: { permission: Permission; mcp: McpRunConfig | null; model: string | null; effort: string | null; resumeSessionId: string | null }
+): string[] {
+  // MCP 도구는 --permission-mode로 자동 승인되지 않는다 (실측 노트 Q22).
+  // 서버 단위로 --allowedTools에 명시해야 하고, 빠뜨리면 agent가 issue/memo를
+  // 전혀 못 고치는데 실패가 조용하다.
+  const mcpToolPrefixes = spec.mcp ? [`mcp__${spec.mcp.serverName}`] : []
+
+  const args = [
+    '-p',
+    '--output-format', 'stream-json',
+    // --verbose 없이 stream-json을 쓰면 CLI가 실행을 거부한다 (실측 확인됨)
+    '--verbose',
+    // 떠 있는 프로세스: stdin을 닫지 않고 사용자 메시지를 한 줄씩 받는다. 턴마다 init → … → result가 온다
+    '--input-format', 'stream-json',
+    ...claudeCodePermissionArgs(spec.permission, mcpToolPrefixes)
+  ]
+
+  if (spec.mcp) {
+    // 토큰은 파일 안에만 둔다. --mcp-config는 JSON 문자열도 받지만 인자는
+    // ps aux로 같은 머신의 다른 사용자에게 그대로 보인다.
+    args.push('--mcp-config', spec.mcp.configFile)
+    // 사용자의 개인 MCP 설정이 딸려 들어오지 않게 한다.
+    args.push('--strict-mcp-config')
+  }
+
+  if (spec.model) args.push('--model', spec.model)
+  // --model 바로 옆자리다 — 둘 다 "무엇으로 돌릴지"다. 값은 검증하지 않는다:
+  // CLI 자신도 하지 않는다(`--effort bogus`도 오류 없이 통과, 2026-09-22 실측).
+  if (spec.effort) args.push('--effort', spec.effort)
+  if (spec.resumeSessionId) args.push('--resume', spec.resumeSessionId)
+  return args
+}
+
+/** 테스트가 세션의 명령을 본다 */
+export function claudeSessionCommand(spec: SessionSpec): SpawnSpec {
+  return claudeCodeAdapter.command(spec)
+}
+
 export const claudeCodeAdapter = {
   kind: 'claude-code',
 
@@ -202,43 +262,31 @@ export const claudeCodeAdapter = {
     return { ok: true, executable }
   },
 
-  buildCommand(spec: ResolvedRunSpec): SpawnSpec {
-    // MCP 도구는 --permission-mode로 자동 승인되지 않는다 (실측 노트 Q22).
-    // 서버 단위로 --allowedTools에 명시해야 하고, 빠뜨리면 agent가 issue/memo를
-    // 전혀 못 고치는데 실패가 조용하다.
-    const mcpToolPrefixes = spec.mcp ? [`mcp__${spec.mcp.serverName}`] : []
-
-    const args = [
-      '-p',
-      '--output-format', 'stream-json',
-      // --verbose 없이 stream-json을 쓰면 CLI가 실행을 거부한다 (실측 확인됨)
-      '--verbose',
-      ...claudeCodePermissionArgs(spec.permission, mcpToolPrefixes)
-    ]
-
-    if (spec.mcp) {
-      // 토큰은 파일 안에만 둔다. --mcp-config는 JSON 문자열도 받지만 인자는
-      // ps aux로 같은 머신의 다른 사용자에게 그대로 보인다.
-      args.push('--mcp-config', spec.mcp.configFile)
-      // 사용자의 개인 MCP 설정이 딸려 들어오지 않게 한다.
-      args.push('--strict-mcp-config')
-    }
-
-    if (spec.model) args.push('--model', spec.model)
-    // --model 바로 옆자리다 — 둘 다 "무엇으로 돌릴지"다. 값은 검증하지 않는다:
-    // CLI 자신도 하지 않는다(`--effort bogus`도 오류 없이 통과, 2026-09-22 실측).
-    if (spec.effort) args.push('--effort', spec.effort)
-    if (spec.resumeSessionId) args.push('--resume', spec.resumeSessionId)
-
-    // 프롬프트는 stdin으로 넘긴다. 맥락이 합쳐지면 수십 KB가 되는데
-    // 커맨드 인자에는 OS별 길이 제한이 있다.
+  /**
+   * 띄울 때 정해져 떠 있는 동안 바꿀 수 없는 것 (`docs/sdlc/agent-sessions/` spec §2-2) — 전부 인자다. 모델은 `set_model` 제어
+   * 요청으로 턴 사이에 바꿀 수 있지만 쓰지 않는다: 인자가 지금과 한 글자도 다르지 않아야 권한·MCP의 검증이 그대로 선다.
+   */
+  /**
+   * 세션 프로세스를 띄우는 명령 (`docs/sdlc/agent-sessions/` spec FR-25). 프롬프트는 인자가 아니라 stdin의 메시지 줄로 간다 —
+   * 맥락이 합쳐지면 수십 KB가 되는데 인자에는 OS별 길이 제한이 있다.
+   */
+  command(spec: SessionSpec): SpawnSpec {
     return {
       cmd: spec.executable,
-      args,
+      args: claudeArgs(spec),
       // 사용자의 셸에서 띄운 것처럼 — 리눅스 패키지에서는 사용자의 LD_LIBRARY_PATH가 돌아온다(linux-launch-env)
       env: withLoopbackBypass(userProcessEnv(process.env)),
       cwd: spec.cwd
     }
+  },
+
+  sessionSignature(input) {
+    return JSON.stringify([input.executable, input.env, input.cwd, input.permission, input.model, input.effort])
+  },
+
+  async openSession(spec: SessionSpec, deps: SessionDeps): Promise<AgentSession> {
+    // 어댑터가 곧 세션의 codec이다 — 명령과 줄 읽기를 세션이 빌린다
+    return createClaudeSession(claudeCodeAdapter, spec, deps)
   },
 
   /**
@@ -307,8 +355,8 @@ export const claudeCodeAdapter = {
         //
         // run을 실패로 만들지는 않는다. MCP가 필요 없는 프롬프트도 있고,
         // agent가 이미 한 일을 무효로 돌릴 이유가 없다. 다른 이유로 실패한 run의
-        // 실패 이유 자리도 차지하지 않는다 — 이 어댑터는 `errorEventsAreFailureReasons`를
-        // 켜지 않는다(사내 프록시 환경에서는 이 경고가 늘 붙어 진짜 원인을 가린다).
+        // 실패 이유 자리도 차지하지 않는다 — claude 세션은 스트림의 error를 실패 이유로 넘기지
+        // 않는다(사내 프록시 환경에서는 이 경고가 늘 붙어 진짜 원인을 가린다).
         for (const server of mcpServers(obj)) {
           if (server.status === 'connected') continue
           events.push({
@@ -414,4 +462,4 @@ export const claudeCodeAdapter = {
         return []
     }
   }
-} satisfies AgentAdapter
+} satisfies AgentAdapter & ClaudeCodec

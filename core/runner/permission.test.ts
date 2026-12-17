@@ -220,8 +220,16 @@ describe('opencodeV2Rules — 2.x의 규칙 목록 (opencode-v2 spec FR-4)', () 
     }
   })
 
-  it('전체 허용은 규칙 하나다 — --auto에 기대지 않는다 (FR-7)', () => {
-    expect(show('full')).toEqual(['* * allow'])
+  it('전체 허용은 전부 열고 둘만 뺀다 — --auto에 기대지 않는다 (FR-7, agent-sessions FR-7a)', () => {
+    // subagent는 백그라운드라 턴에 매달 수 없고, question은 답할 사람이 없다. **뒤가 이긴다** — deny가 allow 뒤여야 한다
+    expect(show('full')).toEqual(['* * allow', 'subagent * deny', 'question * deny'])
+  })
+
+  it('읽기 전용·편집 허용에는 그 둘을 따로 적지 않는다 — 첫 규칙이 이미 막는다', () => {
+    for (const p of ['read_only', 'edit'] as const) {
+      expect(show(p)[0]).toBe('* * deny')
+      expect(show(p).some((r) => r.startsWith('subagent') || r.startsWith('question'))).toBe(false)
+    }
   })
 
   it.each(ALL)('%s: ask가 없고 resource는 전부 *다', (p) => {
