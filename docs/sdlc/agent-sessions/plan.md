@@ -595,22 +595,37 @@ failed — 종료 코드가 0이어도"(conversation-fixes FR-12를 FR-4가 뒤�
 - **재지 않은 것**: 진짜 `opencode acp`로 세션을 통째로 도는 것(8단계의 `realOpencode`). 이 단계의 세션은 가짜로만 돌았다 — 줄의
   모양은 4단계의 진짜 픽스처가, 가짜가 진짜와 뜻이 다른 호출을 거부하는 것은 가짜 자신이 지킨다.
 
-### 6단계 — 수명과 화면 (2026-12-16, **core 부분만 — 진행 중**)
+### 6단계 — 수명과 화면 (2026-12-16 ~ 17)
 
-**한 것 (core)**
+**만든 것**
 
-- `setting.ts` — `agents.session.idleMinutes`(0~120의 정수, 기본 10). `core.settings.sessionIdleMinutes`·`setSessionIdleMinutes`.
-  manager의 `sessionIdleMs`가 턴이 끝날 때마다 그 값을 읽는다(바꾼 값은 다음에 끝나는 턴부터).
+- `setting.ts` — `agents.session.idleMinutes`(0~120의 정수, 기본 10). 상한은 `shared/models.ts`의 `SESSION_IDLE_MAX_MINUTES` 한
+  자리이고 설정 화면의 칸과 저장소가 같이 본다. manager의 `sessionIdleMs`가 턴이 끝날 때마다 읽는다(바꾼 값은 다음에 끝나는
+  턴부터 — 이미 놀고 있는 프로세스의 타이머는 그대로다).
 - `manager.retire(conversationId)`·`retireCwd(matches)`, `StartSpec.retireAfterTurn`(필수 — 정기 실행의 `fromSchedule`이 흐른다).
-- `core/index.ts`의 내리는 계기: 대화 끝내기 · workspace 삭제 · repo 삭제 · repo 경로/실행 환경 변경.
-- `core.liveAgentProcesses()`.
-- 테스트: `manager.test`(retire 둘 · retireCwd · retireAfterTurn · Windows 전용 "노는 프로세스의 손자"), `index.test`의
-  "agent 프로세스의 수명" 8개. `pnpm typecheck`·`lint` 깨끗, `pnpm test` 4075 통과 / 62 건너뜀.
+- `core/index.ts`의 내리는 계기: 대화 끝내기 · workspace 삭제 · repo 삭제 · repo 경로/실행 환경 변경(`retireSessionsAt` —
+  `pathKey`로 비교한다).
+- `core.liveAgentProcesses()` → `AppInfo.liveAgentProcesses`(main이 버전과 같이 합친다).
+- IPC `settings:getSessionIdleMinutes`·`setSessionIdleMinutes`(채널·클라이언트·preload·핸들러 네 자리).
+- 설정 앱 탭의 절 `agent 프로세스` — `유지 시간(분)` 칸과 `유지 시간 저장`. 초안 state는 `SettingsPanel`이 쥔다. 읽기 전에는
+  칸을 열지 않고, 빈 칸은 0이 아니라 오류다(`Number('')`가 0이라 그대로 두면 칸을 비운 사람이 "곧바로 내림"을 저장한다).
+- 에이전트 현황 패널의 `떠 있는 프로세스 N`(0이면 줄이 없다).
 
-**남은 것 (이 단계)**
+**계획과 달라진 것**
 
-- IPC 네 자리(`shared/channels.ts`·`client.ts`·`electron/preload.ts`·`electron/ipc/settings.ts`)와 `AppInfo.liveAgentProcesses`
-  (`electron/ipc/app.ts`).
-- `SettingsPanel` 앱 탭의 절 `agent 프로세스`(초안 state는 `SettingsPanel`이 쥔다), `AgentActivityPanel`의 `떠 있는 프로세스 N`.
-- 그 둘의 테스트(`SettingsPanel.test`·`AgentActivityPanel.test`), 이 단계의 변이(아직 하나도 돌리지 않았다 — 특히 `index.ts`의
-  배선 다섯 줄과 repo 실행 환경 변경 갈래, `resume`의 `retireAfterTurn`), e2e 전체.
+1. **`App.test`의 배선 한 줄은 없다.** 설정 절은 `useClient()`로 직접 읽고 쓰고, 현황 줄은 패널이 이미 읽는 `app.info()`에
+   실려 온다 — App이 내려보내는 prop이 늘지 않았다.
+2. **repo의 경로·실행 환경을 바꾸면 옛 경로의 프로세스를 지금 내린다.** 서명(cwd·실행 환경)이 달라 다음 턴에 어차피 갈아
+   띄우지만, 그 대화에 다음 턴이 없으면 옛 폴더를 유지 시간만큼 붙잡는다.
+3. workspace 삭제는 cwd가 아니라 **그 workspace의 대화(뿌리 run id)** 로 내린다 — repo 밖의 폴더에서 돈 대화도 있다.
+
+**확인**
+
+- `pnpm typecheck` 오류 0, `pnpm lint` 깨끗, `pnpm test` 4089 통과 / 62 건너뜀(5단계 4062 + 27).
+- 변이 30개(core 배선 13 · manager 3 · 저장소 4 · 설정 화면 8 · 현황 2): 28개 잡힘. 살아남은 둘은 테스트가 없던 갈래였다 —
+  "repo 실행 환경을 바꿔도 내리지 않는다"(가짜 wsl로 WSL repo를 host로 바꾸는 테스트를 더했다), "이어 보낸 정기 실행 턴을 내리지
+  않는다"(`resume`에 `fromSchedule`을 준 테스트를 더했다). 둘 다 다시 돌려 잡혔다.
+- e2e는 설정·현황 화면을 쓰는 여덟 파일(`agent-setup`·`agent-status`·`asset`·`opencode-v2`·`settings`·`terminal`·
+  `workspace-defaults`·`wsl`, 27 통과 / 1 건너뜀)만 다시 빌드해 돌렸다. **전체는 7단계 끝에 돈다.** 새 IPC 두 채널의 왕복
+  (preload → `ipcMain.handle`)은 8단계의 `session.e2e`가 본다 — 지금은 단위 테스트의 가짜 클라이언트까지만 묶여 있다.
+- Windows 전용 "턴을 끝내고 놀고 있는 프로세스의 손자도 돌아오기 전에 죽인다"(`manager.test`)가 FR-10을 노는 세션으로 고정한다.

@@ -832,6 +832,24 @@ describe('WSL repo의 실행 판정 (docs/sdlc/wsl-support/ FR-7·FR-12·FR-13)'
     })
   })
 
+  it('repo의 실행 환경을 바꾸면 옛 환경에서 떠 있던 agent 프로세스가 내려간다 (agent-sessions FR-9의 4)', async () => {
+    // 경로는 그대로다 — 환경만 바뀐다. 그 대화에 다음 턴이 없으면 서명으로 갈아 띄울 계기도 없다
+    await withWsl({ ONE_DESK_AGENT_PATH: FAKE_AGENT }, async () => {
+      const core = open(makeDataDir())
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const repo = await core.repos.create({ workspaceId: ws, name: 'w', path: WSL_PATH, agentEnv: 'wsl' })
+      const run = await core.execution.start({
+        workspaceId: ws, agentKind: 'claude-code', cwd: WSL_PATH, permission: 'edit', userPrompt: 'x', context: []
+      })
+      await vi.waitFor(() => expect(core.runs.get(run.id).endedAt).toBeTypeOf('number'), { timeout: 15_000 })
+      expect(core.liveAgentProcesses()).toBe(1)
+
+      await core.repos.update({ id: repo.id, agentEnv: 'host' })
+      expect(core.liveAgentProcesses()).toBe(0)
+      close(core)
+    })
+  }, 30_000)
+
   it('WSL repo의 claude는 WSL 안에서 판정하고(test -x) wsl.exe -d <distro> --cd <linux 경로>로 뜬다', async () => {
     const dataDir = makeDataDir()
     const capture = join(dataDir, 'wsl.jsonl')
@@ -2414,6 +2432,21 @@ describe('createCore — agent 프로세스의 수명', () => {
       // 사람이 보낸 턴은 남는다
       await turn(core, ws, dataDir)
       expect(core.liveAgentProcesses()).toBe(1)
+    })
+  }, 30_000)
+
+  it('정기 실행이 이어 보낸 턴도 끝나면 내린다 — 사람이 남긴 그 대화의 프로세스까지', async () => {
+    // "한 대화를 이어 감"의 정기 실행이다(resume) — 다음 회차는 몇 시간 뒤다
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const root = await turn(core, ws, dataDir)
+      expect(core.liveAgentProcesses()).toBe(1)
+      const next = await core.execution.resume(
+        { conversationId: root.id, permission: 'edit', userPrompt: 'y', context: [] }, { fromSchedule: true }
+      )
+      await vi.waitFor(() => expect(core.runs.get(next.id).endedAt).not.toBeNull(), { timeout: 15_000 })
+      expect(core.runs.get(next.id).status).toBe('succeeded')
+      expect(core.liveAgentProcesses()).toBe(0)
     })
   }, 30_000)
 

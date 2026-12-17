@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { Database } from '../open'
 import { appSetting } from '../schema'
-import type { AgentPaths } from '@shared/models'
+import { SESSION_IDLE_MAX_MINUTES, type AgentPaths } from '@shared/models'
 
 /** 동시 실행 상한을 담는 키 */
 export const CONCURRENCY_LIMIT_KEY = 'run.concurrencyLimit'
@@ -38,10 +38,9 @@ export const TERMINAL_SHELL_KEY = 'terminal.shell'
  */
 export const SESSION_IDLE_MINUTES_KEY = 'agents.session.idleMinutes'
 export const DEFAULT_SESSION_IDLE_MINUTES = 10
-export const MAX_SESSION_IDLE_MINUTES = 120
 
 export function isValidIdleMinutes(n: unknown): n is number {
-  return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= MAX_SESSION_IDLE_MINUTES
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= SESSION_IDLE_MAX_MINUTES
 }
 
 /** agent 종류별 글로벌 asset 경로 */
@@ -182,7 +181,7 @@ export function createSettingRepository(db: Database, homeDir: string) {
 
     setSessionIdleMinutes(n: number): number {
       if (!isValidIdleMinutes(n)) {
-        throw new Error(`유지 시간은 0~${MAX_SESSION_IDLE_MINUTES}분의 정수여야 합니다: ${n}`)
+        throw new Error(`유지 시간은 0~${SESSION_IDLE_MAX_MINUTES}분의 정수여야 합니다: ${n}`)
       }
       const value = String(n)
       db.insert(appSetting).values({ key: SESSION_IDLE_MINUTES_KEY, value })

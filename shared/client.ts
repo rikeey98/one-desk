@@ -231,6 +231,10 @@ export interface OneDeskClient {
     terminalShell(): Promise<TerminalShellSetting>
     /** 없는 파일이면 던진다. 빈 값은 기본값으로 돌아간다 */
     setTerminalShell(path: string | null): Promise<TerminalShellSetting>
+    /** 노는 agent 프로세스를 얼마나 두나 — 분 (docs/sdlc/agent-sessions/ FR-27). 0이면 턴이 끝나는 대로 내린다 */
+    sessionIdleMinutes(): Promise<number>
+    /** 0~120의 정수가 아니면 던진다. 저장된 값을 돌려준다 */
+    setSessionIdleMinutes(minutes: number): Promise<number>
     /** WSL 안의 claude 경로 (docs/sdlc/wsl-support/ FR-12) — Linux 경로, null이면 WSL의 PATH에서 찾는다 */
     wslClaudePath(): Promise<string | null>
     setWslClaudePath(path: string | null): Promise<string | null>

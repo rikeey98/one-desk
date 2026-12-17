@@ -32,7 +32,7 @@ function summary(over: Partial<HomeSummary> = {}): HomeSummary {
   }
 }
 
-function makeClient(over: { summary?: HomeSummary; files?: ConfigFile[]; openConfigFile?: () => Promise<void> } = {}) {
+function makeClient(over: { summary?: HomeSummary; files?: ConfigFile[]; openConfigFile?: () => Promise<void>; live?: number } = {}) {
   const statuses: AgentStatuses = {
     'claude-code': { ok: true, executable: '/usr/local/bin/claude' },
     opencode: { ok: false, reason: 'opencode를 찾을 수 없습니다' }
@@ -51,7 +51,7 @@ function makeClient(over: { summary?: HomeSummary; files?: ConfigFile[]; openCon
     },
     repos: { list: vi.fn(async () => [api]) },
     app: {
-      info: vi.fn(async () => ({ version: '9.9.9', dataDir: '/d', dbFile: '/d/one-desk.db', logDir: '/d/logs' })),
+      info: vi.fn(async () => ({ version: '9.9.9', dataDir: '/d', dbFile: '/d/one-desk.db', logDir: '/d/logs', liveAgentProcesses: over.live ?? 0 })),
       configFiles: vi.fn(async () => over.files ?? FILES),
       openConfigFile: vi.fn(over.openConfigFile ?? (async () => {})),
       reveal: vi.fn(async () => {})
@@ -105,6 +105,19 @@ describe('AgentActivityPanel — 지금 동작 (docs/sdlc/agent-status/ FR-4)', 
     await userEvent.click(within(row).getByRole('button', { name: '빌드 고치기 대화로 가기' }))
     expect(props.onClose).toHaveBeenCalled()
     expect(props.onOpenConversation).toHaveBeenCalledWith('w2', 'c1')
+  })
+
+  it('떠 있는 agent 프로세스의 수를 말한다 (agent-sessions FR-28)', async () => {
+    renderPanel(makeClient({ live: 3 }))
+    const term = await screen.findByText('떠 있는 프로세스')
+    expect(term.nextElementSibling).toHaveTextContent(/^3$/)
+  })
+
+  it('떠 있는 프로세스가 없으면 그 줄을 그리지 않는다', async () => {
+    renderPanel(makeClient())
+    // 버전이 그려졌으면 info는 도착했다
+    await screen.findByText(/v9\.9\.9/)
+    expect(screen.queryByText('떠 있는 프로세스')).not.toBeInTheDocument()
   })
 
   it('도는 대화가 없으면 그렇다고 말한다', async () => {

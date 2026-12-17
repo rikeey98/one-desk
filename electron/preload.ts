@@ -120,7 +120,9 @@ const client: OneDeskClient = {
     setWslClaudePath: (path) => call<string | null>(CHANNELS.settingsSetWslClaudePath, path),
     wslGlobalRoots: () => call<string[]>(CHANNELS.settingsGetWslGlobalRoots),
     setWslGlobalRoots: (roots) => call<string[]>(CHANNELS.settingsSetWslGlobalRoots, roots),
-    setTerminalShell: (path) => call<TerminalShellSetting>(CHANNELS.settingsSetTerminalShell, path)
+    setTerminalShell: (path) => call<TerminalShellSetting>(CHANNELS.settingsSetTerminalShell, path),
+    sessionIdleMinutes: () => call<number>(CHANNELS.settingsGetSessionIdleMinutes),
+    setSessionIdleMinutes: (minutes) => call<number>(CHANNELS.settingsSetSessionIdleMinutes, minutes)
   },
   wsl: {
     listDistros: () => call<WslDistros>(CHANNELS.wslListDistros)

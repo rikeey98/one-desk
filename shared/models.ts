@@ -351,7 +351,18 @@ export interface AppPaths {
 /** 정보 탭. 버전은 electron(main)이 더한다 — core는 모른다 */
 export interface AppInfo extends AppPaths {
   version: string
+  /**
+   * 지금 떠 있는 agent 프로세스의 수 — 턴을 도는 것과 다음 턴을 기다리는 것 (docs/sdlc/agent-sessions/ FR-28).
+   * 읽은 순간의 값이다. push하지 않는다.
+   */
+  liveAgentProcesses: number
 }
+
+/**
+ * 노는 agent 프로세스 유지 시간의 상한 — 분 (docs/sdlc/agent-sessions/ FR-27). 설정 화면의 칸과 core의 저장소가 같은 수를 본다 —
+ * 따로 적으면 화면이 받는 값을 core가 거부한다.
+ */
+export const SESSION_IDLE_MAX_MINUTES = 120
 
 /** 정보 탭의 "폴더 열기"가 열 수 있는 대상. 경로가 아니라 이름이다 (spec NFR-3) */
 export type RevealTarget = 'data' | 'logs'

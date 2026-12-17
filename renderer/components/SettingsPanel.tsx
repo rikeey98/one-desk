@@ -9,9 +9,10 @@ import { ModelField } from './ModelField'
 import { EFFORT_OPTIONS, effortFieldOf } from '../effort'
 import { InfoTab } from './settings/InfoTab'
 import { WslTab } from './settings/WslTab'
-import type {
-  AgentKind, AgentPaths, AgentProbes, AgentStatuses, AppInfo, GlobalRoots, McpStatus, Permission,
-  QueueSnapshot, Repo, RevealTarget, TerminalShellSetting, Workspace, WslDistros
+import {
+  SESSION_IDLE_MAX_MINUTES,
+  type AgentKind, type AgentPaths, type AgentProbes, type AgentStatuses, type AppInfo, type GlobalRoots, type McpStatus, type Permission,
+  type QueueSnapshot, type Repo, type RevealTarget, type TerminalShellSetting, type Workspace, type WslDistros
 } from '@shared/models'
 
 /**
@@ -285,6 +286,50 @@ export function SettingsPanel({
     if (limit !== undefined) setLimitDraft(String(limit))
   }, [limit])
 
+  // 노는 agent 프로세스의 유지 시간 (docs/sdlc/agent-sessions/ FR-27). 저장된 값(`idle`)과 고치는 글(`idleDraft`)을 따로 쥔다
+  const [idle, setIdle] = useState<number | null>(null)
+  const [idleDraft, setIdleDraft] = useState('')
+  const [idleError, setIdleError] = useState<string | null>(null)
+  const [idleBusy, setIdleBusy] = useState(false)
+  // 읽기가 돌아오기 전에 사람이 손댔으면 그 글을 덮지 않는다 (터미널 셸 칸과 같은 규칙)
+  const idleTouched = useRef(false)
+
+  const applyIdle = useCallback((minutes: number) => {
+    setIdle(minutes)
+    setIdleDraft(String(minutes))
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    client.settings.sessionIdleMinutes()
+      .then((minutes) => { if (alive && !idleTouched.current) applyIdle(minutes) })
+      .catch((err: unknown) => {
+        if (alive) setIdleError(err instanceof Error ? err.message : String(err))
+      })
+    return () => { alive = false }
+  }, [client, applyIdle])
+
+  async function saveIdle(): Promise<void> {
+    const text = idleDraft.trim()
+    const n = Number(text)
+    setIdleError(null)
+    // 빈 칸은 0이 아니다 — Number('')가 0이라 그대로 두면 칸을 비운 사람이 "곧바로 내림"을 저장한다
+    if (text === '' || !Number.isInteger(n) || n < 0 || n > SESSION_IDLE_MAX_MINUTES) {
+      setIdleError(`유지 시간은 0~${SESSION_IDLE_MAX_MINUTES}분의 정수여야 합니다`)
+      return
+    }
+    setIdleBusy(true)
+    try {
+      idleTouched.current = false
+      applyIdle(await client.settings.setSessionIdleMinutes(n))
+    } catch (err) {
+      // 입력은 지우지 않는다 — 다른 절과 같은 규칙이다
+      setIdleError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setIdleBusy(false)
+    }
+  }
+
   const applyWorkspace = useCallback((w: Workspace) => {
     setAgentKind(w.defaultAgentKind)
     // null이 "CLI 기본값에 맡긴다"이고, 화면에서는 빈 칸이 그 뜻이다.
@@ -519,6 +564,7 @@ export function SettingsPanel({
   const terminalShellDirty = terminalShell !== null && terminalShellDraft !== (terminalShell.path ?? '')
   const rootsDirty = savedRoots !== null && (claude !== savedRoots.claude || opencode !== savedRoots.opencode)
   const limitDirty = queue !== null && limitDraft !== String(queue.limit)
+  const idleDirty = idle !== null && idleDraft.trim() !== String(idle)
 
   async function savePaths(): Promise<void> {
     if (!workspace) return
@@ -881,6 +927,37 @@ export function SettingsPanel({
                 <button type="button" disabled={limitBusy || !limitDirty} onClick={() => void saveLimit()}>
                   상한 저장
                 </button>
+              </>
+            )}
+
+            {/* 읽기 전에는 칸을 열지 않는다 — 빈 칸에 저장을 누르게 두지 않는다(동시 실행 상한과 같은 규칙) */}
+            {(idle !== null || idleError) && (
+              <>
+                <h3>agent 프로세스</h3>
+                {idleError && <div role="alert" className="form-error">{idleError}</div>}
+                <p className="settings-hint">
+                  대화마다 agent 프로세스가 턴 사이에 남아 다음 지시를 곧바로 받습니다. 이 시간 동안 지시가 없으면 내리고,
+                  0이면 턴이 끝나는 대로 내립니다. 떠 있는 동안에는 그 작업 폴더를 옮기거나 지울 수 없습니다 — 대화를 끝내면
+                  곧바로 내려갑니다. 바꾼 값은 다음에 끝나는 턴부터 따릅니다.
+                </p>
+                {idle !== null && (
+                  <>
+                    <label className="settings-field">
+                      유지 시간(분)
+                      <input
+                        aria-label="유지 시간(분)"
+                        type="number"
+                        min={0}
+                        max={SESSION_IDLE_MAX_MINUTES}
+                        value={idleDraft}
+                        onChange={(e) => { idleTouched.current = true; setIdleDraft(e.target.value) }}
+                      />
+                    </label>
+                    <button type="button" disabled={idleBusy || !idleDirty} onClick={() => void saveIdle()}>
+                      유지 시간 저장
+                    </button>
+                  </>
+                )}
               </>
             )}
           </>
