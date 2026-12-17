@@ -414,23 +414,22 @@ describe('claude 세션 — 턴마다의 비용 (FR-26a)', () => {
 })
 
 describe('claude 세션의 명령 (FR-25)', () => {
-  it('지금 인자에 --input-format stream-json 하나만 는다', () => {
+  it('띄울 때 정해지는 것이 전부 인자에 있다 — 권한·모델·effort·세션·MCP', () => {
     const spec: SessionSpec = {
       ...sessionSpec([]), executable: '/bin/claude', permission: 'read_only', model: 'opus', effort: 'high', resumeSessionId: 'sess-1',
       mcp: { serverName: 'onedesk', configFile: '/tmp/i.json', token: 't', url: 'http://127.0.0.1:1/mcp' }
     }
-    const oneShot = claudeCodeAdapter.buildCommand({
-      runId: 'r', prompt: 'p', executable: spec.executable, cwd: spec.cwd, permission: spec.permission,
-      dialect: spec.dialect, model: spec.model, effort: spec.effort, resumeSessionId: spec.resumeSessionId, mcp: spec.mcp
-    })
-    const session = claudeSessionCommand(spec)
-    const added = session.args.filter((arg) => !oneShot.args.includes(arg))
-    expect(added).toEqual(['--input-format'])
-    expect(session.args.slice(session.args.indexOf('--input-format'), session.args.indexOf('--input-format') + 2)).toEqual(['--input-format', 'stream-json'])
-    // 나머지는 순서까지 같다
-    expect(session.args.filter((_, i) => i !== session.args.indexOf('--input-format') && i !== session.args.indexOf('--input-format') + 1)).toEqual(oneShot.args)
-    expect(session.cmd).toBe(oneShot.cmd)
-    expect(session.cwd).toBe(oneShot.cwd)
+    const { cmd, args, cwd } = claudeSessionCommand(spec)
+    const after = (flag: string) => args[args.indexOf(flag) + 1]
+    expect(cmd).toBe('/bin/claude')
+    expect(cwd).toBe(spec.cwd)
+    expect(after('--input-format')).toBe('stream-json')
+    expect(after('--output-format')).toBe('stream-json')
+    expect(after('--model')).toBe('opus')
+    expect(after('--effort')).toBe('high')
+    expect(after('--resume')).toBe('sess-1')
+    expect(after('--mcp-config')).toBe('/tmp/i.json')
+    expect(args).toContain('--tools')
   })
 
   it('권한을 묻는 통로를 붙이지 않는다 — 헤드리스에서 물으면 답할 사람이 없다', () => {

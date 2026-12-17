@@ -22,7 +22,7 @@ function emit(obj) {
 }
 
 // 받은 인자를 그대로 남긴다. 어댑터가 조립한 커맨드가 실제로 CLI까지 닿는지는
-// 여기서만 드러난다 — 단위 테스트는 buildCommand의 반환값만 보므로, manager나
+// 여기서만 드러난다 — 단위 테스트는 어댑터가 만든 명령의 반환값만 보므로, manager나
 // execution이 중간에서 값을 떨어뜨려도 전부 초록이다 (docs/sdlc/agent-setup/).
 if (process.env.ONE_DESK_ARGS_CAPTURE) {
   writeFileSync(process.env.ONE_DESK_ARGS_CAPTURE, JSON.stringify(process.argv.slice(2)))

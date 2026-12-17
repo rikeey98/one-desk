@@ -5,6 +5,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from 'node:os'
 import type { Permission } from '@shared/models'
 import { HOST_ENV } from '../../wsl/env'
+import { ORIGINAL_LD_LIBRARY_PATH } from '../userEnv'
+import { asLinuxPackage, USER_LD_LIBRARY_PATH } from '../fixtures/linuxPackageEnv'
 import { opencodePermissionConfig, opencodeV2Config } from '../permission'
 import type { AgentSession, SessionDeps, SessionSpec, SignatureInput } from '../session/types'
 import type { OpencodeDialect } from '../types'
@@ -92,6 +94,12 @@ describe('opencodeAcpCommand — 세션 프로세스의 명령 (FR-12·17)', () 
   it('루프백은 프록시를 타지 않는다 — MCP 서버가 127.0.0.1이다', () => {
     const { env } = opencodeAcpCommand(specOf())
     expect(env['NO_PROXY']).toContain('127.0.0.1')
+  })
+
+  it.each(['v1', 'v2'] as const)('리눅스 패키지에서는 %s 프로세스를 사용자의 LD_LIBRARY_PATH로 띄우고 표식은 넘기지 않는다 (linux-launch-env)', async (dialect) => {
+    const env = await asLinuxPackage(() => opencodeAcpCommand(specOf({ dialect })).env)
+    expect(env['LD_LIBRARY_PATH']).toBe(USER_LD_LIBRARY_PATH)
+    expect(env[ORIGINAL_LD_LIBRARY_PATH]).toBeUndefined()
   })
 
   it('방언을 모르면 만들지 않는다 — 조용히 1.x로 떨어지면 2.x가 권한 없이 돈다', () => {

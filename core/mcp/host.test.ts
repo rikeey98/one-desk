@@ -10,7 +10,7 @@ import { createMemoRepository } from '../db/repositories/memo'
 import { createRunRepository } from '../db/repositories/run'
 import { createProposalRepository } from '../db/repositories/proposal'
 import { createWorkspaceRepository } from '../db/repositories/workspace'
-import { claudeCodeAdapter } from '../runner/adapters/claudeCode'
+import { claudeSessionCommand } from '../runner/adapters/claudeCode'
 import { HOST_ENV } from '../wsl/env'
 import { createMcpHost, MCP_SERVER_NAME, type McpHost } from './host'
 import { bridgeFileOf } from './configFile'
@@ -178,13 +178,15 @@ describe('McpHost', () => {
     const parsed = JSON.parse(readFileSync(p.configFile, 'utf8')) as { mcpServers: Record<string, unknown> }
     const configKey = Object.keys(parsed.mcpServers)[0]
 
-    const { args } = claudeCodeAdapter.buildCommand({
-      runId: 'r-name',
+    const { args } = claudeSessionCommand({
+      conversationId: 'r-name',
+      instanceId: 'r-name',
+      agentKind: 'claude-code',
+      env: HOST_ENV,
       cwd: '/tmp',
       model: null,
       effort: null,
       permission: 'edit',
-      prompt: 'x',
       resumeSessionId: null,
       executable: '/usr/local/bin/claude',
       mcp: { serverName: MCP_SERVER_NAME, configFile: p.configFile, token: p.token, url: p.url },

@@ -629,3 +629,46 @@ failed — 종료 코드가 0이어도"(conversation-fixes FR-12를 FR-4가 뒤�
   `workspace-defaults`·`wsl`, 27 통과 / 1 건너뜀)만 다시 빌드해 돌렸다. **전체는 7단계 끝에 돈다.** 새 IPC 두 채널의 왕복
   (preload → `ipcMain.handle`)은 8단계의 `session.e2e`가 본다 — 지금은 단위 테스트의 가짜 클라이언트까지만 묶여 있다.
 - Windows 전용 "턴을 끝내고 놀고 있는 프로세스의 손자도 돌아오기 전에 죽인다"(`manager.test`)가 FR-10을 노는 세션으로 고정한다.
+
+### 7단계 — 옛 길을 지웠다 (2026-12-17)
+
+**지운 것**
+
+- `session/oneShot.ts`, `AgentAdapter`의 `buildCommand`·`parseLine`·`errorEventsAreFailureReasons`·`parsePlanUsage`와 타입
+  `ResolvedRunSpec`. `sessionSignature`·`openSession`은 **필수**가 됐다 — manager의 "세션을 내지 않는 어댑터" 갈래가 없다.
+- opencode 어댑터의 `run` 인자 조립(`buildCommand`·`buildV2Command`)과 `run` 줄을 읽던 `parseLine` 전체(도우미 아홉 포함).
+  `debug`·`models` 조회는 `parseLine`을 쓰지 않아 남길 것이 없었다.
+- 테스트 `opencode.command.test`·`opencode.v2.test`·`opencode.parse.test`(세 파일 101개 가운데 97개)와 `run` 줄 픽스처 `fixtures/opencode-v2/`
+  (원본은 `docs/sdlc/opencode-v2/probes/`에 남는다). preflight 테스트 넷은 `opencode.preflight.test`로 옮겼다.
+- 가짜 opencode의 `run` 갈래(1.x 기본·events 시나리오, 2.x). **가짜는 이제 `run`을 exit 2로 거부한다** — 턴마다 띄우던 길이
+  어딘가 남아 있으면 거기서 드러난다(가짜 wsl.exe의 `--`와 같은 규칙).
+- `rg -n "buildCommand|oneShot|--format', 'json'" core/` 출력 없음.
+
+**계획과 달라진 것**
+
+1. **`SpawnSpec`은 남겼다.** 세션의 명령(`claudeSessionCommand`·`opencodeAcpCommand`)이 돌려주는 타입이다.
+2. **claude 어댑터가 제 세션의 codec이다.** 옛 `buildCommand`를 감싸던 `CODEC`이 없어지고 어댑터에 `command(spec)`이 생겼다.
+   `claudeArgs`가 `--input-format stream-json`을 늘 넣는다.
+3. **가짜 claude의 "예전 모드"는 남는다.** `--input-format stream-json` 없이 뜨는 길은 one-shot run이 아니라 슬래시 커맨드
+   probe와 인증 확인이 쓰는 길이다(제품 코드 `commands/probe.ts`·`agent/exec.ts`가 지금도 그렇게 띄운다).
+4. **`execute`의 안쪽 실패 판정을 번역기로 옮겼다** (opencode-v2 FR-20). `run` 줄을 읽던 `parseLine`만 그것을 봤고 ACP 번역에는
+   없었다 — 옛 길을 지우면 판정이 통째로 사라질 자리였다. `translate.ts`의 `executeFailedInside`가 `execute`에 한해 세부의
+   `error`를 한 겹·두 겹 모두 본다. **ACP에서 이 모양은 재지 않았다**(우리 MCP 서버는 codemode를 꺼 `execute`로 불리지 않는다.
+   `run`에서는 `state.metadata.metadata.error`였고, ACP의 `rawOutput.metadata`는 셸에서 안쪽 겹만 왔다 — 2.3.2 실측).
+5. **진짜 CLI 테스트 셋을 세션으로 다시 썼다**(8단계의 일을 컴파일에 필요한 만큼 당겼다). `mcp/realCli`·`proposals/realCli`는
+   세션 명령으로 띄워 stdin에 메시지 한 줄을 쓰고 닫는다. `mcp/realOpencode`는 어댑터의 `openSession` → 세션의 한 턴이고,
+   끝난 도구는 원본 줄이 아니라 번역된 이벤트에서 센다. **셋 다 이 단계에서는 돌리지 않았다** — 8단계가 돌린다.
+6. 4단계의 "run을 읽던 때와 같은 모양이다" 비교(`translate.test`)는 비교 대상(`parseLine`)이 없어져 지웠다. 가짜 ACP의
+   events 시나리오는 `acpSession.test`의 새 테스트가 세션을 통과시켜 본다(예전에는 `fixtures.test`가 `parseLine`으로 봤다).
+7. **세부의 두 겹 읽기를 걷었다.** `opencode.detail`의 `state.metadata.metadata` 갈래는 2.x `run` 줄의 모양이었다. ACP의
+   `rawOutput.metadata`는 세 버전 모두 한 겹으로 온다(픽스처 14개의 도구 결과 전부) — 변이가 살아남아 죽은 갈래인 것이 드러났다.
+
+**확인**
+
+- `pnpm typecheck` 오류 0, `pnpm lint` 깨끗, `pnpm test` 3971 통과 / 61 건너뜀(6단계 4089에서 옛 테스트 97개를 지우고 새로 더한 것을 합친 수).
+- **전체 `pnpm test:e2e` 93 통과 / 4 건너뜀 / 실패 0** (45파일, 368초) — 6단계가 미룬 전체 실행을 겸한다. 그 뒤에 고친 것(7번)은
+  `events`·`opencode-v2` 두 파일(4개)을 다시 빌드해 돌렸다.
+- 변이 17개(세부 9 · `execute` 판정 4 · claude 인자 1 · 리눅스 패키지 환경 2 · 가짜의 `run` 거부 1): 15개 잡힘. 살아남은 둘 —
+  "실패한 다른 도구에도 세부를 싣는다"는 같은 뜻의 변이다(셸이 아닌 도구의 실패에는 `exit`·`interrupted`가 없어 어차피 세부가
+  없다). "두 겹 metadata의 안쪽을 읽지 않는다"는 위 7번으로 그 갈래를 지웠다.
+- **재지 않은 것:** 진짜 CLI 테스트 셋(다시 쓰기만 했다), ACP에서 `execute`의 안쪽 실패 모양.

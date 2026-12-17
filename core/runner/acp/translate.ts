@@ -217,21 +217,23 @@ export function createAcpTranslator(opts: AcpTranslatorOptions): AcpTranslator {
     const events = tool.used ? [] : [...flush(), toolUse(id, tool, update, at)]
     if (status === 'in_progress') return events
 
-    const failed = status === 'failed'
+    const reported = status === 'failed'
     const rawOutput = record(update['rawOutput']) ?? {}
     const text = contentText(update['content'])
     const output = typeof rawOutput['output'] === 'string' ? rawOutput['output'] : text
-    // 모델이 본 오류 글
-    const errorText = failed ? (typeof rawOutput['error'] === 'string' ? rawOutput['error'] : text) : null
-    // `run`의 `part.state`와 같은 모양으로 만들어 같은 판정을 탄다 — 세부를 두 벌로 적지 않는다
+    const reportedError = reported ? (typeof rawOutput['error'] === 'string' ? rawOutput['error'] : text) : null
+    // `run`이 내던 `part.state`와 같은 모양으로 만들어 세부의 판정(`opencode.detail`)을 그대로 탄다 — 두 벌로 적지 않는다
     const state: Record<string, unknown> = {
-      status: failed ? 'error' : 'completed',
+      status: reported ? 'error' : 'completed',
       input: tool.input,
       output,
-      ...(failed ? { error: errorText } : {}),
+      ...(reported ? { error: reportedError } : {}),
       metadata: rawOutput['metadata'],
       time: { start: tool.startedAt, end: at }
     }
+    const failed = reported || executeFailedInside(tool.name, rawOutput)
+    // 모델이 본 오류 글
+    const errorText = reported ? reportedError : failed ? output : null
     const base = opencodeToolDetail(tool.name, state)
     const detail = base && opts.dialect === 'v2' ? withBefore(base, update['content']) : base
     // 읽기의 원문은 싣지 않는다 — 실패한 읽기의 오류 글은 파일 내용이 아니라 싣는다 (conversation-events §7-A)
@@ -248,6 +250,19 @@ export function createAcpTranslator(opts: AcpTranslatorOptions): AcpTranslator {
     if (denied) events.push({ type: 'notice', runId, at, ...denied })
     tools.delete(id)
     return events
+  }
+
+  /**
+   * 2.x의 `execute`는 안쪽 도구가 막히거나 코드가 던져도 끝난 것으로 온다 — 세부의 `error`만 참이다 (opencode-v2 FR-20).
+   * 우리 MCP 서버는 codemode를 꺼 그 도구로 불리지 않지만 사용자의 다른 MCP 서버는 그럴 수 있다.
+   *
+   * **이 모양은 ACP에서 재지 않았다.** `run`의 줄에서는 `state.metadata.metadata.error`였고, ACP의 `rawOutput.metadata`는 다른
+   * 도구에서 그 안쪽 겹만 온다(2.3.2 셸 실측) — 그래서 두 겹을 다 본다. 틀려도 `execute`에만 걸린다.
+   */
+  function executeFailedInside(name: string, rawOutput: Record<string, unknown>): boolean {
+    if (name !== 'execute') return false
+    const outer = record(rawOutput['metadata'])
+    return outer?.['error'] === true || record(outer?.['metadata'])?.['error'] === true
   }
 
   function askedNotice(tool: Tool, id: string): { kind: 'permission_denied'; text: string; toolUseId: string } {

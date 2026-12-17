@@ -159,24 +159,6 @@ function inputPath(state: Record<string, unknown>): string | null {
   return opencodeInputPath(state['input'])
 }
 
-/**
- * 세부가 든 객체 (opencode-v2 spec FR-16). 1.x는 `state.metadata` 자신이고, 2.x는 그 안에 **한 겹 더** 있다 —
- * `state.metadata.metadata`(바깥에는 `content`·`rawInput`·`providerCall`이 있다). 안쪽이 객체면 그것이 세부다.
- */
-function detailMeta(state: Record<string, unknown>): Record<string, unknown> | null {
-  const outer = record(state['metadata'])
-  if (!outer) return null
-  return record(outer['metadata']) ?? outer
-}
-
-/**
- * 끝난 것으로 보고됐지만 안에서 실패했는가 (opencode-v2 spec FR-20). 2.x의 `execute`는 안쪽 도구 호출이 권한에
- * 막히거나 코드가 던져도 `status: completed`로 온다 — 세부의 `error`만 참이다. 1.x에는 이 모양이 없다.
- */
-export function opencodeInnerFailure(state: Record<string, unknown>): boolean {
-  return state['status'] === 'completed' && record(record(state['metadata'])?.['metadata'])?.['error'] === true
-}
-
 /** 편집 detail 하나. 파일마다 상한(capEditFiles)을 씌운다 */
 function edit(files: EditFileInput[]): ToolDetail {
   return { kind: 'edit', files: capEditFiles(files) }
@@ -335,7 +317,9 @@ function taskDetail(meta: Record<string, unknown>, state: Record<string, unknown
  * - `metadata`가 없으면 아무것도 싣지 않는다 — 새 파일인지 덮어쓰기인지조차 모른다.
  */
 export function opencodeToolDetail(tool: string, state: Record<string, unknown>): ToolDetail | undefined {
-  const meta = detailMeta(state)
+  // 세부는 `state.metadata` 한 겹이다 — 1.x도 2.x도 ACP의 `rawOutput.metadata`가 그 겹으로 온다(1.18.30·2.0.18·2.3.2 실측).
+  // 2.x `run`의 줄은 한 겹 더 안쪽이었지만 그 길은 없다(agent-sessions 7단계)
+  const meta = record(state['metadata'])
   if (!meta) return undefined
   const isShell = tool === 'bash' || tool === 'shell'
 

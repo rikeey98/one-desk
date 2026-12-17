@@ -4,104 +4,18 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFile, type ChildProcess } from 'node:child_process'
 import { promisify } from 'node:util'
-import type {
-  AgentAdapter, OpencodeDialect, PreflightResult, ResolvedRunSpec, SpawnSpec, VerifyRunnableInput
-} from '../types'
-import { OPENCODE_V2_AGENT, opencodePermissionConfig, opencodeV2Config } from '../permission'
+import type { AgentAdapter, OpencodeDialect, PreflightResult, SpawnSpec, VerifyRunnableInput } from '../types'
+import { opencodePermissionConfig, opencodeV2Config } from '../permission'
 import { agentCommand, findExecutable, isBatchShim, unwrapNpmShim, type LookupOptions } from '../executable'
 import { userProcessEnv } from '../userEnv'
 import { HOST_ENV } from '../../wsl/env'
-import {
-  emptyUsage, reasoningText, stripNeedsAnswer, summarize, toolResultText, withLoopbackBypass
-} from './common'
-import {
-  opencodeDeniedNotice, opencodeToolEffect, opencodeInnerFailure, opencodeInputPath, opencodeToolDetail
-} from './opencode.detail'
+import { withLoopbackBypass } from './common'
 import {
   createOpencodeV2Verifier, judgeV1Config, UNVERIFIABLE_NOTE, type OpencodeV2Verifier
 } from './opencode.verify'
 import type { Permission } from '@shared/models'
-import type { RunEventInit } from '@shared/events'
 import { createAcpSession, type AcpCodec } from '../session/acpSession'
 import type { AgentSession, SessionDeps, SessionSpec, SignatureInput } from '../session/types'
-
-type RawEvent = RunEventInit
-
-
-function num(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-function nonEmpty(value: unknown): string | null {
-  return typeof value === 'string' && value !== '' ? value : null
-}
-
-/**
- * `{"type":"error"}` 줄에서 사람이 읽을 메시지를 뽑는다 (`docs/sdlc/conversation-fixes/`
- * spec FR-13). `error`는 session.error의 NamedError(`{name, data}`)다 — CLI 자신도
- * `data.message`를 먼저, 없으면 `name`을 보여준다. 그 사이에 `message`를 한 칸 더
- * 두고, 아무것도 없으면 JSON으로 싣는다. **빈 메시지로 두지 않는다** — 이 줄이
- * 실패 이유의 유일한 출처라 비면 원인 없는 실패로 되돌아간다.
- */
-function errorMessageOf(obj: Record<string, unknown>, line: string): string {
-  const error = obj['error']
-  if (typeof error === 'string') return error || line
-  if (typeof error !== 'object' || error === null) return line
-  const e = error as Record<string, unknown>
-  const data = (typeof e['data'] === 'object' && e['data'] !== null)
-    ? (e['data'] as Record<string, unknown>)
-    : {}
-  return nonEmpty(data['message']) ?? nonEmpty(e['message']) ?? nonEmpty(e['name'])
-    ?? JSON.stringify(error)
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null
-}
-
-/**
- * part의 메시지 id(`part.messageID`). 되돌리기·분기의 재료 — 저장만 한다
- * (conversation-events spec §7-A: claude의 `uuid`와 대칭이 되게 opencode도 싣는다).
- * **값이 있을 때만 싣는다**(FR-7). `parentToolUseId`는 싣지 않는다 — opencode `run`은 하위
- * 세션의 part를 내보내지 않는다(FR-28).
- */
-function messageOrigin(part: Record<string, unknown>): { messageId?: string } {
-  const id = part['messageID']
-  return typeof id === 'string' && id ? { messageId: id } : {}
-}
-
-/**
- * 도구 결과의 원문 출력 (FR-23). 실패하면 `state.error`가 모델이 본 글이다 — `output`이 없다
- * (소스 processor:186-205). 옛 모양(error 없이 output만)이면 output으로 되돌아간다.
- *
- * **읽기의 원문은 싣지 않는다**(spec §7-A) — 로그에서 가장 큰 몫인데 화면(timeline FR-16)이
- * 읽기 줄을 펼치지 않는다. 실패한 읽기의 오류 글은 파일 내용이 아니므로 싣는다(claude와 같다).
- */
-function resultText(name: string, state: Record<string, unknown>): unknown {
-  if (state['status'] === 'error') return state['error'] ?? state['output']
-  return name === 'read' ? undefined : state['output']
-}
-
-/** 도구 입력에서 파일 경로를 뽑는다. claude의 file_path와 달리 1.x는 filePath, 2.x는 path다 (opencode-v2 FR-15) */
-function targetPaths(input: unknown): string[] {
-  const path = opencodeInputPath(input)
-  return path === null ? [] : [path]
-}
-
-/**
- * 도구 호출의 id (opencode-v2 spec FR-15). 1.x는 `part.callID`, 2.x는 `part.id`다(2.x의 part 자신의 id는 `partID`).
- * **빈 문자열로 두지 않는다** — 한 턴의 모든 도구가 같은 호출로 묶여, 결과가 엉뚱한 도구에 붙고 열어 둔 줄이 같이 열린다.
- * 어디에도 없으면 그 줄의 part id로 떨어진다(줄마다 다르다).
- */
-function toolUseIdOf(part: Record<string, unknown>): string {
-  for (const key of ['callID', 'id', 'partID']) {
-    const value = part[key]
-    if (typeof value === 'string' && value !== '') return value
-  }
-  return ''
-}
 
 const execFileAsync = promisify(execFile)
 
@@ -324,7 +238,7 @@ const NO_DIALECT = 'OpenCode의 버전 방언이 정해지지 않았습니다 �
 const defaultV2Verifier = createOpencodeV2Verifier()
 
 /**
- * 2.x run의 환경변수 (opencode-v2 spec FR-12). **권한은 `OPENCODE_CONFIG_CONTENT`의 규칙 목록으로 간다** — 2.x에는
+ * 2.x 프로세스의 환경변수 (opencode-v2 spec FR-12). **권한은 `OPENCODE_CONFIG_CONTENT`의 규칙 목록으로 간다** — 2.x에는
  * `OPENCODE_PERMISSION`이 없다(바이너리에 그 문자열이 없다). 실행 직전 확인도 이 함수를 쓴다 — 다른 환경으로 확인하면
  * 확인이 무의미해진다.
  */
@@ -332,29 +246,6 @@ function v2Env(permission: Permission): Record<string, string> {
   const env = withLoopbackBypass(userProcessEnv(process.env))
   env['OPENCODE_CONFIG_CONTENT'] = JSON.stringify(opencodeV2Config(permission))
   return env
-}
-
-/**
- * 2.x의 명령 (opencode-v2 spec FR-6·7·10·11).
- *
- * - `--standalone`: 그 run만의 사설 서버로 돈다. 없으면 백그라운드 서비스에 붙어 agent가 run의 프로세스 트리 밖에서 돌고,
- *   one-desk가 서비스를 띄운 채 남긴다.
- * - `--agent build`: 프로젝트의 `default_agent`가 느슨한 agent로 돌리지 못하게 못박는다. 우리 규칙은 그 agent 자리에도
- *   들어 있다(`opencodeV2Config`).
- * - `--auto`를 붙이지 않는다 — 전체 허용은 규칙의 `* allow`다. `--variant`·`--dangerously-skip-permissions`는 2.x에 없다.
- * - variant는 `model#variant`로만 넘어간다. 모델 없는 variant는 실행 직전 확인이 먼저 막는다 — 여기 오면 버그다.
- */
-function buildV2Command(spec: ResolvedRunSpec): SpawnSpec {
-  const args = ['run', '--standalone', '--format', 'json', '--thinking', '--agent', OPENCODE_V2_AGENT]
-  if (spec.model) args.push('-m', spec.effort ? `${spec.model}#${spec.effort}` : spec.model)
-  else if (spec.effort) throw new Error('OpenCode 2.x에서 variant를 쓰려면 모델을 지정해야 합니다')
-  if (spec.resumeSessionId) args.push('--session', spec.resumeSessionId)
-
-  const env = v2Env(spec.permission)
-  // MCP 설정만 파일로 간다 — 토큰이 든다. 환경변수는 agent의 셸 자식에게 물려지므로 거기 싣지 않는다 (FR-12·13)
-  if (spec.mcp) env['OPENCODE_CONFIG'] = spec.mcp.configFile
-
-  return { cmd: spec.executable, args, env, cwd: spec.cwd }
 }
 
 /**
@@ -410,11 +301,6 @@ export function opencodeConfigFingerprint(cwd: string, dialect: OpencodeDialect 
 // 타입에서 잘려 테스트가 부를 수 없다.
 export const opencodeAdapter = {
   kind: 'opencode',
-
-  // json 모드의 opencode는 오류를 stderr가 아니라 stdout의 error 줄로만 낸다 — 이 줄이
-  // 실패 이유의 유일한 출처다 (spec FR-13). 1.18.x의 `run`은 error 줄을 낸 run을 항상
-  // exit 1로 끝낸다(`--attach`가 아닐 때 — 우리는 쓰지 않는다).
-  errorEventsAreFailureReasons: true,
 
   /**
    * 실행 파일을 찾고, **지원하는 버전인지까지** 본다 (spec FR-17).
@@ -485,45 +371,6 @@ export const opencodeAdapter = {
     return createAcpSession(ACP_CODEC, spec, deps)
   },
 
-  buildCommand(spec: ResolvedRunSpec): SpawnSpec {
-    // 방언을 모르면 만들지 않는다 — 조용히 1.x로 떨어지면 2.x가 권한 없이 돈다 (opencode-v2 FR-3)
-    if (spec.dialect === null) throw new Error(NO_DIALECT)
-    if (spec.dialect === 'v2') return buildV2Command(spec)
-
-    // --thinking이 없으면 1.18.30의 run 루프는 reasoning 줄을 내지 않는다(`run.ts`:766). **출력만
-    // 가른다** — 모델 호출 인자·권한과 무관하다(conversation-events spec FR-21, NFR-5).
-    const args = ['run', '--format', 'json', '--thinking']
-
-    // "명시적으로 deny가 아닌 권한을 자동 승인"이다. 전체 허용에서만 쓴다 (전체 설계 §376 —
-    // 설계는 `--auto`라 적었다). 다른 단계에 켜면 우리가 막은 것이 열린다. **`--auto`가 아니다** —
-    // 그것은 1.18.0에서 생긴 별칭이라 1.4.0~1.17.x가 모르는 옵션으로 보고 도움말만 찍고 죽는다.
-    // 옛 이름은 1.4.0부터 있고 1.18.x에도 남아 있다(1.18.0 `run.ts`: auto || yolo || 이것).
-    if (spec.permission === 'full') args.push('--dangerously-skip-permissions')
-
-    // 모델은 provider/model 형식이다 (전체 설계 §199).
-    if (spec.model) args.push('-m', spec.model)
-    // claude의 --effort와 **같은 자리이되 다른 플래그다.** opencode의 변형은
-    // provider별 reasoning effort라 값의 표가 provider마다 다르다 — 그래서
-    // 저장 컬럼도 claude와 갈라 두었다(전체 설계 §199와 같은 이유).
-    if (spec.effort) args.push('--variant', spec.effort)
-    if (spec.resumeSessionId) args.push('--session', spec.resumeSessionId)
-
-    // 사용자의 셸에서 띄운 것처럼 — 리눅스 패키지에서는 사용자의 LD_LIBRARY_PATH가 돌아온다(linux-launch-env)
-    const env = withLoopbackBypass(userProcessEnv(process.env))
-
-    // **권한은 환경변수로 간다.** OPENCODE_CONFIG가 가리키는 파일은 run의 cwd에
-    // 있는 opencode.json에게 지지만, 이 환경변수는 그것도 이긴다 (설계 §2-4).
-    env['OPENCODE_PERMISSION'] = JSON.stringify(opencodePermissionConfig(spec.permission))
-
-    // MCP 설정만 파일로 간다 — mcp 섹션에 해당하는 환경변수가 없다.
-    // 파일이 없는 경로를 가리키면 opencode가 조용히 무시하므로(설계 §8),
-    // 파일을 만드는 쪽(호스트)이 실패를 삼키지 않아야 한다.
-    if (spec.mcp) env['OPENCODE_CONFIG'] = spec.mcp.configFile
-
-    // 프롬프트는 stdin으로 넘긴다 — RunManager가 쓰고 닫는다.
-    return { cmd: spec.executable, args, env, cwd: spec.cwd }
-  },
-
   /**
    * 실행 직전 마지막 확인 — 해결된 설정에 `ask`가 남아 있지 않은지 본다.
    *
@@ -543,7 +390,7 @@ export const opencodeAdapter = {
     v2: OpencodeV2Verifier = defaultV2Verifier
   ): Promise<PreflightResult> {
     if (input.dialect === null) return { ok: false, reason: NO_DIALECT }
-    // 실제로 실행에 쓸 환경변수를 그대로 실어야 검사가 의미를 갖는다 — buildCommand와 같은 함수다.
+    // 실제로 실행에 쓸 환경변수를 그대로 실어야 검사가 의미를 갖는다 — 세션의 명령(`opencodeAcpCommand`)과 같은 함수다.
     if (input.dialect === 'v2') return v2.verify(input, v2Env(input.permission))
 
     const sent = opencodePermissionConfig(input.permission)
@@ -576,152 +423,4 @@ export const opencodeAdapter = {
     return capability === 'unverifiable' ? UNVERIFIABLE_NOTE : null
   },
 
-  parseLine(line: string, runId: string): RawEvent[] {
-    const at = Date.now()
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(line)
-    } catch {
-      // 깨진 줄 때문에 run 전체를 죽이지 않는다 (전체 설계 §11)
-      return [{ type: 'raw', runId, at, line }]
-    }
-    // 객체가 아닌 JSON(`null`·수·배열)도 깨진 줄이다 — 그대로 두면 `obj['part']`에서 던지고, 이
-    // 함수는 stdout 핸들러 안에서 불려 메인 프로세스가 죽는다(리뷰 반영 2026-09-27, claude와 같다).
-    const obj = record(parsed)
-    if (!obj) return [{ type: 'raw', runId, at, line }]
-
-    const part = (typeof obj['part'] === 'object' && obj['part'] !== null)
-      ? (obj['part'] as Record<string, unknown>)
-      : null
-    const sessionId = typeof obj['sessionID'] === 'string' ? obj['sessionID'] : null
-
-    switch (obj['type']) {
-      case 'step_start':
-        // sessionID는 모든 줄에 실려 오지만 줄마다 내면 같은 값이 로그를 채운다.
-        return sessionId ? [{ type: 'session', runId, at, sessionId }] : []
-
-      case 'tool_use': {
-        if (!part) return []
-        const name = String(part['tool'] ?? '')
-        const state = record(part['state']) ?? {}
-        const toolUseId = toolUseIdOf(part)
-        const src = messageOrigin(part)
-        // 2.x의 execute는 안쪽 도구가 막히거나 코드가 던져도 `completed`로 온다 — 세부의 error만 참이다 (FR-20)
-        const innerFailed = opencodeInnerFailure(state)
-        const failed = state['status'] === 'error' || innerFailed
-        const output = resultText(name, state)
-        // 모델이 본 오류 글. 1.x·2.x의 실패는 `state.error`, execute의 안쪽 실패는 `output`에 있다
-        const errorText = state['error'] ?? (innerFailed ? state['output'] : undefined)
-        const detail = opencodeToolDetail(name, state)
-        // 한 줄에 입력과 결과가 함께 온다 — 이미 끝난 도구를 보고받는 것이다.
-        // (그래서 diff 뷰어의 before 스냅샷을 여기서 걸 수 없다. 설계 §10-1)
-        // 순서는 tool_use → tool_result → (권한 거부면) notice다 (plan 다듬은 것 4).
-        const events: RawEvent[] = [
-          {
-            type: 'tool_use', runId, at, toolUseId, name,
-            effect: opencodeToolEffect(name),
-            targetPaths: targetPaths(state['input']),
-            input: state['input'],
-            ...src
-          },
-          {
-            type: 'tool_result', runId, at, toolUseId,
-            ok: state['status'] === 'completed' && !innerFailed,
-            // 실패하면 output이 없다 — 오류 글로 요약한다(FR-25; 전에는 `""` 두 글자였다)
-            summary: summarize(failed ? errorText ?? state['output'] ?? '' : state['output']),
-            ...toolResultText(typeof output === 'string' ? output : null),
-            ...(detail ? { detail } : {}),
-            ...src
-          }
-        ]
-        // 권한 거부는 run의 상태를 건드리지 않는 공지다(FR-8·26). 도구 실패 줄은 그대로 남는다.
-        const denied = failed ? opencodeDeniedNotice(name, errorText, toolUseId) : null
-        if (denied) events.push({ type: 'notice', runId, at, ...denied, ...src })
-        return events
-      }
-
-      case 'reasoning': {
-        if (!part) return []
-        // `--thinking`이 있을 때만 오는 줄이다(buildCommand). **`part.metadata`는 버린다** —
-        // provider 서명·암호문이다(E3). 원본 줄째로는 raw.jsonl에 남는다.
-        // **공백뿐인 본문은 이벤트를 만들지 않는다**(FR-22). §7-A의 "빈 생각도 한 줄로 보인다"는
-        // 우려 2 — claude — 의 결정이다(리뷰 반영 2026-09-27: 한동안 여기에도 넓혀 적용했다). OpenAI
-        // 계열은 본문 없이 암호문만 오는 reasoning이 흔해, 내면 턴마다 펼칠 것 없는 줄이 여럿 선다.
-        const text = typeof part['text'] === 'string' ? part['text'] : ''
-        if (text.trim() === '') return []
-        const time = record(part['time'])
-        return [{
-          type: 'reasoning', runId, at,
-          ...reasoningText(text),
-          startedAt: num(time?.['start']),
-          endedAt: num(time?.['end']),
-          ...messageOrigin(part)
-        }]
-      }
-
-      case 'text': {
-        if (!part) return []
-        const { text, marked } = stripNeedsAnswer(String(part['text'] ?? ''))
-        // OpenCode에는 claude의 result 같은 종료 이벤트가 없다. text마다 result를
-        // 함께 내면 RunManager가 덮어써서 마지막 것이 남는다 (설계 §7).
-        // 여기 적은 succeeded는 종료 코드가 0일 때만 산다 — 비정상 종료를 이기지
-        // 못한다 (`docs/sdlc/conversation-fixes/` spec FR-12, manager의 judgeStatus).
-        // 메시지 id는 text에만 싣는다 — result는 합성한 종료 이벤트이지 메시지가 아니다.
-        return [
-          { type: 'text', runId, at, text, ...messageOrigin(part) },
-          {
-            type: 'result', runId, at,
-            status: 'succeeded',
-            resultText: text,
-            sessionId,
-            needsAnswer: marked
-          }
-        ]
-      }
-
-      case 'error':
-        // json 모드의 opencode는 오류를 stderr에 쓰지 않고 이 줄로만 낸다 — 버리면
-        // 화면에도 로그에도 없는 "이유 없는 실패"가 된다(spec FR-13). 성패는 여기서
-        // 정하지 않는다: 판정은 종료 코드를 보는 manager가 한다(FR-12).
-        return [{ type: 'error', runId, at, message: errorMessageOf(obj, line) }]
-
-      case 'step_finish': {
-        // 스텝마다 그 스텝의 수치가 온다. **누적은 여기서 하지 않는다** —
-        // parseLine은 앞 줄을 기억하지 못하고(설계 §7), 합치는 일은 manager 몫이다
-        // (docs/sdlc/run-info/spec.md §3-3).
-        const tokens = part && typeof part['tokens'] === 'object' && part['tokens'] !== null
-          ? part['tokens'] as Record<string, unknown>
-          : null
-        if (!tokens) return []
-        const cache = (typeof tokens['cache'] === 'object' && tokens['cache'] !== null)
-          ? tokens['cache'] as Record<string, unknown>
-          : {}
-
-        const input = num(tokens['input'])
-        const cacheRead = num(cache['read'])
-        const cacheWrite = num(cache['write'])
-        // 이 스텝이 모델에 넣은 프롬프트 크기. total은 출력까지 더한 값이라 다르다.
-        const context = [input, cacheRead, cacheWrite].every((n) => n === null)
-          ? null
-          : (input ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0)
-
-        return [{
-          type: 'usage', runId, at,
-          usage: emptyUsage({
-            // 모델도 컨텍스트 창도 스트림에 없다 — null로 남겨 화면이 조각을 빼게 한다.
-            inputTokens: input,
-            outputTokens: num(tokens['output']),
-            cacheReadTokens: cacheRead,
-            cacheWriteTokens: cacheWrite,
-            reasoningTokens: num(tokens['reasoning']),
-            costUsd: num(part?.['cost']),
-            contextTokens: context
-          })
-        }]
-      }
-
-      default:
-        return []
-    }
-  }
 } satisfies AgentAdapter

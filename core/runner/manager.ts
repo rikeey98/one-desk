@@ -7,7 +7,6 @@ import { killGroup as killGroupAsync, killGroupSync as killGroupSyncDefault, typ
 import { rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { createSessionPool, DEFAULT_MAX_IDLE, type Lease } from './session/pool'
-import { createOneShotSession } from './session/oneShot'
 import type { AgentSession, Provision, SessionDeps, TurnEnd, TurnSink } from './session/types'
 import type { ErrorSink } from '../errors'
 import type { ProcessEnvSpec } from '../wsl/env'
@@ -185,8 +184,8 @@ export function createRunManager(opts: RunManagerOptions) {
   const active = new Map<string, (shutdown: boolean) => void>()
 
   /**
-   * 세션 풀 — 대화마다 프로세스 하나 (`docs/sdlc/agent-sessions/` spec §2-3). 세션을 내는 어댑터(`openSession`)의 프로세스는
-   * 턴이 끝나도 남아 다음 턴이 다시 쓴다. 아직 옛 길인 어댑터는 턴마다 끝나는 세션이라 놀 것이 없다.
+   * 세션 풀 — 대화마다 프로세스 하나 (`docs/sdlc/agent-sessions/` spec §2-3). 어댑터가 띄운(`openSession`) 프로세스는
+   * 턴이 끝나도 남아 다음 턴이 다시 쓴다.
    */
   const pool = createSessionPool<{ cwd: string }>({ idleMs: opts.sessionIdleMs, maxIdle: DEFAULT_MAX_IDLE, onError: opts.onError })
 
@@ -313,7 +312,7 @@ export function createRunManager(opts: RunManagerOptions) {
      * 세션이 턴 동안 내는 것을 받는다. **실패 이유는 여기서만 집는다** — `preEvents`의 error는 run을 실패시키지 않는
      * 실행 전 알림이라(맥락 파일을 못 읽었다), 그것이 실패 이유 자리를 차지하면 진짜 원인이 가려진다.
      *
-     * 스트림 줄의 error는 **어댑터가 실패 이유라고 한 것만** 집는다(`errorEventsAreFailureReasons` — 세션이 그 값을 싣는다).
+     * 스트림 줄의 error는 **어댑터가 실패 이유라고 한 것만** 집는다(세션이 이벤트마다 `failureReason`으로 말한다).
      * claude의 error는 MCP 연결 경고라, 집으면 사내 프록시 환경에서 실패한 run이 전부 "MCP에 연결하지 못했습니다"로
      * 기록된다. spawn 오류는 늘 실패 이유다.
      */
@@ -384,13 +383,10 @@ export function createRunManager(opts: RunManagerOptions) {
     let end: TurnEnd | null = null
     try {
       // 서명 — 띄울 때 정해져 바꿀 수 없는 것. 떠 있는 프로세스의 것과 다르면 풀이 내리고 새로 띄운다 (spec FR-2)
-      const openSession = adapter.openSession?.bind(adapter)
-      const signature = openSession && adapter.sessionSignature
-        ? adapter.sessionSignature({
-          executable: spec.executable, env: spec.env, cwd: spec.cwd, permission: spec.permission,
-          dialect: spec.dialect, model: spec.model, effort: spec.effort
-        })
-        : `one-shot:${spec.runId}`
+      const signature = adapter.sessionSignature({
+        executable: spec.executable, env: spec.env, cwd: spec.cwd, permission: spec.permission,
+        dialect: spec.dialect, model: spec.model, effort: spec.effort
+      })
       const opened = pool.acquire(spec.conversationId, signature, { cwd: spec.cwd }, async () => {
         // 프로세스마다 새 값이다 — 토큰·설정 파일·pidfile의 이름이 된다 (FR-16)
         const instanceId = randomUUID()
@@ -414,9 +410,7 @@ export function createRunManager(opts: RunManagerOptions) {
             ...(prepared.launcher ? { launcher: prepared.launcher } : {}),
             ...(spec.extraArgs ? { extraArgs: spec.extraArgs } : {})
           }
-          session = openSession && adapter.sessionSignature
-            ? await openSession(sessionSpec, sessionDeps)
-            : createOneShotSession(adapter, sessionSpec, sessionDeps)
+          session = await adapter.openSession(sessionSpec, sessionDeps)
         } catch (err) {
           // 준비가 토큰을 등록한 뒤에 실패했을 수 있다 — 등록된 적이 없으면 아무 일도 하지 않는다
           releaseProvision(provision, instanceId)

@@ -3,14 +3,12 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import type { RunEventInit } from '@shared/events'
-import { opencodeAdapter } from '../adapters/opencode'
 import { BEFORE_MAX_CHARS } from '../adapters/common'
 import type { OpencodeDialect } from '../types'
 import { createAcpTranslator, stopReasonMessage, type AcpTranslatorOptions } from './translate'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const FIXTURES = resolve(HERE, '../fixtures/opencode-acp')
-const RUN_FIXTURES = resolve(HERE, '../fixtures/opencode-v2')
 
 type Message = Record<string, unknown> & { params?: { update?: Record<string, unknown> }; result?: Record<string, unknown> }
 
@@ -363,54 +361,6 @@ describe('사용량과 결과 (FR-20)', () => {
   })
 })
 
-/**
- * 화면과 로그의 모양은 `opencode run`을 읽던 때와 같아야 한다 (FR-20). 같은 도구를 `run`의 진짜 줄(opencode-v2의 픽스처)로 읽은
- * 이벤트와 나란히 놓고 **필드가 같은지** 본다. 값은 시나리오가 달라 다르다.
- */
-describe('run을 읽던 때와 같은 모양이다', () => {
-  const runEvents = readFileSync(resolve(RUN_FIXTURES, 'shapes-2.3.2.jsonl'), 'utf8').trim().split('\n')
-    .flatMap((line) => opencodeAdapter.parseLine(line, 'r-1'))
-  const acpEvents = [...translate('2.3.2-edit'), ...translate('2.3.2-shell-cancel'), ...translate('2.3.2-mcp')]
-
-  /** 값이 있을 때만 싣는 필드 — 시나리오에 따라 있고 없다 */
-  const OPTIONAL = new Set(['messageId', 'output', 'outputTruncated', 'detail'])
-  const keys = (event: object) => Object.keys(event).filter((k) => !OPTIONAL.has(k)).sort()
-  const byTool = (events: RunEventInit[], name: string) => {
-    const use = of(events, 'tool_use').find((e) => e.name === name)
-    const result = use ? of(events, 'tool_result').find((e) => e.toolUseId === use.toolUseId) : undefined
-    return { use, result }
-  }
-
-  it.each(['read', 'edit', 'shell'])('%s — tool_use·tool_result의 필드가 같다', (name) => {
-    const run = byTool(runEvents, name)
-    const acp = byTool(acpEvents, name)
-    if (!run.use || !run.result || !acp.use || !acp.result) throw new Error(`${name}: 두 픽스처에 다 있어야 한다`)
-    expect(keys(acp.use)).toEqual(keys(run.use))
-    expect(keys(acp.result)).toEqual(keys(run.result))
-    expect(acp.use.effect).toBe(run.use.effect)
-    expect(typeof acp.use.input).toBe(typeof run.use.input)
-  })
-
-  it('편집 세부의 필드가 같다', () => {
-    const run = byTool(runEvents, 'edit').result?.detail
-    const acp = byTool(acpEvents, 'edit').result?.detail
-    if (run?.kind !== 'edit' || acp?.kind !== 'edit') throw new Error('편집 세부가 두 쪽에 다 있어야 한다')
-    expect(Object.keys(acp.files[0]!).sort()).toEqual(Object.keys(run.files[0]!).sort())
-    expect(Object.keys(acp.files[0]!.hunks[0]!).sort()).toEqual(Object.keys(run.files[0]!.hunks[0]!).sort())
-  })
-
-  it('글·사용량·결과의 필드가 같다', () => {
-    for (const type of ['text', 'usage', 'result'] as const) {
-      const run = runEvents.find((e) => e.type === type)
-      const acp = acpEvents.find((e) => e.type === type)
-      if (!run || !acp) throw new Error(`${type}: 두 쪽에 다 있어야 한다`)
-      expect(keys(acp), type).toEqual(keys(run))
-    }
-    const usageKeys = (events: RunEventInit[]) => Object.keys(of(events, 'usage')[0]!.usage).sort()
-    expect(usageKeys(acpEvents)).toEqual(usageKeys(runEvents))
-  })
-})
-
 describe('실측에 없는 모양 — 규칙으로 고정한다', () => {
   const PATCH = (file: string) => `Index: ${file}\n--- ${file}\n+++ ${file}\n@@ -1,1 +1,1 @@\n-old\n+new\n`
 
@@ -461,6 +411,23 @@ describe('실측에 없는 모양 — 규칙으로 고정한다', () => {
     const t = fresh()
     t.update(chunk('agent_message_chunk', '[NEEDS_ANSWER] 계속할까요?'))
     expect(t.finish({ stopReason: 'cancelled' }, { sessionId: 's', interrupted: true }).at(-1)).toMatchObject({ type: 'result', status: 'canceled', needsAnswer: false })
+  })
+
+  it.each([
+    ['안쪽 겹만 온다', { toolCalls: [{ tool: 'other.ping', status: 'error' }], error: true }],
+    ['run의 줄처럼 두 겹이다', { metadata: { error: true } }]
+  ])('execute는 끝났다고 와도 안쪽이 실패했으면 실패다 — %s (opencode-v2 FR-20)', (_, metadata) => {
+    const t = fresh()
+    t.update({ sessionUpdate: 'tool_call', toolCallId: 't1', name: 'execute', title: 'execute', status: 'pending', rawInput: { code: 'return await tools.other.ping()' } })
+    const events = t.update({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed', rawOutput: { output: '안쪽 호출이 막혔다', metadata } })
+    expect(of(events, 'tool_result')[0]).toMatchObject({ ok: false, summary: '안쪽 호출이 막혔다', output: '안쪽 호출이 막혔다' })
+  })
+
+  it('execute가 아닌 도구는 세부에 error가 있어도 끝났으면 성공이다', () => {
+    const t = fresh()
+    t.update({ sessionUpdate: 'tool_call', toolCallId: 't1', name: 'shell', title: 'shell', status: 'pending', rawInput: { command: 'x' } })
+    const events = t.update({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed', rawOutput: { output: 'ok', metadata: { error: true } } })
+    expect(of(events, 'tool_result')[0]).toMatchObject({ ok: true })
   })
 
   it('실패한 읽기의 오류 글은 싣는다 — 파일 내용이 아니다', () => {

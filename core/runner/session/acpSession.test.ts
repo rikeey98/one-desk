@@ -176,6 +176,34 @@ describe('대화 하나에 프로세스 하나', () => {
   })
 })
 
+/**
+ * 가짜의 `ONE_DESK_FAKE_SCRIPT=events` — `e2e/events.e2e.ts`가 화면에서 보는 것의 재료가 실제로 세션을 통과해 나오는지 여기서 먼저
+ * 본다. e2e가 빨개졌을 때 픽스처 탓인지 화면 탓인지 가를 수 있다.
+ */
+describe('events 시나리오', () => {
+  it('생각·셸·검색·편집·하위 에이전트·권한 거부가 모두 나온다', async () => {
+    const { session } = start({ env: { ONE_DESK_FAKE_SCRIPT: 'events', ONE_DESK_FAKE_STEP_MS: '0' } })
+    const { events, end } = await turn(session, '로그인 흐름을 봐 줘')
+
+    expect(end).toMatchObject({ kind: 'reported', status: null })
+    expect(of(events, 'reasoning')[0]).toMatchObject({ text: expect.stringContaining('만료') })
+
+    const details = of(events, 'tool_result').flatMap((e) => (e.detail ? [e.detail] : []))
+    expect(details).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'shell', exitCode: 1 }),
+      expect.objectContaining({ kind: 'search', count: 12, unit: 'matches' }),
+      expect.objectContaining({ kind: 'subagent' })
+    ]))
+    expect(details.find((d) => d.kind === 'edit')).toMatchObject({ files: [{ operation: 'edit', hunks: [{ oldStart: 41, newStart: 41 }] }] })
+
+    expect(of(events, 'notice')).toEqual([
+      expect.objectContaining({ kind: 'permission_denied', text: expect.stringContaining('권한 때문에 막힘: bash') })
+    ])
+    expect(resultOf(events)).toMatchObject({ status: 'succeeded' })
+    expect(events.some((e) => e.type === 'raw')).toBe(false)
+  })
+})
+
 describe('이어받기 (session/load)', () => {
   it('세션을 이어받고, 되풀이하는 지난 대화는 새 턴의 것이 아니다', async () => {
     const { session, received } = start({ resumeSessionId: 'ses_fake_earlier' })
