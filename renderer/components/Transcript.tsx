@@ -7,7 +7,7 @@ import { useRunEvents, useRunEventSnapshot } from '../hooks/useRunEvents'
 import { useNow } from '../hooks/useNow'
 import { useFollowBottom } from '../hooks/useFollowBottom'
 import {
-  formatDuration, metaPieces, projectTurn, switchNotice, type ToolItem, type TurnProjection, type TurnSummary
+  formatDuration, liveModelOf, metaPieces, projectTurn, switchNotice, type ToolItem, type TurnProjection, type TurnSummary
 } from '../timeline'
 import { RUN_STATUS_LABELS } from '../runStatus'
 import { usageTitle } from '../usage'
@@ -246,7 +246,7 @@ function TurnBody({ run, events, logError, open, onToggleOpen, openKeys, onToggl
             읽는다: 화면에 돈을 상시 띄우지 않는다(run-info FR-4). 도는 동안은 시간 조각이 없다 —
             경과 시간은 상태 줄이 말한다(spec §8의 3). */}
         <span className="turn-meta" title={title ?? undefined}>
-          {metaPieces(run).map((piece, i) => <span key={i}>{piece}</span>)}
+          {metaPieces(run, liveModelOf(events)).map((piece, i) => <span key={i}>{piece}</span>)}
         </span>
         <span className="turn-foot-actions">
           {answer?.final && <CopyButton text={answer.text} label="응답 복사" />}

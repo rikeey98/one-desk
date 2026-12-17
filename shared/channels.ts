@@ -6,6 +6,7 @@ export const CHANNELS = {
   workspacesUpdatePaths: 'workspaces:updatePaths',
   workspacesCheckAgents: 'workspaces:checkAgents',
   workspacesProbeAgents: 'workspaces:probeAgents',
+  workspacesModelChoices: 'workspaces:modelChoices',
   workspacesRemove: 'workspaces:remove',
   workspacesHome: 'workspaces:home',
   reposList: 'repos:list',

@@ -222,7 +222,7 @@ SKILL.md의 frontmatter는 평문 칸으로 뗀다. 그리고 **창을 닫기 �
 - **답은 마크다운이다** — 원시 HTML은 글자, 링크는 http(s)만, 이미지는 그리지 않고, main도 새 창·
   창 안 탐색·다운로드를 막는다(아래 함정 절).
 - **입력부는 도크 바닥에 고정된 카드 하나다** — 맥락 칩 · 입력칸 · 알약 다섯(agent · 모델 ·
-  effort/variant · 권한 · 작업 디렉토리) · 전송. 도는 턴이 있고 입력이 비었으면 전송이 **중지**가
+  effort/variant · 권한 · 작업 디렉토리 — **지금은 셋이다**: agent·모델·effort가 알약 하나의 풍선으로 모였다, 아래 model-picker 절) · 전송. 도는 턴이 있고 입력이 비었으면 전송이 **중지**가
   된다. 예약(이어 보낸 지시)은 대화록의 버블이 아니라 입력칸 위 칩이다. 대화마다 쓰던 지시가
   남는다 — 대화를 바꾸거나 인박스에 다녀와도.
 - **대화 헤더가 생겼다** — 제목(누르면 이름 바꾸기) · `⋯` 메뉴(이름 바꾸기 · 대화 끝내기) · 부제 ·
@@ -634,6 +634,39 @@ workspace만"을 이 대화 하나에 한해 사용자가 뒤집었다(§8에 �
   바이너리 — 두 턴·멈추기·`session/load`, 읽기 전용 구멍, MCP)다.
 - **재지 않은 것**(spec §6·plan §6): 백그라운드 작업의 남은 수가 0이 된 뒤 뒤따르는 턴이 없는 경우의 5초, ACP에서 `execute`의 안쪽
   실패 모양, 1.18.30에서 variant를 지정하지 않았을 때 모델에 가는 `low`를 되돌리는 길.
+
+**agent · 모델 · effort를 알약 하나의 풍선에서 고른다 — Orca와 같은 모양** (`docs/sdlc/model-picker/`, 2026-12-17). 마이그레이션 없음.
+입력 카드의 agent 드롭다운 · 모델 입력칸 · effort 드롭다운(variant 입력칸)이 알약 하나(이름 `모델 고르기` — agent 아이콘 · 모델 이름 ·
+고른 effort)가 됐다. 누르면 위로 풍선(`agent와 모델`)이 열린다: 검색 칸(`모델 검색` — 두 agent를 넘는 결과) · 왼쪽 agent 탭 줄 +
+오른쪽 모델 목록(첫 줄은 늘 `기본 모델`) · 바닥의 effort 단계 막대(OpenCode는 `variant` 자유 입력 그대로). 규칙은 순수 함수
+`renderer/modelPicker.ts`, 그리는 것은 `ModelPicker.tsx`다. 설정 화면·정기 실행의 모델 칸(`ModelField`)은 그대로다.
+- **목록은 CLI가 알려 준 것이다** — `workspaces.modelChoices(workspaceId, cwd)`. claude는 세션 모드로 띄워 `initialize` 제어 요청
+  한 줄만 쓰고 닫는다(모델 호출 없음, 약 2.4초 — `core/agent/modelChoices.ts`). 응답의 `models`에 모델마다 받는 effort 단계가 있어
+  막대의 단계가 고른 모델을 따른다. OpenCode는 기존 `opencode models` 캐시다. **그 cwd의 실행 환경에서 묻는다**(WSL repo면 WSL 안의
+  claude). 성공만 기억하고 설정의 `다시 확인`이 비운다.
+- **풍선을 열 때만 부른다 — 그릴 때 부르지 말 것.** claude가 한 번 뜬다(SessionStart 훅까지). `probeAgents`를 하단 줄에 걸지 않는
+  것과 같은 이유다. `ModelPicker.test`의 "열기 전에는 목록을 묻지 않는다"와 `RunPanel.test`가 지킨다.
+- **`initialize` 응답의 `account`(로그인한 계정)는 core 밖으로 나가지 않는다** — `models`만 읽는다. 가짜 CLI가 표식
+  (`FAKE-ACCOUNT-MUST-NOT-LEAK`)을 실어 단위·e2e가 화면과 IPC 결과에 없는지 본다.
+- **목록에 없는 이름도 쓴다** — 검색어와 값이 같은 줄이 없으면 `이 이름 그대로 쓰기` 줄이 선다(agent-setup FR-8). 목록을 못 얻으면
+  까닭을 보이고 claude는 별칭 표(`renderer/models.ts`)를 대신 보인다.
+- **검색으로 다른 agent의 모델을 고르면 그 이름이 이긴다** — agent가 바뀌면 RunPanel의 "그 agent의 workspace 기본 모델" effect가 도는데,
+  방금 고른 것을 ref(`pickedModel`)에 적어 한 번 쓴다. 지우면 화면은 고른 모델인데 실행은 기본 모델로 나간다(`RunPanel.test`의
+  "검색으로 다른 agent의 모델을 고르면…"). agent 탭으로 바꾸면 전처럼 그 agent의 기본값이다.
+- **Esc는 풍선만 닫는다**(`preventDefault` + `stopPropagation` — 도크 Esc 사다리의 맨 안쪽).
+- **도는 턴의 끝줄이 실제 모델을 바로 보인다** — 저장된 관측값 → 흘러온 사용량 이벤트의 모델(`liveModelOf`) → 요청한 이름 순이다.
+  **OpenCode도 실제 모델을 안다**: ACP 세션이 아는 지금 모델(`configOptions`의 `model.currentValue`)을 턴 시작에 세션 id 바로 뒤의
+  사용량 이벤트로 낸다(토큰·비용은 null — manager가 더하는 값이라 0을 실으면 안 된다). `shared/events.ts`의 "opencode는 알 수 없어
+  null"은 옛말이다.
+- **`opencode models`의 출력은 `provider/model` 모양의 줄만 모델이다**(`isModelId` — 진짜 2.3.2의 350줄이 전부 그 모양). 경고·로그
+  줄이 목록에 서지 않는다.
+- **e2e·단위 테스트의 셀렉터가 바뀌었다.** 입력 카드에 `agent`·`모델`·`effort`라는 이름의 칸은 없다. e2e는 `e2e/modelPicker.ts`
+  (`switchAgent`·`pickModel`·`pickEffort`·`modelPill`), 단위 테스트는 `renderer/components/modelPill.testkit.ts`를 쓴다. 알약은
+  **보이는 이름**(`Sonnet 5.5`)을 그리므로 값은 `data-agent`·`data-model`·`data-effort`로 읽는다. RunPanel·Dock·App을 그리는 테스트의
+  가짜 클라이언트에 `workspaces.modelChoices`가 있어야 풍선을 열 수 있다.
+- **가짜 CLI는 지시를 받은 프로세스에서만 `ONE_DESK_ARGS_CAPTURE`를 남긴다** — 뜨자마자 남기던 동안에는 풍선이 띄운 목록 조회
+  (e2e에서는 opencode 자리에도 같은 가짜가 물려 `models`로 뜬다)가 run의 인자를 덮었다(`["models"]`가 남았다 — 전체 e2e가 찾았다).
+- **재지 않은 것**: 진짜 WSL 안의 claude로 목록 묻기(가짜 `wsl.exe`로만 봤다), 진짜 모델을 부른 턴에서의 실제 모델 표시.
 
 ## 환경변수 — Windows에서는 해결됐고, `Workspace.env`는 필요 없다
 
@@ -1477,6 +1510,7 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/opencode-v2/` | OpenCode 2.x CLI 지원 — intent·spec·plan과 `probes/`(실측 스크립트·원본 출력). 2.x의 권한 통로와 규칙이 붙는 순서(spec 0-1 — 구멍 둘과 막는 방법), action 이름과 `ask`가 새는 실측(0-2), 줄 모양(0-3), 2.0.18과 다른 점과 확인할 길이 없는 이유(0-5), 방언과 긍정 확인(§2), 규칙·두 자리·agent 고정·확인(FR-4~9), 확인할 수 없는 바이너리는 전체 허용만(FR-8a·§5의 4 — 사용자 결정). plan에 0단계 실측·변이 표·완료 증명 |
 | `docs/sdlc/opencode-acp/` | `opencode acp` 첫 실측 — intent와 `probes/`. Orca가 OpenCode를 띄우는 방식, ACP가 주는 것, 권한 물음이 빠짐없이 오는가·편집 전 내용·세 버전의 차이. **구현 없음** |
 | `docs/sdlc/agent-sessions/` | 대화마다 떠 있는 agent 프로세스(claude는 stream-json 입력, OpenCode는 `acp`) — intent·spec·plan과 `probes/`. claude 양방향 모드 실측(spec §0-1·§0-2 — `init`은 입력 뒤·턴마다, `@`는 여전히 권한 밖에서 펼친다, 비용은 프로세스 누적, `interrupt` 뒤 프로세스가 산다), acp 실측(§0-3·§0-4 — 취소·`session/load`·MCP·프로젝트 `default_agent` 구멍과 `mode=build`, 2.x의 하위 에이전트는 턴 밖에서 답한다, 2.x는 떠 있는 채 설정을 다시 읽는다), `probes/fake-model-server.cjs`(모델만 가짜로 바꿔 로그인·한도 없이 진짜 CLI를 돌린다), 서명과 상태(§2), 턴의 끝·성패(FR-3·4), 멈추기·내리기·앱 종료(FR-8~10), 권한과 MCP 토큰의 턴 게이트(FR-12~17), ACP 번역(FR-20), 뒤집는 결정(§5), 우려(§6), 기본값을 고른 결정(§7). plan §6에 단계별 구현 기록·변이 표·진짜 CLI 확인 |
+| `docs/sdlc/model-picker/` | agent · 모델 · effort 풍선(Orca와 같은 모양) — spec. Orca에서 본 것(§0), claude `initialize`로 모델 목록을 얻는 실측(§2), 알약 하나와 풍선(FR-1~9), 목록의 출처와 열 때만 묻는 이유·계정 정보(FR-10~13), 도는 턴의 실제 모델(FR-14·15), 뒤집은 결정(§5), 우려(§6), 변이와 완료 증명(§7) |
 | `docs/backlog.md` | **백로그** — 설계를 바꾸지 않고 할 수 있는데 아직 손대지 않은 작업. 착수하면 `docs/sdlc/<기능>/`로 뗀다 |
 | `docs/ideas.md` | **아이디어 창고** — 하기로 정하지 않은 생각을 던져 두는 곳. 할 일이 아니다. 꺼내 쓰면 백로그나 `docs/sdlc/`로 옮기고 지운다 |
 | `docs/windows-setup.md` | **Windows 개발 환경 이관 가이드** — 빌드 도구(VS 2022 고정), 앱 데이터 옮기기와 경로 재지정(§4), Windows에서 다르게 도는 것(§5), git이 안 실어 나르는 것(§6) |

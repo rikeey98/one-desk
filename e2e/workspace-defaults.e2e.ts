@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { join } from 'node:path'
 import { launchApp } from './driver'
+import { modelPill, switchAgent } from './modelPicker'
 
 /**
  * workspace 실행 기본값의 IPC 왕복.
@@ -22,9 +23,9 @@ describe('workspace 실행 기본값', () => {
     await ws.click()
 
     // 지금은 비어 있다 — 비어 있으면 어댑터가 -m을 붙이지 않고 CLI 기본값으로 돈다.
-    const runModel = page.getByLabel('모델', { exact: true })
+    const runModel = modelPill(page)
     await runModel.waitFor({ state: 'visible', timeout: 10_000 })
-    await expect.poll(() => runModel.inputValue(), { timeout: 5_000 }).toBe('')
+    await expect.poll(() => runModel.getAttribute('data-model'), { timeout: 5_000 }).toBe('')
 
     await page.getByRole('button', { name: '설정' }).click()
     const claudeModel = page.getByLabel('Claude Code 기본 모델')
@@ -42,14 +43,14 @@ describe('workspace 실행 기본값', () => {
     // 기본 agent를 opencode로 바꿨으므로 **opencode 칸**의 값이 와야 한다.
     // 두 CLI의 모델 지정 형식이 달라 컬럼이 나뉘어 있다(전체 설계 §199) — 여기서
     // 'sonnet'이 오면 claude 별칭이 opencode로 넘어가는 것이다.
-    await expect.poll(() => page.getByLabel('agent', { exact: true }).inputValue(), { timeout: 5_000 })
+    await expect.poll(() => runModel.getAttribute('data-agent'), { timeout: 5_000 })
       .toBe('opencode')
-    await expect.poll(() => runModel.inputValue(), { timeout: 5_000 })
+    await expect.poll(() => runModel.getAttribute('data-model'), { timeout: 5_000 })
       .toBe('anthropic/claude-sonnet-4-5')
 
     // agent를 되돌리면 모델 칸도 claude 쪽 기본값으로 따라온다.
-    await page.getByLabel('agent', { exact: true }).selectOption('claude-code')
-    await expect.poll(() => runModel.inputValue(), { timeout: 5_000 }).toBe('sonnet')
+    await switchAgent(page, 'claude-code')
+    await expect.poll(() => runModel.getAttribute('data-model'), { timeout: 5_000 }).toBe('sonnet')
   })
 
   it('전체 허용으로 올리려면 한 번 더 눌러야 하고, 그 뒤 실행 패널이 그 값으로 시작한다', async () => {

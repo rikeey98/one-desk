@@ -351,6 +351,19 @@ describe('사용량과 결과 (FR-20)', () => {
     expect(fresh().begin('ses-9')).toEqual([{ type: 'session', runId: 'r-1', at: 1000, sessionId: 'ses-9' }])
   })
 
+  it('세션이 지금 모델을 알면 턴의 시작에 함께 알린다 — 다른 사용량은 모르는 채로', () => {
+    const events = fresh().begin('ses-9', 'opencode/big-pickle')
+    expect(events).toHaveLength(2)
+    expect(events[1]).toMatchObject({
+      type: 'usage', runId: 'r-1',
+      // 토큰·비용은 null이어야 한다 — manager가 더하는 값이라 0을 실으면 "안 썼다"가 된다
+      usage: { model: 'opencode/big-pickle', inputTokens: null, outputTokens: null, costUsd: null, contextTokens: null }
+    })
+    // 모르면 내지 않는다
+    expect(fresh().begin('ses-9', null)).toHaveLength(1)
+    expect(fresh().begin('ses-9', '')).toHaveLength(1)
+  })
+
   it('끝난 압축만 공지한다', () => {
     const info = (status: string, reason = 'manual') => ({ sessionUpdate: 'session_info_update', _meta: { 'opencode/compaction': { status, reason } } })
     const t = fresh()

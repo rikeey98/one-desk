@@ -117,6 +117,22 @@ const resultOf = (events: RunEventInit[]) => of(events, 'result')[0]
 const exitOf = (session: AgentSession) => new Promise<void>((done) => session.onExit(done))
 const pidIn = (text: string | undefined) => /pid:(\d+)/.exec(text ?? '')?.[1]
 
+describe('세션이 아는 모델을 턴마다 알린다 (docs/sdlc/model-picker/ FR-14)', () => {
+  const modelsOf = (events: RunEventInit[]) => of(events, 'usage').map((e) => e.usage.model).filter((m) => m !== null)
+
+  it('모델을 비우고 보낸 턴은 세션의 기본 모델을, 고른 턴은 그 모델을 알린다', async () => {
+    const { session } = start()
+    const first = await turn(session, '첫 지시', { runId: 'r-1' })
+    expect(modelsOf(first.events)).toEqual(['fake/default'])
+    // 세션 id 바로 뒤다 — 답이 오기 전에 화면이 안다
+    expect(first.events.findIndex((e) => e.type === 'usage' && e.usage.model !== null))
+      .toBe(first.events.findIndex((e) => e.type === 'session') + 1)
+
+    const second = await turn(session, '둘째 지시', { runId: 'r-2', model: 'fake/other' })
+    expect(modelsOf(second.events)).toEqual(['fake/other'])
+  })
+})
+
 describe('대화 하나에 프로세스 하나', () => {
   it('두 턴이 같은 프로세스에서 돈다 — 준비는 한 번이다', async () => {
     const { session, received } = start({ env: { ONE_DESK_FAKE_PID: '1' } })
@@ -148,7 +164,8 @@ describe('대화 하나에 프로세스 하나', () => {
   it('세션 id를 프롬프트보다 먼저 알린다 — 도구와 글이 그 뒤다', async () => {
     const { session } = start()
     const { events } = await turn(session, '지시')
-    expect(events.map((e) => e.type)).toEqual(['session', 'tool_use', 'tool_result', 'usage', 'text', 'usage', 'result'])
+    // 세션 id 바로 뒤의 usage는 세션이 지금 쓰는 모델이다 (model-picker FR-14)
+    expect(events.map((e) => e.type)).toEqual(['session', 'usage', 'tool_use', 'tool_result', 'usage', 'text', 'usage', 'result'])
     expect(of(events, 'session')[0]!.sessionId).toBe('ses_fake000000000000000000000')
     // 조각 둘이 글 하나다
     expect(of(events, 'text')).toHaveLength(1)

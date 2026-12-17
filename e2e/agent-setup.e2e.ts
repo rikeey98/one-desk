@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { launchApp } from './driver'
 import { waitConvStatus } from './dock'
+import { modelPill, pickEffort } from './modelPicker'
 
 /**
  * agent 준비 상태와 실행 조건의 IPC 왕복 (docs/sdlc/agent-setup/).
@@ -69,9 +70,9 @@ describe('agent 준비 상태', () => {
     await page.getByRole('button', { name: '기본값 저장', exact: true }).click()
 
     await ws.click()
-    const runModel = page.getByLabel('모델', { exact: true })
+    const runModel = modelPill(page)
     await runModel.waitFor({ state: 'visible', timeout: 10_000 })
-    await expect.poll(() => runModel.inputValue(), { timeout: 10_000 }).toBe('claude-made-up-9')
+    await expect.poll(() => runModel.getAttribute('data-model'), { timeout: 10_000 }).toBe('claude-made-up-9')
   })
 })
 
@@ -97,7 +98,7 @@ describe('effort', () => {
       .waitFor({ state: 'visible', timeout: 10_000 })
 
     // 실행 패널에서 그 run에만 적용되는 값으로 고른다.
-    await page.getByLabel('effort', { exact: true }).selectOption('xhigh')
+    await pickEffort(page, 'xhigh')
     await page.getByPlaceholder(/무엇을 시킬지/).fill('아무거나')
     await page.getByRole('button', { name: '실행', exact: true }).click()
 

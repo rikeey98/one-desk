@@ -9,7 +9,7 @@ import type {
   CreateMemoInput, UpdateMemoInput,
   GuardedUpdateMemoInput, MemoUpdateResult,
   ListQuery, StartRunInput, QueueSnapshot, BuildReportInput, ReportData, HomeSummary, HomeSummaryInput,
-  UpdateWorkspaceDefaultsInput, UpdateWorkspacePathsInput, AgentStatuses, AgentProbes,
+  UpdateWorkspaceDefaultsInput, UpdateWorkspacePathsInput, AgentStatuses, AgentProbes, AgentModelChoices,
   InboxCounts,
   McpStatus, PlanUsage, ResumeRunInput, ItemChange,
   Asset, CreateAuthoredAssetInput, GuardedUpdateAssetInput, AssetUpdateResult, ListAssetQuery,
@@ -59,6 +59,11 @@ export interface OneDeskClient {
      * `refresh`가 참이면 캐시를 버린다. `다시 확인` 버튼이 쓴다.
      */
     probeAgents(workspaceId: string, refresh?: boolean): Promise<AgentProbes>
+    /**
+     * 모델 피커의 목록 — 두 agent의 것 (docs/sdlc/model-picker/ FR-10). **피커를 열 때만 부른다**: claude는 프로세스를 한 번
+     * 띄운다(모델 호출 없음). `cwd`는 입력부의 작업 디렉토리다 — WSL repo면 WSL 안의 claude가 답한다.
+     */
+    modelChoices(workspaceId: string, cwd: string): Promise<AgentModelChoices>
     remove(id: string): Promise<void>
     /**
      * 홈 대화의 자리 (docs/sdlc/home-conversation/ FR-6) — 사이드바에 없는 숨은 workspace와 그 대화가 뜨는 빈 폴더. 홈 run은 이 cwd와

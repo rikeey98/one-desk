@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import type { Locator, Page } from 'playwright-core'
 import { launchApp, type AppSession } from './driver'
 import { waitConvStatus } from './dock'
+import { switchAgent } from './modelPicker'
 
 /**
  * 대화가 버리던 데이터 (docs/sdlc/conversation-events/ spec §8 e2e).
@@ -160,8 +161,7 @@ describe('대화가 버리던 데이터', () => {
     })
     const { page } = app
     await prepare(app, 'ev-opencode')
-    // 입력부의 칸은 알약이고 이름은 aria-label이다 — '스킬 / 에이전트' 패널과 갈리게 exact로 잡는다.
-    await page.getByLabel('agent', { exact: true }).selectOption('opencode')
+    await switchAgent(page, 'opencode')
     const turn = await runTurn(page)
 
     const summary = turn.locator('.turn-summary')

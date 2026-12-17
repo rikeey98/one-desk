@@ -1846,7 +1846,7 @@ describe('App — 설정 화면', () => {
 
     await selectWorkspace()
 
-    await waitFor(() => expect(screen.getByLabelText('모델')).toHaveValue('opus'))
+    await waitFor(() => expect(screen.getByRole('button', { name: '모델 고르기' })).toHaveAttribute('data-model', 'opus'))
   })
 })
 

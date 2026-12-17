@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import type { Locator, Page } from 'playwright-core'
 import { launchApp, type AppSession } from './driver'
 import { waitConvStatus } from './dock'
+import { switchAgent } from './modelPicker'
 
 /**
  * 대화마다 떠 있는 agent 프로세스 (docs/sdlc/agent-sessions/ plan 8단계).
@@ -179,8 +180,7 @@ describe('agent 프로세스', () => {
     const app = await launchApp({ agentPath: FAKE_OPENCODE, env: { ONE_DESK_FAKE_PID: '1' } })
     const { page } = app
     await prepare(app, 'oc-session-ws')
-    // 입력부의 칸은 알약이고 이름은 aria-label이다 — '스킬 / 에이전트' 패널과 갈리게 exact로 잡는다
-    await page.getByLabel('agent', { exact: true }).selectOption('opencode')
+    await switchAgent(page, 'opencode')
 
     const first = await turnPid(page, '첫 지시')
     expect(isAlive(first)).toBe('alive')

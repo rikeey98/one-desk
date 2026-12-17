@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { closeModelPicker, findModelPill, modelPill, openModelPicker, pickEffort, pickModel, switchAgent } from './modelPill.testkit'
 import userEvent from '@testing-library/user-event'
 import { createRef, useState, type RefObject } from 'react'
 import { ClientProvider } from '../client/ClientProvider'
@@ -39,6 +40,7 @@ function makeClient(opts: {
   resume?: ReturnType<typeof vi.fn>
   commands?: OneDeskClient['commands']
   files?: Pick<OneDeskClient['files'], 'search'>
+  modelChoices?: ReturnType<typeof vi.fn>
 } = {}): OneDeskClient {
   return {
     files: opts.files ?? { search: vi.fn().mockResolvedValue({ ok: true, files: [], truncated: false }) },
@@ -46,7 +48,14 @@ function makeClient(opts: {
     // 내려준다(App.tsx의 주석 참고) — RunPanel은 더 이상 client.workspaces.list를
     // 직접 부르지 않는다. 그래서 여기 list()는 항상 빈 배열이고, 실제 workspace는
     // 아래 panel()/renderPanel()의 workspaces 인자로 넘긴다.
-    workspaces: { list: vi.fn(), create: vi.fn(), remove: vi.fn() },
+    workspaces: {
+      list: vi.fn(), create: vi.fn(), remove: vi.fn(),
+      // 모델 풍선이 열 때 읽는다. 기본은 "못 얻었다" — claude는 별칭 표로, opencode는 직접 입력으로 돌아간다
+      modelChoices: opts.modelChoices ?? vi.fn().mockResolvedValue({
+        'claude-code': { models: [], cliDefault: null, error: '목록 없음' },
+        opencode: { models: [], cliDefault: null, error: '목록 없음' }
+      })
+    },
     // repos는 이제 App이 useRepos로 조회해 prop으로 내려준다 (RepoStrip과 상태를
     // 공유하기 위해서다). RunPanel은 더 이상 client.repos를 직접 부르지 않는다.
     repos: { list: vi.fn(), create: vi.fn(), remove: vi.fn() },
@@ -491,7 +500,7 @@ describe('RunPanel', () => {
     const client = makeClient()
     renderPanel(client, repos, [], vi.fn(), { conversation })
 
-    await userEvent.selectOptions(screen.getByLabelText('effort'), 'xhigh')
+    await pickEffort('xhigh')
     await userEvent.type(screen.getByPlaceholderText(/무엇을 시킬지/), '이어서 해줘')
     await userEvent.click(screen.getByRole('button', { name: '실행' }))
 
@@ -505,7 +514,7 @@ describe('RunPanel', () => {
     // 값이다. 어느 CLI도 되돌려 주지 않아 "지난 턴이 무엇이었나"를 화면이
     // 단정할 수 없다(spec FR-14).
     renderPanel(makeClient(), repos, [], vi.fn(), { conversation })
-    expect(screen.getByLabelText('effort')).toHaveValue('')
+    expect(modelPill()).toHaveAttribute('data-effort', '')
   })
 
   it('대화를 이어가며 실행하면 resume을 부른다', async () => {
@@ -682,7 +691,7 @@ describe('RunPanel — agent 선택', () => {
     const client = makeClient({ start })
     renderPanel(client, repos, [], vi.fn(), {}, [makeWorkspace('edit', 'claude-code')])
 
-    await userEvent.selectOptions(screen.getByLabelText('agent'), 'opencode')
+    await switchAgent('opencode')
     await userEvent.type(await screen.findByPlaceholderText(/무엇을 시킬지/), '뭐든')
     await userEvent.click(screen.getByRole('button', { name: '실행' }))
 
@@ -706,18 +715,77 @@ describe('RunPanel — agent 선택', () => {
     renderPanel(makeClient(), repos, [], vi.fn(), { conversation: opencodeConversation },
       [makeWorkspace('edit', 'claude-code')])
 
-    await waitFor(() => expect(screen.getByLabelText('agent')).toHaveValue('opencode'))
-    expect(screen.getByLabelText('agent')).toBeDisabled()
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-agent', 'opencode'))
+    // 풍선의 agent 줄에서 다른 agent는 잠겨 있고 까닭을 말한다 — 눌러도 바뀌지 않는다
+    const picker = await openModelPicker()
+    const claudeTab = within(picker).getByRole('tab', { name: 'Claude Code' })
+    expect(claudeTab).toHaveAttribute('aria-disabled', 'true')
+    expect(claudeTab).toHaveAttribute('title', '이어 가는 대화는 agent를 바꿀 수 없습니다')
+    await userEvent.click(claudeTab)
+    expect(modelPill()).toHaveAttribute('data-agent', 'opencode')
   })
 })
 
+
+describe('RunPanel — 모델 풍선 (docs/sdlc/model-picker/)', () => {
+  const listed = {
+    'claude-code': { models: [{ value: 'sonnet', label: 'Sonnet 5.5', description: null, efforts: ['low', 'high'] }], cliDefault: null, error: null },
+    opencode: { models: [{ value: 'opencode/big-pickle', label: null, description: null, efforts: null }], cliDefault: null, error: null }
+  }
+
+  it('검색으로 다른 agent의 모델을 고르면 그 이름이 나간다 — 그 agent의 기본 모델로 덮이지 않는다', async () => {
+    // agent가 바뀌면 "그 agent의 workspace 기본값"을 세우는 effect가 돈다. 방금 고른 이름까지 덮으면 화면은 big-pickle을
+    // 골랐는데 실행은 gpt-5로 나간다.
+    const start = vi.fn().mockResolvedValue({ id: 'run-1' })
+    renderPanel(makeClient({ start, modelChoices: vi.fn().mockResolvedValue(listed) }), repos, [], vi.fn(), {},
+      [makeWorkspace('edit', 'claude-code', { claude: 'sonnet', opencode: 'openai/gpt-5' })])
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'sonnet'))
+
+    const picker = await openModelPicker()
+    await userEvent.type(within(picker).getByRole('combobox', { name: '모델 검색' }), 'pickle')
+    await userEvent.click(await within(picker).findByRole('option', { name: /opencode\/big-pickle/ }))
+
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-agent', 'opencode'))
+    expect(modelPill()).toHaveAttribute('data-model', 'opencode/big-pickle')
+
+    await userEvent.type(screen.getByPlaceholderText(/무엇을 시킬지/), '뭐든')
+    await userEvent.click(screen.getByRole('button', { name: '실행' }))
+    await waitFor(() => expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ agentKind: 'opencode', model: 'opencode/big-pickle' })))
+  })
+
+  it('agent 줄로 바꾸면 여전히 그 agent의 workspace 기본 모델이다', async () => {
+    renderPanel(makeClient({ modelChoices: vi.fn().mockResolvedValue(listed) }), repos, [], vi.fn(), {},
+      [makeWorkspace('edit', 'claude-code', { claude: 'sonnet', opencode: 'openai/gpt-5' })])
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'sonnet'))
+    await switchAgent('opencode')
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'openai/gpt-5'))
+  })
+
+  it('목록은 입력부의 작업 디렉토리로 묻는다 — WSL repo면 WSL 안의 claude가 답해야 한다', async () => {
+    const modelChoices = vi.fn().mockResolvedValue(listed)
+    renderPanel(makeClient({ modelChoices }))
+    await waitFor(() => expect(screen.getByLabelText('작업 디렉토리')).toHaveValue('/tmp/api'))
+    expect(modelChoices).not.toHaveBeenCalled()
+    await openModelPicker()
+    expect(modelChoices).toHaveBeenCalledWith('w1', '/tmp/api')
+  })
+
+  it('이어 가는 대화는 그 대화의 작업 디렉토리로 묻는다', async () => {
+    const modelChoices = vi.fn().mockResolvedValue(listed)
+    const elsewhere = groupConversations([makeRun({ id: 'e1', cwd: '/tmp/elsewhere' })])[0]!
+    renderPanel(makeClient({ modelChoices }), repos, [], vi.fn(), { conversation: elsewhere })
+    await openModelPicker()
+    expect(modelChoices).toHaveBeenCalledWith('w1', '/tmp/elsewhere')
+  })
+})
 
 describe('RunPanel — 모델 기본값', () => {
   it('workspace의 claude 기본 모델로 시작한다', async () => {
     renderPanel(makeClient(), repos, [], vi.fn(), {},
       [makeWorkspace('edit', 'claude-code', { claude: 'sonnet', opencode: 'openai/gpt-5' })])
 
-    await waitFor(() => expect(screen.getByLabelText('모델')).toHaveValue('sonnet'))
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'sonnet'))
   })
 
   it('기본 agent가 opencode면 opencode 쪽 칸에서 가져온다', async () => {
@@ -726,7 +794,7 @@ describe('RunPanel — 모델 기본값', () => {
     renderPanel(makeClient(), repos, [], vi.fn(), {},
       [makeWorkspace('edit', 'opencode', { claude: 'sonnet', opencode: 'openai/gpt-5' })])
 
-    await waitFor(() => expect(screen.getByLabelText('모델')).toHaveValue('openai/gpt-5'))
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'openai/gpt-5'))
   })
 
   it('agent를 바꾸면 모델 칸도 그 agent의 기본값으로 바뀐다', async () => {
@@ -734,9 +802,9 @@ describe('RunPanel — 모델 기본값', () => {
     renderPanel(makeClient({ start }), repos, [], vi.fn(), {},
       [makeWorkspace('edit', 'claude-code', { claude: 'sonnet', opencode: 'openai/gpt-5' })])
 
-    await waitFor(() => expect(screen.getByLabelText('모델')).toHaveValue('sonnet'))
-    await userEvent.selectOptions(screen.getByLabelText('agent'), 'opencode')
-    await waitFor(() => expect(screen.getByLabelText('모델')).toHaveValue('openai/gpt-5'))
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'sonnet'))
+    await switchAgent('opencode')
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'openai/gpt-5'))
 
     // 화면만이 아니라 실제로 넘어가는 인자로도 확인한다.
     await userEvent.type(screen.getByPlaceholderText(/무엇을 시킬지/), '뭐든')
@@ -750,7 +818,7 @@ describe('RunPanel — 모델 기본값', () => {
     renderPanel(makeClient({ start }), repos, [], vi.fn(), {},
       [makeWorkspace('edit', 'claude-code', {}, { claude: 'high' })])
 
-    await waitFor(() => expect(screen.getByLabelText('effort')).toHaveValue('high'))
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-effort', 'high'))
     await userEvent.type(screen.getByPlaceholderText(/무엇을 시킬지/), '뭐든')
     await userEvent.click(screen.getByRole('button', { name: '실행' }))
 
@@ -777,12 +845,15 @@ describe('RunPanel — 모델 기본값', () => {
     renderPanel(makeClient({ start }), repos, [], vi.fn(), {},
       [makeWorkspace('edit', 'claude-code', {}, { claude: 'high' })])
 
-    await waitFor(() => expect(screen.getByLabelText('effort')).toHaveValue('high'))
-    await userEvent.selectOptions(screen.getByLabelText('agent'), 'opencode')
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-effort', 'high'))
+    await switchAgent('opencode')
 
-    // 드롭다운이 사라지고 자유 입력 칸이 나오며, claude의 값이 따라오지 않는다.
-    await waitFor(() => expect(screen.getByLabelText('variant')).toHaveValue(''))
-    expect(screen.queryByLabelText('effort')).toBeNull()
+    // 단계 고르기가 사라지고 자유 입력 칸이 나오며, claude의 값이 따라오지 않는다.
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-effort', ''))
+    const picker = await openModelPicker()
+    expect(within(picker).getByLabelText('variant')).toHaveValue('')
+    expect(within(picker).queryByRole('radiogroup', { name: 'effort' })).toBeNull()
+    await closeModelPicker()
 
     await userEvent.type(screen.getByPlaceholderText(/무엇을 시킬지/), '뭐든')
     await userEvent.click(screen.getByRole('button', { name: '실행' }))
@@ -794,11 +865,11 @@ describe('RunPanel — 모델 기본값', () => {
     renderPanel(makeClient(), repos, [], vi.fn(), {},
       [makeWorkspace('edit', 'claude-code', {}, { claude: 'max', opencode: 'minimal' })])
 
-    await waitFor(() => expect(screen.getByLabelText('effort')).toHaveValue('max'))
-    await userEvent.selectOptions(screen.getByLabelText('agent'), 'opencode')
-    await waitFor(() => expect(screen.getByLabelText('variant')).toHaveValue('minimal'))
-    await userEvent.selectOptions(screen.getByLabelText('agent'), 'claude-code')
-    await waitFor(() => expect(screen.getByLabelText('effort')).toHaveValue('max'))
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-effort', 'max'))
+    await switchAgent('opencode')
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-effort', 'minimal'))
+    await switchAgent('claude-code')
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-effort', 'max'))
   })
 
   it('기본 모델을 담아 실행을 요청한다', async () => {
@@ -806,7 +877,7 @@ describe('RunPanel — 모델 기본값', () => {
     renderPanel(makeClient({ start }), repos, [], vi.fn(), {},
       [makeWorkspace('edit', 'claude-code', { claude: 'sonnet' })])
 
-    await waitFor(() => expect(screen.getByLabelText('모델')).toHaveValue('sonnet'))
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'sonnet'))
     await userEvent.type(screen.getByPlaceholderText(/무엇을 시킬지/), '뭐든')
     await userEvent.click(screen.getByRole('button', { name: '실행' }))
 
@@ -819,7 +890,7 @@ describe('RunPanel — 모델 기본값', () => {
     const start = vi.fn().mockResolvedValue({ id: 'run-1' })
     renderPanel(makeClient({ start }), repos, [], vi.fn(), {}, [makeWorkspace('edit')])
 
-    expect(await screen.findByLabelText('모델')).toHaveValue('')
+    expect(await findModelPill()).toHaveAttribute('data-model', '')
     await userEvent.type(screen.getByPlaceholderText(/무엇을 시킬지/), '뭐든')
     await userEvent.click(screen.getByRole('button', { name: '실행' }))
 
@@ -832,10 +903,8 @@ describe('RunPanel — 모델 기본값', () => {
     renderPanel(makeClient({ start }), repos, [], vi.fn(), {},
       [makeWorkspace('edit', 'claude-code', { claude: 'sonnet' })])
 
-    const box = await screen.findByLabelText('모델')
-    await waitFor(() => expect(box).toHaveValue('sonnet'))
-    await userEvent.clear(box)
-    await userEvent.type(box, 'opus')
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'sonnet'))
+    await pickModel('opus')
     await userEvent.type(screen.getByPlaceholderText(/무엇을 시킬지/), '뭐든')
     await userEvent.click(screen.getByRole('button', { name: '실행' }))
 
@@ -861,7 +930,7 @@ describe('RunPanel — 모델 기본값', () => {
       { conversation: groupConversations([modelParent])[0]! },
       [makeWorkspace('edit', 'claude-code', { claude: 'sonnet' })])
 
-    await waitFor(() => expect(screen.getByLabelText('모델')).toHaveValue('haiku'))
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'haiku'))
     await userEvent.type(screen.getByPlaceholderText(/무엇을 시킬지/), '이어서')
     await userEvent.click(screen.getByRole('button', { name: '실행' }))
 
@@ -886,16 +955,14 @@ describe('RunPanel — 모델 기본값', () => {
     const { rerender } = render(panel(client, repos, [], vi.fn(), 'w1',
       { conversation: groupConversations([stableParent])[0]! }))
 
-    const box = await screen.findByLabelText('모델')
-    await waitFor(() => expect(box).toHaveValue('haiku'))
-    await userEvent.clear(box)
-    await userEvent.type(box, 'opus')
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'haiku'))
+    await pickModel('opus')
 
     // 같은 대화, 새 객체 — 실제로 useRuns가 onRunUpdate를 받을 때마다 일어난다.
     rerender(panel(client, repos, [], vi.fn(), 'w1',
       { conversation: groupConversations([stableParent])[0]! }))
 
-    await waitFor(() => expect(screen.getByLabelText('모델')).toHaveValue('opus'))
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-model', 'opus'))
   })
 })
 
@@ -970,7 +1037,7 @@ describe('RunPanel 슬래시 커맨드', () => {
     commandsApi.list.mockReturnValue(new Promise((resolve) => { reply = resolve }))
     renderPanel(makeClient({ commands: commandsApi }))
     await userEvent.type(screen.getByRole('textbox', { name: '지시' }), '/')
-    await userEvent.selectOptions(screen.getByLabelText('agent'), 'opencode')
+    await switchAgent('opencode')
     await act(async () => { reply({ commands, error: null }) })
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
     expect(commandsApi.list).toHaveBeenCalledTimes(1)
@@ -1050,22 +1117,27 @@ describe('RunPanel — 입력 카드', () => {
   const other = groupConversations([makeRun({ id: 'd1', userPrompt: '다른 대화' })])[0]!
 
   describe('모양 (FR-27)', () => {
-    it('맥락 칩 · 입력칸 · 알약 다섯과 전송 버튼이 카드 하나 안에 있다 — 이름은 그대로다', () => {
+    it('맥락 칩 · 입력칸 · 알약 셋과 전송 버튼이 카드 하나 안에 있다 — agent · 모델 · effort는 알약 하나다', () => {
       renderPanel(makeClient(), repos, [{ type: 'issue', id: 'i1', label: '토큰 만료', repoIds: [] }])
       const card = document.querySelector<HTMLElement>('.composer-card')!
       expect(card.firstElementChild).toHaveClass('run-chips')
       expect(within(card).getByRole('button', { name: '토큰 만료 맥락에서 빼기' })).toBeInTheDocument()
       expect(within(card).getByRole('textbox', { name: '지시' })).toBeInTheDocument()
       const controls = card.querySelector<HTMLElement>('.composer-controls')!
-      for (const name of ['agent', '모델', 'effort', '권한', '작업 디렉토리']) {
+      // agent · 모델 · effort는 알약 하나가 연 풍선에서 고른다 (docs/sdlc/model-picker/ FR-1)
+      expect(within(controls).getByRole('button', { name: '모델 고르기' })).toBeInTheDocument()
+      for (const name of ['권한', '작업 디렉토리']) {
         expect(within(controls).getByLabelText(name)).toBeInTheDocument()
+      }
+      for (const name of ['agent', '모델', 'effort']) {
+        expect(within(controls).queryByLabelText(name)).toBeNull()
       }
       expect(within(controls).getByRole('button', { name: '실행' })).toBeInTheDocument()
     })
 
     it('select를 <label>로 감싸지 않는다 — 감싸면 옵션 글자가 이름에 빨려 들어간다', () => {
       renderPanel(makeClient())
-      for (const name of ['agent', 'effort', '권한', '작업 디렉토리']) {
+      for (const name of ['권한', '작업 디렉토리']) {
         const field = screen.getByLabelText(name)
         expect(field.tagName).toBe('SELECT')
         expect(field.closest('label')).toBeNull()
@@ -1734,21 +1806,28 @@ describe('RunPanel — WSL repo에서는 OpenCode를 고를 수 없다 (docs/sdl
   it('작업 디렉토리가 WSL repo면 OpenCode 옵션이 비활성이고 이유가 title이다', async () => {
     renderPanel(makeClient(), mixed)
     await waitFor(() => expect(screen.getByLabelText('작업 디렉토리')).toHaveValue('/tmp/api'))
-    const option = () => screen.getByRole('option', { name: 'OpenCode' })
-    expect(option()).not.toBeDisabled()
+    const picker = await openModelPicker()
+    const tab = () => within(picker).getByRole('tab', { name: 'OpenCode' })
+    expect(tab()).toHaveAttribute('aria-disabled', 'false')
+    await closeModelPicker()
     await userEvent.selectOptions(screen.getByLabelText('작업 디렉토리'), WSL_PATH)
-    expect(option()).toBeDisabled()
-    expect(option()).toHaveAttribute('title', expect.stringContaining('WSL repo'))
+    const reopened = await openModelPicker()
+    const blocked = within(reopened).getByRole('tab', { name: 'OpenCode' })
+    expect(blocked).toHaveAttribute('aria-disabled', 'true')
+    expect(blocked).toHaveAttribute('title', expect.stringContaining('WSL repo'))
+    // 눌러도 바뀌지 않는다
+    await userEvent.click(blocked)
+    expect(modelPill()).toHaveAttribute('data-agent', 'claude-code')
   })
 
   it('OpenCode를 고른 채 WSL repo로 옮기면 Claude Code로 떨어진다 — 저장하지 않는다', async () => {
     renderPanel(makeClient(), mixed, [], vi.fn(), {}, [makeWorkspace('edit', 'opencode')])
-    await waitFor(() => expect(screen.getByLabelText('agent')).toHaveValue('opencode'))
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-agent', 'opencode'))
     await userEvent.selectOptions(screen.getByLabelText('작업 디렉토리'), WSL_PATH)
-    await waitFor(() => expect(screen.getByLabelText('agent')).toHaveValue('claude-code'))
+    await waitFor(() => expect(modelPill()).toHaveAttribute('data-agent', 'claude-code'))
     await userEvent.selectOptions(screen.getByLabelText('작업 디렉토리'), '/tmp/api')
     // 돌아와도 되살리지 않는다 — 사용자가 고른 값이 아니라 떨어진 값이다
-    expect(screen.getByLabelText('agent')).toHaveValue('claude-code')
+    expect(modelPill()).toHaveAttribute('data-agent', 'claude-code')
   })
 })
 

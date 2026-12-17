@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import type { Locator, Page } from 'playwright-core'
 import { launchApp, type AppSession } from './driver'
 import { waitConvStatus } from './dock'
+import { switchAgent } from './modelPicker'
 
 /**
  * OpenCode 2.x 방언 (docs/sdlc/opencode-v2/ spec FR-26).
@@ -31,8 +32,7 @@ async function prepare(app: AppSession, workspace: string): Promise<void> {
   await page.getByPlaceholder('/절대/경로').fill(app.repoDir)
   await page.getByRole('button', { name: '추가', exact: true }).click()
   await page.getByRole('button', { name: '샘플 맥락에 담기' }).waitFor({ state: 'visible', timeout: 10_000 })
-  // 입력부의 칸은 알약이고 이름은 aria-label이다 — '스킬 / 에이전트' 패널과 갈리게 exact로 잡는다.
-  await page.getByLabel('agent', { exact: true }).selectOption('opencode')
+  await switchAgent(page, 'opencode')
 }
 
 async function send(page: Page, prompt: string): Promise<void> {
@@ -118,7 +118,7 @@ describe('OpenCode 2.x', () => {
 
       // 조용히 전체 허용으로 올리지 않는다 — 사람이 고른 전체 허용만 돈다
       await page.getByRole('button', { name: '새 대화', exact: true }).click()
-      await page.getByLabel('agent', { exact: true }).selectOption('opencode')
+      await switchAgent(page, 'opencode')
       await page.getByLabel('권한').selectOption('full')
       await send(page, '전부 해줘')
       const turn = turnOf(page, '전부 해줘')

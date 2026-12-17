@@ -15,7 +15,10 @@ export type ToolEffect = 'read' | 'write' | 'execute' | 'other'
  * 어댑터는 자기가 본 한 줄만 담으면 된다.
  */
 export interface RunUsage {
-  /** 실제로 돈 모델. claude는 관측값(`init.model`), opencode는 알 수 없어 null */
+  /**
+   * 실제로 돈 모델. claude는 관측값(`init.model`), opencode는 떠 있는 세션이 알려 준 지금 모델(`configOptions`의
+   * `model.currentValue` — docs/sdlc/model-picker/ FR-14)이다. 세션이 알려 주지 않으면 null
+   */
   model: string | null
   inputTokens: number | null
   outputTokens: number | null

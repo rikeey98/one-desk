@@ -27,13 +27,20 @@ function emit(obj) {
 // 받은 인자를 그대로 남긴다. 어댑터가 조립한 커맨드가 실제로 CLI까지 닿는지는
 // 여기서만 드러난다 — 단위 테스트는 어댑터가 만든 명령의 반환값만 보므로, manager나
 // execution이 중간에서 값을 떨어뜨려도 전부 초록이다 (docs/sdlc/agent-setup/).
-if (process.env.ONE_DESK_ARGS_CAPTURE) {
-  writeFileSync(process.env.ONE_DESK_ARGS_CAPTURE, JSON.stringify(process.argv.slice(2)))
+//
+// **지시를 받은 프로세스만 남긴다 — run만이다.** 이 픽스처는 run 말고도 여러 번 뜬다: 버전·인증 확인, init probe,
+// 모델 목록 조회(`initialize`만 보내고 닫는 세션 모드 — docs/sdlc/model-picker/), 그리고 e2e에서는 opencode 자리에도 물려
+// `models`로 뜬다. 뜨자마자 남기면 풍선을 연 e2e에서 그 조회들이 run의 인자를 덮는다(실제로 `["models"]`가 남았다).
+function captureArgs() {
+  if (process.env.ONE_DESK_ARGS_CAPTURE) {
+    writeFileSync(process.env.ONE_DESK_ARGS_CAPTURE, JSON.stringify(process.argv.slice(2)))
+  }
 }
 
 const inputFormatIndex = process.argv.indexOf('--input-format')
 /** 세션 모드 — stdin을 닫지 않고 메시지를 한 줄씩 받는다 */
 const SESSION = inputFormatIndex !== -1 && process.argv[inputFormatIndex + 1] === 'stream-json'
+let argsCaptured = false
 
 // 프롬프트를 stdin으로 받는다. 끝까지 읽어야 부모의 write가 막히지 않는다.
 process.stdin.resume()
@@ -102,7 +109,7 @@ function onSessionLine(line) {
   try { message = JSON.parse(line) } catch { return }
   if (message.type === 'control_request') {
     const subtype = message.request?.subtype
-    emit({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: subtype === 'interrupt' ? { still_queued: [] } : {} } })
+    emit({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: controlAnswer(subtype) } })
     if (subtype !== 'interrupt' || !turnActive || process.env.ONE_DESK_FAKE_IGNORE_INTERRUPT) return
     // 도는 시나리오를 멈춘다 — 2.1.330 실측: 30~40ms 안에 이 result가 오고 프로세스는 남는다
     clearTurnTimers()
@@ -111,12 +118,36 @@ function onSessionLine(line) {
     return
   }
   if (message.type !== 'user') return
+  if (!argsCaptured) {
+    argsCaptured = true
+    captureArgs()
+  }
   const content = message.message?.content
   const text = typeof content === 'string'
     ? content
     : Array.isArray(content) ? content.map((block) => block?.text ?? '').join('') : ''
   if (turnActive) { queued.push(text); return }
   startSessionTurn(text)
+}
+
+/**
+ * 제어 요청의 답. `initialize`는 진짜(2.1.330)의 모양대로 모델 목록을 준다 — 모델 피커가 읽는다 (docs/sdlc/model-picker/).
+ * 계정 자리는 표식이다: 이 글자가 화면이나 로그에 보이면 걸러야 할 것이 샌 것이다.
+ */
+function controlAnswer(subtype) {
+  if (subtype === 'interrupt') return { still_queued: [] }
+  if (subtype !== 'initialize') return {}
+  const five = ['low', 'medium', 'high', 'xhigh', 'max']
+  return {
+    commands: [],
+    account: { email: 'FAKE-ACCOUNT-MUST-NOT-LEAK' },
+    models: [
+      { value: 'default', displayName: 'Default (recommended)', description: 'Fake Opus · 기본 모델', supportsEffort: true, supportedEffortLevels: five },
+      { value: 'opus', displayName: 'Fake Opus', description: '어려운 일에', supportsEffort: true, supportedEffortLevels: five },
+      { value: 'sonnet', displayName: 'Fake Sonnet', description: '보통 일에', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
+      { value: 'fake-haiku-legacy', displayName: 'Fake Haiku', description: 'effort를 받지 않는다' }
+    ]
+  }
 }
 
 function startSessionTurn(text) {

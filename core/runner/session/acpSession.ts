@@ -281,7 +281,8 @@ export function createAcpSession(
     active.translator = translator
     active.prompting = true
     // 세션 id는 프롬프트를 보내기 전에 안다 — 도는 중에 저장된다 (FR-5)
-    emit(active, translator.begin(session.sessionId))
+    // 모델도 여기서 안다 — `configure`가 맞춘 뒤의 값이다. 비우고 보낸 턴이면 세션의 기본 모델이다 (model-picker FR-14)
+    emit(active, translator.begin(session.sessionId, session.options.get('model')?.current ?? null))
     try {
       const response = await client.request('session/prompt', {
         sessionId: session.sessionId,

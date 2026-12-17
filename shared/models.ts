@@ -309,6 +309,33 @@ export interface WslAgentProbe extends AgentProbe {
 }
 export type AgentProbes = Record<AgentKind, AgentProbe> & { wsl?: WslAgentProbe }
 
+/**
+ * 모델 피커의 한 줄 (docs/sdlc/model-picker/ FR-10). CLI가 알려 준 것만 담는다 — 계정 정보 같은 다른 필드는 IPC를 넘지 않는다.
+ */
+export interface ModelOption {
+  /** CLI에 넘기는 이름 (`--model` · `session/set_config_option`) */
+  value: string
+  /** 화면에 보일 이름. CLI가 주지 않으면 null이고 화면은 `value`를 보인다 */
+  label: string | null
+  description: string | null
+  /**
+   * 이 모델이 받는 effort 단계. **null은 "모른다"**(화면이 자기 표를 쓴다), **빈 배열은 "effort를 받지 않는다"**다.
+   * claude만 알려 준다(`supportedEffortLevels`) — opencode의 variant는 떠 있는 세션만 알아 늘 null이다.
+   */
+  efforts: string[] | null
+}
+
+/** 한 agent의 모델 목록 (FR-10) */
+export interface ModelChoices {
+  models: ModelOption[]
+  /** 모델을 비웠을 때 CLI가 쓰는 것 — claude의 `default` 줄. 모르면 null */
+  cliDefault: { description: string | null; efforts: string[] | null } | null
+  /** 목록을 얻지 못한 까닭. 있어도 칸은 쓸 수 있다 — 화면이 별칭 표와 직접 입력으로 돌아간다 */
+  error: string | null
+}
+
+export type AgentModelChoices = Record<AgentKind, ModelChoices>
+
 /** 설치된 WSL 배포판 (docs/sdlc/wsl-support/ FR-4). `supported`가 false면(Windows가 아니다) 목록은 늘 비어 있다 */
 export interface WslDistros {
   supported: boolean

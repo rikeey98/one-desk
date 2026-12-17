@@ -14,6 +14,7 @@ import { readAssetBody } from './assets/body'
 import { createCommandService } from './commands/service'
 import { createAgentProbeService } from './agent/service'
 import { createModelCatalog } from './agent/models'
+import { createModelChoiceCatalog } from './agent/modelChoices'
 import { checkAuth } from './agent/auth'
 import { runCli, runCliIn, runQueryIn } from './agent/exec'
 import { probeCommands } from './commands/probe'
@@ -58,7 +59,7 @@ import type { AgentDefaults } from './runner/agentPath'
 import type { PreflightResult } from './runner/types'
 import { findVscodeExecutable, newWindowArgs } from './editor/vscodeLaunch'
 import { vscodeFolderUrl } from './editor/vscodeUrl'
-import type { AgentProbes, AgentStatuses } from '@shared/models'
+import type { AgentModelChoices, AgentProbes, AgentStatuses, ModelChoices } from '@shared/models'
 import { createSettingRepository } from './db/repositories/setting'
 import { createRunQueue } from './runner/queue'
 import { createMcpHost } from './mcp/host'
@@ -409,6 +410,14 @@ export function createCore(opts: CoreOptions) {
    * 모델 목록 조회. 실행 파일마다 캐시하므로 설정 화면과 실행 패널이 나눠 쓴다.
    */
   const modelCatalog = createModelCatalog(runCli)
+  /**
+   * 모델 피커의 목록 (docs/sdlc/model-picker/ FR-10). opencode의 이름은 위 캐시를 그대로 쓰고, claude는 `initialize` 제어
+   * 요청으로 묻는다 — 실행 환경을 묶은 통로(`runCliIn`)라 WSL repo면 WSL 안의 claude가 답한다.
+   */
+  const modelChoices = createModelChoiceCatalog({
+    run: runCliIn,
+    listNames: (kind, executable, dialect) => modelCatalog.list(kind, executable, dialect)
+  })
 
   /**
    * 준비 상태의 느린 칸들 (docs/sdlc/agent-setup/).
@@ -703,11 +712,38 @@ export function createCore(opts: CoreOptions) {
         if (refresh) {
           wslPreflight.clear()
           modelCatalog.refresh()
+          modelChoices.refresh()
           // 첫 repo만이 아니다 — 실행 패널에서 다른 repo를 골랐으면 그 cwd의 옛 실패가
           // 남는다(docs/sdlc/command-cache-auth/ FR-1). 비우기만 하고 띄우지는 않는다.
           for (const repo of repos.list(workspaceId)) commands.invalidate(repo.path)
         }
         return agentProbes.probeAgents(workspaceId)
+      },
+
+      /**
+       * 모델 피커의 목록 — 두 agent의 것을 함께 (docs/sdlc/model-picker/ FR-10·11).
+       *
+       * **피커를 열 때만 부른다.** claude는 프로세스를 한 번 띄우므로(모델 호출은 없다) 늘 떠 있는 입력 카드가 그릴 때마다
+       * 부르면 안 된다 — `probeAgents`를 하단 줄에 걸지 않는 것과 같은 이유다. 실행 파일 해석은 실행과 같은 길
+       * (`preflightFor`)이라, WSL repo의 OpenCode처럼 실행이 막는 조합은 여기서도 까닭과 함께 빈 목록이다.
+       * **던지지 않는다** — 목록이 없어도 칸은 쓸 수 있다.
+       */
+      async modelChoices(workspaceId: string, cwd: string): Promise<AgentModelChoices> {
+        const none = (error: string): ModelChoices => ({ models: [], cliDefault: null, error })
+        const one = async (kind: AgentKind): Promise<ModelChoices> => {
+          try {
+            if (cwd === '') return none('작업 디렉토리를 고르면 목록을 불러옵니다.')
+            const pre = await preflightFor(kind, workspaceId, cwd)
+            if (!pre.ok || !pre.executable) return none(pre.reason ?? '실행 파일을 찾을 수 없습니다')
+            return await modelChoices.choices({
+              kind, executable: pre.executable, dialect: pre.dialect ?? null, env: envOfCwd(workspaceId, cwd), cwd
+            })
+          } catch (err) {
+            return none(`모델 목록을 조회하지 못했습니다 (${err instanceof Error ? err.message : String(err)})`)
+          }
+        }
+        const [claude, opencode] = await Promise.all([one('claude-code'), one('opencode')])
+        return { 'claude-code': claude, opencode }
       }
     },
     commands,

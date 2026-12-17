@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   TOOL_LABELS, toolLabelOf, toolSubtitleOf, projectTurn, switchNotice,
-  formatDuration, metaPieces, toolDetailOf, MAX_INPUT_JSON, type TimelineBlock, type ToolItem
+  formatDuration, liveModelOf, metaPieces, toolDetailOf, MAX_INPUT_JSON, type TimelineBlock, type ToolItem
 } from './timeline'
 import type { NoticeKind, RunEvent, RunUsage, ToolDetail as ResultDetail } from '@shared/events'
 import type { Run } from '@shared/models'
@@ -1349,6 +1349,36 @@ describe('metaPieces (FR-11)', () => {
     }
     expect(metaPieces(makeRun({ model: 'opus', usage }))).toContain('claude-opus-5[1m]')
     expect(metaPieces(makeRun({ model: 'opus', usage }))).not.toContain('opus')
+  })
+
+  it('도는 턴은 지금까지 온 관측값을 쓴다 — 저장된 관측값이 있으면 그것이 이긴다', () => {
+    const usage = {
+      model: 'claude-opus-5[1m]', inputTokens: null, outputTokens: null, cacheReadTokens: null,
+      cacheWriteTokens: null, reasoningTokens: null, costUsd: null,
+      contextTokens: null, contextWindow: null
+    }
+    // 모델을 비우고 보낸 도는 턴 — 예전에는 끝날 때까지 이름이 없었다
+    expect(metaPieces(makeRun({ status: 'running', endedAt: null }), 'claude-fable-5-2')).toContain('claude-fable-5-2')
+    // 요청한 이름보다 관측값이다
+    expect(metaPieces(makeRun({ status: 'running', endedAt: null, model: 'opus' }), 'claude-opus-5-5')).not.toContain('opus')
+    expect(metaPieces(makeRun({ model: 'opus', usage }), 'stale-live')).toContain('claude-opus-5[1m]')
+    expect(metaPieces(makeRun({ model: 'opus', usage }), 'stale-live')).not.toContain('stale-live')
+  })
+
+  it('liveModelOf는 마지막으로 온 모델이다 — 모델 없는 사용량 이벤트는 건너뛴다', () => {
+    const u = (model: string | null): RunUsage => ({
+      model, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null,
+      reasoningTokens: null, costUsd: null, contextTokens: 10, contextWindow: 100
+    })
+    const events: RunEvent[] = [
+      { type: 'usage', runId: 'r', seq: 0, at: 1, usage: u('first') },
+      { type: 'text', runId: 'r', seq: 1, at: 2, text: '말' },
+      { type: 'usage', runId: 'r', seq: 2, at: 3, usage: u('second') },
+      { type: 'usage', runId: 'r', seq: 3, at: 4, usage: u(null) }
+    ]
+    expect(liveModelOf(events)).toBe('second')
+    expect(liveModelOf([])).toBeNull()
+    expect(liveModelOf(events.slice(3))).toBeNull()
   })
 
   it('모르는 조각은 빠진다 — 모델·시작 전의 시간·effort', () => {

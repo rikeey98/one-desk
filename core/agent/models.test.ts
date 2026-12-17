@@ -29,6 +29,20 @@ describe('createModelCatalog', () => {
     expect(run.mock.calls[0]![0].args).toEqual(['models'])
   })
 
+  it('provider/model 모양이 아닌 줄은 모델이 아니다 — 경고·로그·JSON 줄이 목록에 서지 않는다', async () => {
+    const noisy = [
+      'Warning: config is deprecated',
+      '{"type":"system","subtype":"init"}',
+      'opencode/big-pickle',
+      'big-pickle',
+      'openrouter/anthropic/claude-sonnet-4.5',
+      'INFO service=models loaded 2 providers'
+    ].join('\n')
+    const catalog = createModelCatalog(vi.fn<RunCli>(async () => ok(noisy)))
+    expect(await catalog.list('opencode', '/bin/opencode'))
+      .toEqual(['opencode/big-pickle', 'openrouter/anthropic/claude-sonnet-4.5'])
+  })
+
   it('같은 실행 파일로 두 번 불러도 CLI를 한 번만 띄운다', async () => {
     // 설정 화면과 실행 패널이 같은 목록을 본다. 캐시가 없으면 화면을 오갈 때마다
     // 프로세스가 뜬다 — 슬래시 커맨드 캐시와 같은 판단이다.

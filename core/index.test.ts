@@ -895,6 +895,54 @@ describe('WSL repo의 실행 판정 (docs/sdlc/wsl-support/ FR-7·FR-12·FR-13)'
     })
   })
 
+  it('모델 목록은 그 repo의 실행 환경에서 묻는다 — WSL repo면 WSL 안의 claude가 답하고, OpenCode는 실행과 같은 까닭으로 빈다 (model-picker FR-10·11)', async () => {
+    const dataDir = makeDataDir()
+    const capture = join(dataDir, 'wsl.jsonl')
+    await withWsl({ ONE_DESK_WSL_CAPTURE: capture, ONE_DESK_AGENT_PATH: FAKE_AGENT }, async () => {
+      const core = open(dataDir)
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      await core.repos.create({ workspaceId: ws, name: 'w', path: WSL_PATH, agentEnv: 'wsl' })
+
+      const choices = await core.workspaces.modelChoices(ws, WSL_PATH)
+
+      // 가짜 CLI가 initialize에 답한 모델 — 기본 항목은 목록이 아니라 cliDefault다
+      expect(choices['claude-code'].error).toBeNull()
+      expect(choices['claude-code'].models.map((m) => m.value)).toEqual(['opus', 'sonnet', 'fake-haiku-legacy'])
+      expect(choices['claude-code'].cliDefault?.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+      // 같은 응답의 계정 정보는 core 밖으로 나가지 않는다
+      expect(JSON.stringify(choices)).not.toContain('FAKE-ACCOUNT-MUST-NOT-LEAK')
+      // 그 distro 안, 그 repo에서 떴다 — Windows의 claude가 아니다
+      const asked = readCapture(capture).find((c) => c.includes('--input-format'))
+      expect(asked?.slice(0, 5)).toEqual(['-d', 'Ubuntu', '--cd', '/home/me/api', '--exec'])
+      // 실행이 막는 조합은 목록도 같은 말로 빈다
+      expect(choices.opencode.models).toEqual([])
+      expect(choices.opencode.error).toContain('WSL repo에서는 OpenCode')
+      close(core)
+    })
+  })
+
+  it('모델 목록은 던지지 않는다 — 작업 디렉토리가 없거나 실행 파일을 못 찾으면 까닭과 함께 빈 목록이다', async () => {
+    const previous = process.env['ONE_DESK_AGENT_PATH']
+    process.env['ONE_DESK_AGENT_PATH'] = join(makeDataDir(), '없는-실행-파일')
+    try {
+      const dataDir = makeDataDir()
+      const core = open(dataDir)
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const empty = await core.workspaces.modelChoices(ws, '')
+      expect(empty['claude-code']).toEqual({ models: [], cliDefault: null, error: '작업 디렉토리를 고르면 목록을 불러옵니다.' })
+      const missing = await core.workspaces.modelChoices(ws, dataDir)
+      expect(missing['claude-code'].models).toEqual([])
+      expect(missing['claude-code'].error).toBeTruthy()
+      expect(missing.opencode.error).toBeTruthy()
+      // 없는 workspace도 던지지 않는다
+      await expect(core.workspaces.modelChoices('없는-id', dataDir)).resolves.toBeTruthy()
+      close(core)
+    } finally {
+      if (previous === undefined) delete process.env['ONE_DESK_AGENT_PATH']
+      else process.env['ONE_DESK_AGENT_PATH'] = previous
+    }
+  })
+
   it('WSL repo가 있는 workspace의 글로벌 skill 경로는 그 distro의 홈을 묻고(한 번) UNC로 훑는다 (FR-27)', async () => {
     const dataDir = makeDataDir()
     const capture = join(dataDir, 'wsl.jsonl')

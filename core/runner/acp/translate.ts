@@ -33,8 +33,12 @@ export interface AcpTranslatorOptions {
 }
 
 export interface AcpTranslator {
-  /** 턴의 시작 — 세션 id를 알린다(도는 중에 저장해야 앱이 꺼져도 이을 수 있다) */
-  begin(sessionId: string): RunEventInit[]
+  /**
+   * 턴의 시작 — 세션 id를 알린다(도는 중에 저장해야 앱이 꺼져도 이을 수 있다). `model`은 세션이 지금 쓰는 모델이다
+   * (`configOptions`의 `model.currentValue` — docs/sdlc/model-picker/ FR-14): 있으면 사용량 이벤트로 함께 알려, 모델을 비우고
+   * 보낸 턴도 무엇으로 도는지 화면이 안다. 예전 `run` 방식에서는 알 길이 없던 값이다.
+   */
+  begin(sessionId: string, model?: string | null): RunEventInit[]
   /** `session/update`의 `update` 하나 */
   update(update: unknown): RunEventInit[]
   /**
@@ -302,8 +306,10 @@ export function createAcpTranslator(opts: AcpTranslatorOptions): AcpTranslator {
   }
 
   return {
-    begin(sessionId) {
-      return [{ type: 'session', runId, at: now(), sessionId }]
+    begin(sessionId, model = null) {
+      const events: RunEventInit[] = [{ type: 'session', runId, at: now(), sessionId }]
+      if (model) events.push({ type: 'usage', runId, at: now(), usage: emptyUsage({ model }) })
+      return events
     },
 
     update(raw) {

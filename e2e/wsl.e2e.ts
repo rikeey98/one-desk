@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchApp } from './driver'
 import { waitConvStatus } from './dock'
+import { closeModelPicker, openModelPicker } from './modelPicker'
 
 /**
  * WSL repo (docs/sdlc/wsl-support/ plan 14단계). 진짜 WSL이 없는 장비에서 **가짜 wsl.exe**(`fake-wsl.mjs`)로 "WSL repo의 프로세스가
@@ -101,8 +102,9 @@ describe('WSL repo (docs/sdlc/wsl-support/)', () => {
 
     // 5. OpenCode는 고를 수 없다 (FR-7)
     await ws.click()
-    const opencode = page.getByLabel('agent').getByRole('option', { name: 'OpenCode' })
-    await expect.poll(() => opencode.isDisabled(), { timeout: 10_000 }).toBe(true)
+    const opencode = (await openModelPicker(page)).getByRole('tab', { name: 'OpenCode', exact: true })
+    await expect.poll(() => opencode.getAttribute('aria-disabled'), { timeout: 10_000 }).toBe('true')
+    await closeModelPicker(page)
 
     // 6. 한 턴 — 가짜 wsl이 안의 가짜 claude를 그대로 띄우므로 성공으로 끝난다
     await page.getByPlaceholder(/무엇을 시킬지/).fill('WSL에서 돌아라')

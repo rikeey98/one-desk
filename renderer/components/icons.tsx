@@ -25,6 +25,23 @@ function Icon({ children, ...rest }: SVGProps<SVGSVGElement>) {
   )
 }
 
+/** 돋보기 — 모델 피커의 검색 칸 */
+export function IconSearch(props: SVGProps<SVGSVGElement>) {
+  return <Icon {...props}><circle cx="7" cy="7" r="4" /><path d="M10 10l3.5 3.5" /></Icon>
+}
+
+/**
+ * agent를 가르는 표식 둘 (docs/sdlc/model-picker/ FR-2). 상표가 아니라 앱이 그린 모양이다 — 햇살은 Claude Code, 네모는 OpenCode.
+ * 색으로 가르지 않는다(다크에서도 같은 선이다).
+ */
+export function IconAgentClaude(props: SVGProps<SVGSVGElement>) {
+  return <Icon {...props}><path d="M8 2v3M8 11v3M2 8h3M11 8h3M3.8 3.8l2.1 2.1M10.1 10.1l2.1 2.1M12.2 3.8l-2.1 2.1M5.9 10.1l-2.1 2.1" /></Icon>
+}
+
+export function IconAgentOpencode(props: SVGProps<SVGSVGElement>) {
+  return <Icon {...props}><rect x="3" y="2.5" width="10" height="11" rx="1.5" /><rect x="6" y="6" width="4" height="4" fill="currentColor" stroke="none" /></Icon>
+}
+
 export function IconPlus(props: SVGProps<SVGSVGElement>) {
   return <Icon {...props}><path d="M8 3v10M3 8h10" /></Icon>
 }
