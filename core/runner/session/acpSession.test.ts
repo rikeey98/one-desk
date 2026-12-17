@@ -493,13 +493,19 @@ describe('권한 물음 (FR-15)', () => {
 
   it('거부하면 실패 줄 없이 프롬프트가 오류로 끝나는 agent(2.0.18)에서도 그 도구의 공지가 선다', async () => {
     // 오류 문구로 알아볼 실패 줄이 없다 — 물음을 받은 것을 번역기에 알려야 턴의 끝에 공지가 선다
-    const { session } = start({ dialect: 'v2', env: { ONE_DESK_FAKE_ACP_ASK: 'abort' } })
+    const { session, captured } = start({ dialect: 'v2', env: { ONE_DESK_FAKE_ACP_ASK: 'abort' } })
     const { events, end, reasons } = await turn(session, '지시')
     expect(of(events, 'notice').map((e) => [e.toolUseId, e.text])).toEqual([
       ['call-v2-shell', '권한 때문에 막힘: shell (묻는 권한은 헤드리스에서 자동으로 거부됩니다)']
     ])
     expect(end).toMatchObject({ kind: 'reported', status: 'failed' })
     expect(reasons).toEqual(['The user rejected permission to use this specific tool call.'])
+
+    // 가짜는 오류로 끝낸 턴의 남은 도구를 내지 않는다(진짜 2.0.18처럼) — 물음은 턴마다 하나다. 계속 내면 그 줄들이 오류 응답과 한
+    // 덩어리로 온 날에만 끝난 턴에 공지가 하나 더 서서, 이 테스트가 장비를 타며 흔들린다(v0.36.0 릴리스 빌드의 리눅스가 그랬다).
+    // 둘째 턴까지 돌려 물음의 번호로 본다 — 앞 턴이 흘린 물음이 있으면 번호가 하나 밀린다
+    await turn(session, '다시', { runId: 'r-2' })
+    expect(captured().filter((m) => 'result' in m).map((m) => m['id'])).toEqual([0, 1])
   })
 
   it('그 밖의 요청(fs·terminal)에는 그런 메서드가 없다고 답한다 — 대신 해 주지 않는다', async () => {

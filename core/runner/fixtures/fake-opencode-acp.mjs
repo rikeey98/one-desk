@@ -85,6 +85,9 @@ export function runAcp(dialect, version) {
   const step = () => (stepMs > 0 ? sleep(stepMs) : Promise.resolve())
 
   /** agent → client 요청. 진짜의 권한 물음은 0번부터다 — 참·거짓으로 id를 가르는 클라이언트를 잡는다 */
+  /** 시나리오를 멈추는 표식 — 턴이 이미 끝났다(오류로 끝낸 프롬프트, 취소) */
+  const TURN_ENDED = Symbol('turn-ended')
+
   const ask = (method, params) => new Promise((resolve) => {
     const id = nextRequestId++
     waiting.set(id, resolve)
@@ -96,6 +99,8 @@ export function runAcp(dialect, version) {
    * 1.x의 `tool_call`에는 `name`이 없고 그때의 `title`이 도구 이름이다. 뒤의 title은 명령·파일 이름으로 바뀐다.
    */
   async function tool({ id, name, kind, title, input, output, metadata, error, diff, waitMs = 0 }) {
+    // 끝난 턴의 시나리오는 더 가지 않는다 — 진짜 agent는 프롬프트에 답한 뒤 그 턴의 도구를 내지 않는다
+    if (active === null) throw TURN_ENDED
     update({ sessionUpdate: 'tool_call', toolCallId: id, ...(v2 ? { name } : {}), title: name, kind, status: 'pending', locations: [], rawInput: {} })
     update({ sessionUpdate: 'tool_call_update', toolCallId: id, status: 'in_progress', title, kind, locations: [], rawInput: input })
     let failure = error ?? null
@@ -112,7 +117,9 @@ export function runAcp(dialect, version) {
       })
       if (answer?.outcome?.optionId !== 'once' && answer?.outcome?.optionId !== 'always') {
         // 2.0.18: 도구가 실패로 끝나는 줄이 없다 — 프롬프트가 곧바로 오류로 끝난다
-        if (asking === 'abort') { active?.finish({ error: { code: -32603, message: DENIED } }); return }
+        // 시나리오도 여기서 멈춘다. 계속 가면 남은 도구(와 그 권한 물음)가 오류 응답 뒤에 나가고, 클라이언트가 그 줄들을 응답과 한
+        // 덩어리로 받는 날에는 끝난 턴에 공지가 하나 더 선다 — v0.36.0 릴리스 빌드의 리눅스에서만 그랬다
+        if (asking === 'abort') { active?.finish({ error: { code: -32603, message: DENIED } }); throw TURN_ENDED }
         failure = DENIED
       }
     }
@@ -260,9 +267,14 @@ export function runAcp(dialect, version) {
     // 답은 캡처 파일에 남는다(오류든 결과든) — 기다렸다가 이어 간다
     if (env.ONE_DESK_FAKE_ACP_ASK_FS === '1') await ask('fs/read_text_file', { sessionId, path: 'notes.txt' })
 
-    if (env.ONE_DESK_FAKE_SCRIPT === 'events') await scenarioEvents(promptText)
-    else if (v2) await scenarioV2(promptText)
-    else await scenarioV1(promptText)
+    try {
+      if (env.ONE_DESK_FAKE_SCRIPT === 'events') await scenarioEvents(promptText)
+      else if (v2) await scenarioV2(promptText)
+      else await scenarioV1(promptText)
+    } catch (err) {
+      if (err !== TURN_ENDED) throw err
+      return
+    }
     if (active !== turn) return
 
     if (env.ONE_DESK_FAKE_ACP_ERROR) {
