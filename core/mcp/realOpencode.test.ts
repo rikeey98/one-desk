@@ -265,4 +265,97 @@ describe.skipIf(!ENABLED)('진짜 opencode CLI', () => {
       expect(turn.out).toContain('probe-repo-zebra')
     }, 180_000)
   })
+
+  // ── 대화 동안 떠 있는 프로세스 (agent-sessions FR-2·3·8) — 세 바이너리 모두 ──────
+  describe('세션 — 한 프로세스가 대화를 받는다', () => {
+    const WORD = 'HERON-7731'
+    const isAlive = (pid: number | undefined): boolean => {
+      if (pid === undefined) return false
+      try { process.kill(pid, 0); return true } catch { return false }
+    }
+    const live: AgentSession[] = []
+
+    afterEach(async () => {
+      // 빨개져도 프로세스를 남기지 않는다 — 살려 두면 임시 폴더를 못 지운다(Windows)
+      await Promise.all(live.splice(0).map((session) => new Promise<void>((done) => {
+        session.onExit(done)
+        session.dispose('kill')
+      })))
+    })
+
+    async function open(instanceId: string, resumeSessionId: string | null): Promise<AgentSession> {
+      const spec: SessionSpec = {
+        conversationId: 'probe', instanceId, agentKind: 'opencode', executable, env: HOST_ENV, cwd: dir, dialect,
+        // 확인할 수 없는 2.x(2.0.18)는 전체 허용만 돈다 (opencode-v2 FR-8a)
+        permission: flavor === 'v2-unverifiable' ? 'full' : 'read_only',
+        model: MODEL, effort: null, resumeSessionId, mcp: null
+      }
+      const session = await opencodeAdapter.openSession(spec, { onError: () => {}, killGroup: () => {}, killGroupSync: () => {} })
+      live.push(session)
+      return session
+    }
+
+    /** 한 턴. 답과 세션 id를 돌려준다. 모델을 못 부른 턴은 한도면 건너뛰고 아니면 던진다 */
+    async function ask(ctx: TestContext, session: AgentSession, prompt: string, stopAfterMs?: number) {
+      const events: RunEventInit[] = []
+      const raw: string[] = []
+      const reasons: string[] = []
+      const timer = stopAfterMs === undefined ? null : setTimeout(() => session.interrupt(), stopAfterMs)
+      const end = await session.runTurn({ runId: 'probe', prompt, model: MODEL, effort: null }, {
+        rawLine: (line) => { raw.push(line) },
+        event: (e, failureReason) => {
+          events.push(e)
+          if (failureReason && e.type === 'error') reasons.push(e.message)
+        },
+        planUsage: () => {}
+      })
+      if (timer) clearTimeout(timer)
+      if (limited([...raw, ...reasons, end.stderr].join('\n'))) ctx.skip('무료 모델의 한도에 닿았다 — 이 턴은 아무것도 증명하지 못한다')
+      if (stopAfterMs === undefined && (reasons.length > 0 || end.kind === 'died')) {
+        throw new Error(`모델 호출이 실패했다: ${reasons[0] ?? end.stderr.slice(0, 300)}`)
+      }
+      const result = events.findLast((e) => e.type === 'result')
+      const started = events.find((e) => e.type === 'session')
+      return {
+        end,
+        answer: result?.type === 'result' ? result.resultText : null,
+        sessionId: started?.type === 'session' ? started.sessionId : null
+      }
+    }
+
+    it('두 턴이 한 프로세스에서 돌고 앞 턴을 기억한다 — 멈춰도 그 프로세스가 남고, 내린 뒤에는 새 프로세스가 세션을 잇는다', async (ctx) => {
+      const session = await open('probe-1', null)
+      const first = await ask(ctx, session, `Remember this code word: ${WORD}. Reply with only OK.`)
+      expect(first.end.kind).toBe('reported')
+      const pid = session.pid
+      expect(isAlive(pid)).toBe(true)
+
+      const second = await ask(ctx, session, 'What was the code word? Reply with only the code word.')
+      expect(second.answer).toContain(WORD)
+      expect(session.pid).toBe(pid)
+
+      // 긴 답을 쓰는 도중에 멈춘다 — `session/cancel`에 턴만 끝나고 프로세스는 남는다 (FR-8)
+      const startedAt = Date.now()
+      const stopped = await ask(ctx, session, 'Write a 3000-word essay about herons. Do not use any tools.', 3000)
+      expect(stopped.end.kind).toBe('reported')
+      expect(Date.now() - startedAt).toBeLessThan(20_000)
+      expect(isAlive(pid)).toBe(true)
+      const after = await ask(ctx, session, 'Reply with only the code word again.')
+      expect(after.answer).toContain(WORD)
+      expect(session.pid).toBe(pid)
+
+      // 내린 뒤 — 새 프로세스가 `session/load`로 같은 대화를 잇는다 (FR-2)
+      const sessionId = first.sessionId
+      expect(sessionId).toBeTruthy()
+      await new Promise<void>((done) => {
+        session.onExit(done)
+        session.dispose('graceful')
+      })
+      expect(isAlive(pid)).toBe(false)
+      const resumed = await open('probe-2', sessionId)
+      const recalled = await ask(ctx, resumed, 'What was the code word? Reply with only the code word.')
+      expect(recalled.answer).toContain(WORD)
+      expect(resumed.pid).not.toBe(pid)
+    }, 300_000)
+  })
 })

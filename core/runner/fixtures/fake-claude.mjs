@@ -10,8 +10,11 @@
 //
 // 세션 모드에서만 뜻이 있는 것:
 // - `ONE_DESK_FAKE_PID=1` — 기본 시나리오의 답 끝에 ` pid:<n>`을 붙인다(두 턴이 같은 프로세스에서 돌았는지 본다).
+// - `ONE_DESK_FAKE_CHILD=1` — 첫 턴에 자식 프로세스 하나를 콘솔·job 밖(detached)에 띄워 두고 답 끝에 ` child:<n>`을 붙인다
+//   (agent가 띄워 둔 dev 서버 흉내 — 앱을 끌 때 노는 프로세스의 자식까지 끝나는지 본다). 스스로는 그 자식을 끝내지 않는다.
 // - `ONE_DESK_FAKE_IGNORE_INTERRUPT=1` — `interrupt`에 성공이라고 답만 하고 멈추지 않는다(유예 뒤 강제 종료를 본다).
 // - `--scenario die` — 글을 낸 뒤 `result` 없이 종료 코드 3으로 죽는다(턴 도중 죽은 프로세스).
+import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -40,6 +43,18 @@ let receivedPrompt = ''
 let turnActive = false
 const turnTimers = new Set()
 const queued = []
+
+/** 세션 모드에서 띄워 둔 자식의 pid (`ONE_DESK_FAKE_CHILD`). 프로세스마다 하나다 */
+let childPid = null
+function childTag() {
+  if (!SESSION || !process.env.ONE_DESK_FAKE_CHILD) return ''
+  if (childPid === null) {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: true, windowsHide: true })
+    child.unref()
+    childPid = child.pid
+  }
+  return ` child:${childPid}`
+}
 
 /** 시나리오의 타이머. 세션 모드에서는 `interrupt`가 한꺼번에 끈다 */
 function later(fn, ms) {
@@ -219,7 +234,7 @@ if (scenario === 'hang') {
   later(() => {
     emit({
       type: 'result', subtype: 'success', is_error: false,
-      result: process.env.ONE_DESK_FAKE_PID ? `끝남 pid:${process.pid}` : '끝남',
+      result: `${process.env.ONE_DESK_FAKE_PID ? `끝남 pid:${process.pid}` : '끝남'}${childTag()}`,
       session_id: 'fake-session',
       // 토큰·비용·컨텍스트. 모양은 claude 2.1.278 실측 그대로다.
       usage: {

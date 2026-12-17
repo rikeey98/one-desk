@@ -729,7 +729,8 @@ select.pill { padding-right: 4px; cursor: pointer; text-overflow: ellipsis; }
 .activity-link:disabled { color: var(--text-muted); cursor: default; text-decoration: none; }
 .activity-facts { margin: 0; display: flex; flex-direction: column; gap: 3px; }
 .activity-facts > div { display: flex; gap: 10px; align-items: baseline; }
-.activity-facts dt { flex: 0 0 76px; color: var(--text-muted); }
+/* 가장 긴 이름(`떠 있는 프로세스`)이 한 줄에 서는 폭 — 76px이던 때는 두 줄로 꺾였다(캡처로 찾음) */
+.activity-facts dt { flex: 0 0 100px; color: var(--text-muted); }
 .activity-facts dd { margin: 0; min-width: 0; color: var(--text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .activity-mcp-listening { color: var(--text); }
 .activity-mcp-failed { color: var(--danger-text); }

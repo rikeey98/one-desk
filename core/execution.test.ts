@@ -2367,7 +2367,9 @@ describe('홈 대화의 실행 규칙 (docs/sdlc/home-conversation/ FR-5·FR-6·
   beforeEach(() => { h = setup({ home: true, mcp: fakeHost().host }) })
   afterEach(() => {
     rmSync(h.logDir, { recursive: true, force: true })
-    rmSync(h.homeCwd, { recursive: true, force: true })
+    // 턴이 끝난 뒤에 프로세스가 내려간다(agent-sessions FR-9) — 그 프로세스의 cwd가 이 폴더라, 내려가기 전에는 Windows가 못 지우게 한다.
+    // 다른 describe는 cwd가 저장소 폴더라 걸리지 않는다. 부하가 걸린 전체 실행에서만 빨개졌다(EBUSY)
+    rmSync(h.homeCwd, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 })
   })
 
   const startHome = (over: Partial<Parameters<typeof h.service.start>[0]> = {}) => h.service.start({
