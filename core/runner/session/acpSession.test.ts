@@ -459,6 +459,45 @@ describe('턴의 실패 (FR-4)', () => {
     }
   })
 
+  // 진짜 2.3.2의 모양: 플러그인 준비가 5초를 넘으면 세션 열기를 거부하고, 준비가 끝난 뒤 다시 물으면 연다
+  it.each([['session/new', undefined], ['session/load', 'ses_fake_earlier']] as const)(
+    '플러그인을 준비하는 동안의 거부는 같은 프로세스에 다시 묻는다 — %s', async (method, resumeSessionId) => {
+      const { session, received } = start({
+        dialect: 'v2', env: { ONE_DESK_FAKE_ACP_OPEN_ERROR: 'ServiceUnavailableError:2' },
+        timing: { openRetryDelayMs: 10 }, ...(resumeSessionId ? { resumeSessionId } : {})
+      })
+      const { events, reasons } = await turn(session, '지시')
+      expect(reasons).toEqual([])
+      expect(resultOf(events)).toMatchObject({ status: 'succeeded' })
+      expect(received(method)).toHaveLength(3)
+      expect(received('initialize')).toHaveLength(1)
+    })
+
+  it('플러그인 준비가 끝내 안 되면 무엇을 볼지 말하며 실패한다', async () => {
+    const { session, received } = start({
+      dialect: 'v2', env: { ONE_DESK_FAKE_ACP_OPEN_ERROR: 'ServiceUnavailableError' },
+      timing: { openRetryDelayMs: 10, openRetryForMs: 100 }
+    })
+    const { end, reasons } = await turn(session, '지시')
+    expect(end).toMatchObject({ kind: 'reported', status: 'failed', retire: true })
+    expect(reasons).toHaveLength(1)
+    expect(reasons[0]).toContain('플러그인 준비')
+    expect(received('session/new').length).toBeGreaterThan(1)
+    expect(received('session/prompt')).toEqual([])
+  })
+
+  it('그 밖의 뭉뚱그린 실패는 다시 묻지 않고 진짜 이유의 이름을 보인다', async () => {
+    const missing = start({ dialect: 'v2', env: { ONE_DESK_FAKE_ACP_OPEN_ERROR: 'LocationNotFoundError' } })
+    expect((await turn(missing.session, '지시')).reasons)
+      .toEqual([`OpenCode가 작업 디렉토리를 찾지 못했습니다: ${missing.dir}`])
+    expect(missing.received('session/new')).toHaveLength(1)
+
+    const other = start({ dialect: 'v2', env: { ONE_DESK_FAKE_ACP_OPEN_ERROR: 'SomeError' } })
+    const { reasons } = await turn(other.session, '지시')
+    expect(reasons[0]).toContain('OpenCode가 세션 만들기에 거부했습니다: Internal error: Internal service failure (SomeError)')
+    expect(other.received('session/new')).toHaveLength(1)
+  })
+
   it('실행 파일을 띄우지 못하면 그 글이 실패 이유다', async () => {
     const { session } = start({ command: (spec) => ({ cmd: join(spec.cwd, 'no-such-opencode'), args: ['acp'], env: {}, cwd: spec.cwd }) })
     session.onExit(() => {})

@@ -1161,6 +1161,10 @@ Electron이 node가 아니라 앱으로 뜬다. `configFile.test`의 "WSL 서버
 
 **OpenCode 턴의 끝은 `session/prompt`의 응답이다 — 글 조각은 번역기가 모아 답으로 만든다** (agent-sessions FR-3·FR-20). `agent_message_chunk`를 메시지마다 이어 붙여 `text` 이벤트로 내고, 응답이 오면 마지막 글이 `result`의 `resultText`가 된다. 예전의 `run`에는 끝을 알리는 줄이 없어 `text` 줄마다 `result`를 합성했다 — 그 합성과 "종료 코드가 이긴다"는 같이 없어졌다(위 `judgeStatus` 항목). 오류는 JSON-RPC 오류(예: 무료 모델의 한도)로 오고 그 `message`가 실패 이유다. **준비(`initialize` → `session/new`·`session/load` → 2.x의 `mode=build`)는 첫 턴 안에서 한다** — MCP 토큰이 턴이 도는 동안에만 살아 있어서다. `session/load`는 지난 대화를 `session/update`로 다시 흘리므로, 프롬프트를 보내기 전에 온 update는 로그에도 화면에도 쓰지 않는다.
 
+**OpenCode 2.x의 `Internal error: Internal service failure`는 이유가 아니다 — 진짜 이름은 `error.data.errorName`에 있다** (agent-sessions FR-24a, 2.3.2 실측).
+`ServiceUnavailableError`는 플러그인 준비가 5초를 넘었다는 뜻이고(막힌 네트워크에서 npm 플러그인을 받는 장비) 준비는 그 프로세스 안에서 계속되므로,
+세션이 **같은 프로세스에** 60초까지 다시 묻는다. 새로 띄우면 처음부터라 풀리지 않는다. 가짜는 `ONE_DESK_FAKE_ACP_OPEN_ERROR=<이름>[:N]`이다.
+
 **같은 대화의 두 턴은 동시에 돌면 안 된다** — 한 프로세스가 대화 하나를 받고, 세션의 `runTurn`은 한 번에 하나다. `RunQueue`의 `groupKey`(대화의 뿌리 run id)가 막고 풀(`session/pool.ts`)이 한 번 더 지킨다. 예전의 이유(`claude --resume`은 이전 프로세스가 끝나야 한다)는 서명이 바뀌어 다시 띄울 때만 남았다.
 
 **agent 프로세스의 수명에 딸린 것은 run이 아니라 프로세스에 맨다 — 턴에 매면 둘째 턴부터 깨진다** (`docs/sdlc/agent-sessions/` FR-16·16a·26a). 조용히 깨지는 다섯. (1) **MCP 토큰·설정 파일은 프로세스를 띄울 때 만들고 내릴 때 폐기한다** — 설정 파일은 CLI가 뜰 때 한 번 읽는다. 토큰은 죽은 채로 태어나 `host.beginTurn`이 열고 `endTurn`이 닫는다: 노는 프로세스의 토큰은 401이고, `RunContext.runId`는 지금 도는 턴의 것이다(`propose_issue`가 적는다). 테스트는 `core/mcp/turn.testkit.ts`의 `prepareInTurn`을 쓴다 — `host.prepare`만 부르면 모든 도구 호출이 401이다. (2) **claude의 `result.total_cost_usd`와 `modelUsage`는 프로세스가 뜬 뒤의 누적이다**(2.1.330 실측) — 세션이 앞 턴까지의 값을 빼고 싣는다. 그대로 적으면 둘째 턴부터 비용이 부푼다. (3) **준비의 실패는 "시작하지 못한 턴"이 아니라 "시작한 뒤 곧바로 실패한 턴"이다** — MCP 준비·WSL pidfile·opencode의 실행 직전 확인이 대기열에 넣기 전이 아니라 프로세스를 띄우는 순간으로 옮겨 왔다. 실행 파일 확인(preflight)만 대기열 앞이다. (4) **서명의 재료와 대화 id·`retireAfterTurn`은 타입에서 필수다** — 선택이면 한 자리를 빠뜨려도 컴파일되고 그 길만 턴마다 새로 띄우거나 정기 실행의 프로세스가 다음 회차까지 논다. claude의 모델·effort는 서명이고(바꾸면 약 3초를 들여 다시 띄운다) opencode의 것은 서명이 아니다. (5) **턴 밖에 온 줄은 어느 run의 로그에도 쓰지 않는다** — 턴 밖의 `result`만 `onError`로 한 줄 남긴다.

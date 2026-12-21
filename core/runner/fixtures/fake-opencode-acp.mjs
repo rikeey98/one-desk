@@ -15,6 +15,7 @@
 // - ONE_DESK_FAKE_PID=1                답 끝에 ` pid:<n>` — 같은 프로세스가 도는지 본다
 // - ONE_DESK_FAKE_ACP_CAPTURE=<파일>   받은 메시지를 한 줄씩 덧붙인다(환경의 권한 값은 첫 줄에)
 // - ONE_DESK_FAKE_ACP_HANG=<메서드>    그 요청에 답하지 않는다
+// - ONE_DESK_FAKE_ACP_OPEN_ERROR=<errorName>[:N] 세션 열기를 2.x의 뭉뚱그린 오류로 거부한다. N이면 처음 N번만(플러그인 준비가 늦은 2.3.2)
 // - ONE_DESK_FAKE_ACP_STUCK=<configId> 그 옵션은 바뀌지 않는다
 // - ONE_DESK_FAKE_ACP_ERROR=<글>       프롬프트를 JSON-RPC 오류로 끝낸다
 // - ONE_DESK_FAKE_ACP_STOP=<stopReason> 프롬프트를 그 stopReason으로 끝낸다
@@ -55,6 +56,7 @@ export function runAcp(dialect, version) {
   // 2.x는 프로젝트의 default_agent로 시작한다 — `build`를 받아야 우리 규칙이 든 agent다
   const options = { model: 'fake/default', effort: v2 ? 'default' : VARIANTS[0], mode: v2 ? 'plan' : 'build' }
   let modeFixed = false
+  let opens = 0
   let turnNo = 0
   let cost = 0
   /** 지금 도는 프롬프트 */
@@ -306,6 +308,10 @@ export function runAcp(dialect, version) {
       case 'session/new':
       case 'session/load': {
         if (Array.isArray(params?.mcpServers) && params.mcpServers.length > 0) refuse('mcpServers를 줬다 — MCP는 OPENCODE_CONFIG 파일로 간다')
+        const [errorName, times] = (env.ONE_DESK_FAKE_ACP_OPEN_ERROR ?? '').split(':')
+        if (errorName && ++opens <= Number(times ?? Infinity)) {
+          return out({ jsonrpc: '2.0', id, error: { code: -32603, message: 'Internal error: Internal service failure', data: { errorName } } })
+        }
         if (method === 'session/new') {
           sessionId = `${SESSION_PREFIX}000000000000000000000`
           return result({ sessionId, configOptions: configOptions() })

@@ -10,6 +10,17 @@ import type { AgentSession, SessionDeps, SessionSpec, TurnEnd, TurnSink, TurnSpe
 /** `initialize`·`session/new`·`session/load`·옵션 맞추기가 답하기를 기다리는 시간 (spec FR-24) */
 export const PREPARE_TIMEOUT_MS = 30_000
 
+/**
+ * 플러그인을 준비하는 중이라는 거부에 다시 묻는 시간 (spec FR-24a). OpenCode 2.x는 세션을 열 때 플러그인 준비를 5초만 기다리고
+ * 거부하는데, 준비는 그 프로세스 안에서 계속된다 — 같은 프로세스에 다시 물어야 풀린다(새로 띄우면 처음부터다).
+ */
+export const OPEN_RETRY_FOR_MS = 60_000
+export const OPEN_RETRY_DELAY_MS = 500
+
+/** 2.x가 `Internal service failure`로 뭉뚱그린 실패의 진짜 이름 — `error.data.errorName`에만 있다 (2.3.2 실측) */
+const PLUGINS_NOT_READY = 'ServiceUnavailableError'
+const LOCATION_NOT_FOUND = 'LocationNotFoundError'
+
 /** stdin을 닫은 뒤 프로세스가 스스로 끝나기를 기다리는 시간. 넘으면 트리째 끝낸다 (spec FR-9) */
 export const DISPOSE_GRACE_MS = 5000
 
@@ -23,6 +34,8 @@ export interface AcpCodec {
 
 export interface AcpSessionTiming {
   prepareTimeoutMs?: number
+  openRetryForMs?: number
+  openRetryDelayMs?: number
   disposeGraceMs?: number
 }
 
@@ -63,6 +76,11 @@ class PrepareError extends Error {
     super(message)
     this.name = 'PrepareError'
   }
+}
+
+function errorNameOf(err: unknown): string | null {
+  const name = err instanceof AcpRpcError ? record(err.data)?.['errorName'] : null
+  return typeof name === 'string' && name !== '' ? name : null
 }
 
 interface Ready {
@@ -187,16 +205,42 @@ export function createAcpSession(
     markExited(null)
   })
 
+  /** 세션을 연다. 플러그인 준비 중이라는 거부만 다시 묻는다 — 나머지는 다시 물어도 같다 (FR-24a) */
+  async function openSession(method: string, params: unknown): Promise<unknown> {
+    const retryForMs = timing.openRetryForMs ?? OPEN_RETRY_FOR_MS
+    const deadline = Date.now() + retryForMs
+    for (;;) {
+      try {
+        return await client.request(method, params, prepareTimeoutMs)
+      } catch (err) {
+        const name = errorNameOf(err)
+        if (name === LOCATION_NOT_FOUND) throw new PrepareError(`OpenCode가 작업 디렉토리를 찾지 못했습니다: ${spec.cwd}`, true)
+        if (name !== PLUGINS_NOT_READY) throw err
+        if (Date.now() >= deadline) {
+          throw new PrepareError(
+            `OpenCode의 플러그인 준비가 ${Math.round(retryForMs / 1000)}초 안에 끝나지 않아 세션을 열지 못했습니다. ` +
+            'opencode 설정(전역 ~/.config/opencode, repo의 opencode.json·.opencode)의 플러그인을 내려받을 수 있는지 — 네트워크·프록시·npm 레지스트리 — ' +
+            '확인하거나, 쓰지 않는 플러그인을 지우세요. 자세한 내용은 ~/.local/share/opencode/log/opencode.log 에 있습니다.', true)
+        }
+        await new Promise((done) => setTimeout(done, timing.openRetryDelayMs ?? OPEN_RETRY_DELAY_MS))
+      }
+    }
+  }
+
   /** 준비의 요청 하나 — 시간이 다 되거나 agent가 거부하면 그 글이 실패 이유다 */
-  async function ask(method: string, params: unknown, what: string, retire: boolean): Promise<unknown> {
+  async function ask(
+    method: string, params: unknown, what: string, retire: boolean,
+    send: (method: string, params: unknown) => Promise<unknown> = (m, p) => client.request(m, p, prepareTimeoutMs)
+  ): Promise<unknown> {
     try {
-      return await client.request(method, params, prepareTimeoutMs)
+      return await send(method, params)
     } catch (err) {
-      if (err instanceof AcpClosedError) throw err
+      if (err instanceof AcpClosedError || err instanceof PrepareError) throw err
       // 답하지 않는 프로세스는 다시 쓰지 않는다 (FR-24)
       if (err instanceof AcpTimeoutError) throw new PrepareError(`OpenCode가 ${what} ${Math.round(prepareTimeoutMs / 1000)}초 안에 답하지 않았습니다.`, true)
       const detail = err instanceof Error ? err.message : String(err)
-      throw new PrepareError(`OpenCode가 ${what} 거부했습니다: ${detail}`, retire)
+      const name = errorNameOf(err)
+      throw new PrepareError(`OpenCode가 ${what} 거부했습니다: ${detail}${name ? ` (${name}) — 자세한 내용은 ~/.local/share/opencode/log/opencode.log 에 있습니다.` : ''}`, retire)
     }
   }
 
@@ -222,8 +266,8 @@ export function createAcpSession(
     // MCP는 `OPENCODE_CONFIG` 파일로 간다 — 여기 주면 2.0.18에서 도구가 서지 않는다 (FR-17)
     const resume = spec.resumeSessionId
     const opened = resume
-      ? await ask('session/load', { sessionId: resume, cwd: spec.cwd, mcpServers: [] }, '세션 이어받기에', true)
-      : await ask('session/new', { cwd: spec.cwd, mcpServers: [] }, '세션 만들기에', true)
+      ? await ask('session/load', { sessionId: resume, cwd: spec.cwd, mcpServers: [] }, '세션 이어받기에', true, openSession)
+      : await ask('session/new', { cwd: spec.cwd, mcpServers: [] }, '세션 만들기에', true, openSession)
     const sessionId = resume ?? record(opened)?.['sessionId']
     if (typeof sessionId !== 'string' || sessionId === '') throw new PrepareError('OpenCode가 세션 id를 주지 않았습니다.', true)
 
