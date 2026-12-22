@@ -1,4 +1,4 @@
-import type { AgentKind, Permission, PlanUsage, RunStatus } from '@shared/models'
+import type { AgentKind, IntegrationProgress, Permission, PlanUsage, RunStatus } from '@shared/models'
 import type { RunEventInit } from '@shared/events'
 import type { McpRunConfig, OpencodeDialect } from '../types'
 import type { ProcessEnvSpec } from '../../wsl/env'
@@ -53,6 +53,7 @@ export interface TurnSpec {
  * 넘기기만 한다.
  */
 export interface TurnSink {
+  progress?(stage: IntegrationProgress['stage']): void
   /** agent가 보낸 줄, 파싱하기 전 그대로 — `raw.jsonl`에 간다 (conversation-events FR-1) */
   rawLine(line: string): void
   /** `failureReason`이 참인 error 이벤트는 실패한 턴의 이유가 된다 (conversation-fixes FR-13) */

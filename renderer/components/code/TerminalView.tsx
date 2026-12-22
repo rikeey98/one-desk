@@ -17,6 +17,8 @@ export interface TerminalViewHandle {
   focus(): void
   /** 고른 글 — 없으면 빈 문자열 */
   getSelection(): string
+  /** 줄 너비 때문에 접힌 줄을 다시 이어 디버그 로그로 복사한다. */
+  getText(): string
   clearSelection(): void
 }
 
@@ -113,6 +115,17 @@ export function TerminalView({ onReady, onData, onResize, onSelectionChange, onL
       size: () => ({ cols: term.cols, rows: term.rows }),
       focus: () => { term.focus() },
       getSelection: () => term.getSelection(),
+      getText: () => {
+        const buffer = term.buffer.active
+        let text = ''
+        for (let i = 0; i < buffer.length; i++) {
+          const line = buffer.getLine(i)
+          if (!line) continue
+          if (i > 0 && !line.isWrapped) text += '\n'
+          text += line.translateToString(true)
+        }
+        return text.trimEnd()
+      },
       clearSelection: () => { term.clearSelection() }
     })
 

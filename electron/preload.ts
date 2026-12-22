@@ -3,6 +3,7 @@ import { CHANNELS, EVENT_CHANNELS } from '@shared/channels'
 import type { OneDeskClient, Unsubscribe } from '@shared/client'
 import type { Workspace, Repo, Issue, Memo, Run, QueueSnapshot, InboxCounts, McpStatus, PlanUsage, ItemChange, IssueUpdateResult, MemoUpdateResult, Asset, AssetUpdateResult, GlobalRoots, AgentPaths, CommandListResult, AgentStatuses, AgentProbes, AgentModelChoices, AppInfo, ConfigFile, AssetBody, FileSearchResult, ReportData, HomeSummary, FileTreeResult, FileOpenResult, FileSaveResult, FileProbeResult, TerminalSession, TerminalTab, TerminalShellOption, TerminalData, TerminalExit, TerminalShellSetting, WslDistros } from '@shared/models'
 import type { RunEvent } from '@shared/events'
+import type { IntegrationProgress } from '@shared/models'
 import type { HomeConversationPlace, Proposal, Drawing, DrawingSummary, SaveSceneResult, ScheduleFireView, SchedulePreview, ScheduleView } from '@shared/models'
 
 /**
@@ -129,6 +130,8 @@ const client: OneDeskClient = {
     listDistros: () => call<WslDistros>(CHANNELS.wslListDistros)
   },
   terminal: {
+    startTest: (input) => call<import('@shared/models').CliTestSession>(CHANNELS.terminalStartTest, input),
+    stopTest: () => call<void>(CHANNELS.terminalStopTest),
     open: (input) => call<TerminalTab[]>(CHANNELS.terminalOpen, input),
     shells: (input) => call<TerminalShellOption[]>(CHANNELS.terminalShells, input),
     create: (input) => call<TerminalSession>(CHANNELS.terminalCreate, input),
@@ -165,6 +168,7 @@ const client: OneDeskClient = {
     configFiles: (workspaceId) => call<ConfigFile[]>(CHANNELS.appConfigFiles, workspaceId),
     openConfigFile: (ref) => call<void>(CHANNELS.appOpenConfigFile, ref),
     pickDirectory: (options) => call<string | null>(CHANNELS.appPickDirectory, options),
+    pickFile: () => call<string | null>(CHANNELS.appPickFile),
     openPanelWindow: (scope) => call<void>(CHANNELS.appOpenPanelWindow, scope),
     openDrawingWindow: (drawingId) => call<void>(CHANNELS.appOpenDrawingWindow, drawingId)
   },
@@ -174,6 +178,11 @@ const client: OneDeskClient = {
       const listener = (_e: IpcRendererEvent, event: RunEvent) => cb(event)
       ipcRenderer.on(EVENT_CHANNELS.runEvent, listener)
       return () => { ipcRenderer.off(EVENT_CHANNELS.runEvent, listener) }
+    },
+    onIntegrationProgress(cb) {
+      const listener = (_e: IpcRendererEvent, event: IntegrationProgress) => cb(event)
+      ipcRenderer.on(EVENT_CHANNELS.integrationProgress, listener)
+      return () => { ipcRenderer.off(EVENT_CHANNELS.integrationProgress, listener) }
     },
     onRunUpdate(cb: (run: Run) => void): Unsubscribe {
       const listener = (_e: IpcRendererEvent, run: Run) => cb(run)

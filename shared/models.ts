@@ -611,8 +611,22 @@ export interface Run {
   usage: RunUsage | null
 }
 
+/** 실행 요청이 반환되기 전에도 설정 화면이 자기 테스트의 run을 식별한다. */
+export interface IntegrationProgress {
+  testId: string
+  runId: string
+  at: number
+  stage: 'preflight' | 'queue' | 'prepare' | 'session' | 'model' | 'send' | 'response'
+  detail?: string
+}
+
 /** 렌더러가 실행을 요청할 때 넘기는 것 */
 export interface StartRunInput {
+  /**
+   * 설정의 연동 테스트가 보낸 턴 (docs/sdlc/integration-test/). `id`로 단계 알림을 제 것과 맞추고, `agentPath`가 있으면 저장된 경로
+   * 대신 그 실행 파일로 이 턴만 띄운다. 그 밖에는 보통 대화와 같다.
+   */
+  integrationTest?: { id: string; agentPath?: string | null }
   workspaceId: string
   agentKind: AgentKind
   model?: string | null
@@ -771,6 +785,22 @@ export interface TerminalOpenInput {
   repoId: string
   cols: number
   rows: number
+}
+
+/** 설정에는 테스트 터미널이 하나다. 실행 파일과 인자는 core에서 정한다. */
+export const CLI_TEST_TAB = 'cli-test'
+export interface CliTestInput {
+  workspaceId: string | null
+  repoId: string | null
+  agent: AgentKind
+  mode: 'interactive' | 'version'
+  cols: number
+  rows: number
+}
+
+export interface CliTestSession extends Pick<TerminalSession, 'generation' | 'snapshot' | 'exited'> {
+  executable: string
+  cwd: string
 }
 
 /** 렌더러가 넘길 수 있는 셸의 이름 — 경로가 아니다. `default`는 설정의 셸(비면 기본값) (terminal-tabs §2-1) */

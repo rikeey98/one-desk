@@ -28,6 +28,7 @@ describe('workspace 실행 기본값', () => {
     await expect.poll(() => runModel.getAttribute('data-model'), { timeout: 5_000 }).toBe('')
 
     await page.getByRole('button', { name: '설정' }).click()
+    await page.getByRole('tab', { name: '실행' }).click()
     const claudeModel = page.getByLabel('Claude Code 기본 모델')
     await claudeModel.waitFor({ state: 'visible', timeout: 10_000 })
     await claudeModel.fill('sonnet')
@@ -68,6 +69,7 @@ describe('workspace 실행 기본값', () => {
     await expect.poll(() => runPermission.inputValue(), { timeout: 5_000 }).toBe('edit')
 
     await page.getByRole('button', { name: '설정' }).click()
+    await page.getByRole('tab', { name: '실행' }).click()
     const defaultPermission = page.getByLabel('기본 권한')
     await defaultPermission.waitFor({ state: 'visible', timeout: 10_000 })
     await defaultPermission.selectOption('full')
@@ -97,6 +99,7 @@ describe('workspace 실행 기본값', () => {
     await ws.click()
 
     await page.getByRole('button', { name: '설정' }).click()
+    await page.getByRole('tab', { name: '실행' }).click()
     const status = page.getByLabel('CLI 상태')
     await status.waitFor({ state: 'visible', timeout: 10_000 })
 

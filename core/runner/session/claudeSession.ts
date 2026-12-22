@@ -258,7 +258,10 @@ export function createClaudeSession(
     return new Promise<TurnEnd>((resolve) => {
       turn = { spec: turnSpec, sink, resolve, sawResult: false, followUp: false, settling: null, interrupted: false, fallback: null, skippingStray: strayActive }
       // 조립한 글 그대로가 사용자 메시지의 content다 (FR-18)
-      send({ type: 'user', message: { role: 'user', content: turnSpec.prompt }, parent_tool_use_id: null, session_id: '' })
+      // Claude는 모델 인자를 프로세스 시작 때 받고, 세션 id는 메시지를 보낸 뒤에 알려 준다.
+      if (child.pid) sink.progress?.('send')
+      const sent = send({ type: 'user', message: { role: 'user', content: turnSpec.prompt }, parent_tool_use_id: null, session_id: '' })
+      if (sent && child.pid) sink.progress?.('response')
     })
   }
 

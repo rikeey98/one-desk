@@ -6,7 +6,24 @@ import type { GetWindow } from './index'
 
 export function registerRunHandlers(core: Core, getWindow: GetWindow) {
   ipcMain.handle(CHANNELS.runsList, (_e, workspaceId: string) => core.runs.list(workspaceId))
-  ipcMain.handle(CHANNELS.runsStart, (_e, input: StartRunInput) => core.execution.start(input))
+  ipcMain.handle(CHANNELS.runsStart, ({ sender }, input: StartRunInput) => {
+    const test = input.integrationTest
+    if (!test) return core.execution.start(input)
+    const testId = test.id
+    return core.execution.start(input, {
+      title: 'One Desk 연동 테스트',
+      agentPath: test.agentPath ?? null,
+      progress(runId, stage, detail) {
+        // 창을 닫는 중에 진단 알림이 실패해도 대화 자체는 계속 실행한다.
+        if (sender.isDestroyed()) return
+        try {
+          sender.send(EVENT_CHANNELS.integrationProgress, { testId, runId, at: Date.now(), stage, detail })
+        } catch (err) {
+          console.warn('[integration] 진행 상황 전송 실패', err)
+        }
+      }
+    })
+  })
   ipcMain.handle(CHANNELS.runsCancel, (_e, runId: string) => core.execution.cancel(runId))
   ipcMain.handle(CHANNELS.runsReadLog, (_e, runId: string) => core.runs.readLog(runId))
   ipcMain.handle(CHANNELS.runsQueueSnapshot, () => core.queue.snapshot())

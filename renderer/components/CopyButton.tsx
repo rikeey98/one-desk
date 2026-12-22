@@ -7,7 +7,7 @@ const DONE_MS = 1500
 
 interface Props {
   /** 클립보드에 쓸 원문 — 화면에 그린 모양이 아니라 원래 글자다 */
-  text: string
+  text: string | (() => string)
   /** 접근성 이름. `코드 복사`·`응답 복사`·`명령 복사`·`이슈 id 복사` (spec NFR-6) */
   label: string
   /**
@@ -70,7 +70,7 @@ export function CopyButton({ text, label, display, hint }: Props) {
   async function copy() {
     if (timer.current) clearTimeout(timer.current)
     try {
-      await navigator.clipboard.writeText(text)
+      await navigator.clipboard.writeText(typeof text === 'function' ? text() : text)
       setState('done')
       timer.current = setTimeout(() => setState('idle'), DONE_MS)
     } catch {

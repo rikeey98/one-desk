@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import { CHANNELS, EVENT_CHANNELS } from '@shared/channels'
 import type { Core } from '@core/index'
-import type { TerminalCreateInput, TerminalOpenInput, TerminalTabInput, TerminalTabRef } from '@shared/models'
+import type { CliTestInput, TerminalCreateInput, TerminalOpenInput, TerminalTabInput, TerminalTabRef } from '@shared/models'
 import type { Windows } from './index'
 
 /**
@@ -10,6 +10,13 @@ import type { Windows } from './index'
  * 출력·끝남은 **앱 창에만** 보낸다 — 패널 창에는 터미널이 없다(item-windows FR-17·19).
  */
 export function registerTerminalHandlers(core: Core, windows: Pick<Windows, 'getMainWindow'>) {
+  ipcMain.handle(CHANNELS.terminalStartTest, (event, input: CliTestInput) => {
+    if (event.sender !== windows.getMainWindow()?.webContents) throw new Error('앱 창에서만 CLI를 테스트할 수 있습니다')
+    return core.terminal.startTest(input)
+  })
+  ipcMain.handle(CHANNELS.terminalStopTest, (event) => {
+    if (event.sender === windows.getMainWindow()?.webContents) core.terminal.stopTest()
+  })
   ipcMain.handle(CHANNELS.terminalOpen, (_e, input: TerminalOpenInput) => core.terminal.open(input))
   ipcMain.handle(CHANNELS.terminalShells, (_e, input: { workspaceId: string; repoId: string }) => core.terminal.shells(input))
   ipcMain.handle(CHANNELS.terminalCreate, (_e, input: TerminalCreateInput) => core.terminal.create(input))

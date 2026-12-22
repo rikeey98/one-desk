@@ -51,6 +51,7 @@ export default function App() {
   const [chips, setChips] = useState<ContextChip[]>([])
   // 앱을 열면 홈이다 (docs/sdlc/home/ spec §0·FR-17) — 마지막 화면을 기억하지 않는다
   const [view, setView] = useState<'home' | 'workspace' | 'inbox' | 'report' | 'schedules' | 'settings'>('home')
+  const [settingsWorkspaceId, setSettingsWorkspaceId] = useState<string | null>(null)
   // 리포트의 조건 (docs/sdlc/period-report/ FR-19) — 리포트에서 이슈를 열러 갔다 돌아와도 그대로다
   const [reportQuery, setReportQuery] = useState<ReportQuery>(() => initialReportQuery(Date.now()))
   // 인박스의 "대화 열기"·"다시 실행"이 세운다. Dock은 화면 전환 때 다시 마운트돼
@@ -87,7 +88,7 @@ export default function App() {
   // RepoStrip과 RunPanel(Dock 아래)이 각자 useRepos를 부르면 서로의 상태를 모른다 —
   // repo를 등록해도 RunPanel의 작업 디렉토리 select가 영원히 비는 실제 결함이었다.
   // useRuns와 같은 패턴으로 여기서 한 번만 불러 양쪽에 내려준다.
-  const { repos, error: reposError, refresh: refreshRepos } = useRepos(workspaceId)
+  const { repos, error: reposError, refresh: refreshRepos, loaded: reposLoaded } = useRepos(workspaceId)
   // 훅을 공통 부모에 둔다. RepoStrip과 RunPanel이 각자 useRepos 인스턴스를 갖는 바람에
   // repo를 등록해도 한쪽만 갱신된 사고가 있었다(커밋 fbcd0e6).
   const { snapshot: queue, error: queueError } = useQueue()
@@ -104,6 +105,9 @@ export default function App() {
   // 잡지 못했다). useRepos와 같은 패턴으로(커밋 fbcd0e6) 여기서 한 번만 불러
   // Sidebar·RunPanel·InboxPanel 모두에 내려준다.
   const { workspaces, loading: workspacesLoading, error: workspacesError, refresh: refreshWorkspaces } = useWorkspaces()
+  const editingWorkspaceId = workspaces.some((w) => w.id === settingsWorkspaceId) ? settingsWorkspaceId : null
+  const settingsUseCurrentRepos = editingWorkspaceId === workspaceId
+  const settingsRepos = useRepos(view === 'settings' && !settingsUseCurrentRepos ? editingWorkspaceId : null)
   // 인박스의 묶음과 소속에 쓰는 repo — 인박스는 workspace를 넘는 목록이라 위의 useRepos(고른 workspace 하나)로는 모자라
   // workspace마다 읽는다. 인박스가 열려 있을 때만 읽는다 (docs/sdlc/inbox-views/ FR-16).
   const { repos: inboxRepos, error: inboxReposError } = useInboxRepos(workspaces, view === 'inbox')
@@ -201,6 +205,12 @@ export default function App() {
   function forgetRepo(id: string) {
     if (id !== repoId) return
     setRepoId(null)
+  }
+
+  function openSettings() {
+    if (view === 'settings') return
+    setSettingsWorkspaceId(workspaceId)
+    setView('settings')
   }
 
   function selectWorkspace(id: string) {
@@ -535,7 +545,7 @@ export default function App() {
           queue={queue}
           planUsage={planUsage}
           onOpenConversation={openReportConversation}
-          onOpenSettings={() => setView('settings')}
+          onOpenSettings={openSettings}
           onClose={() => setActivityOpen(false)}
         />
       )}
@@ -555,7 +565,7 @@ export default function App() {
           onSelectInbox={() => setView('inbox')}
           onSelectReport={() => setView('report')}
           onSelectSchedules={() => setView('schedules')}
-          onSelectSettings={() => setView('settings')}
+          onSelectSettings={openSettings}
           counts={inboxCounts}
           countsError={inboxError}
           mcpStatus={mcpStatus}
@@ -605,7 +615,7 @@ export default function App() {
                 onFocusWorkspaceAdd: focusWorkspaceAddFromHome,
                 onOpenRepoForm: openRepoFormFromHome,
                 onRefreshCli: cli.refresh,
-                onOpenSettings: () => setView('settings'),
+                onOpenSettings: openSettings,
                 onStartFirstConversation: startFirstFromHome
               }}
             />
@@ -615,17 +625,18 @@ export default function App() {
               // Sidebar·RunPanel과 같은 인스턴스를 본다 — 여기서 useWorkspaces()를
               // 따로 부르면 저장한 기본값이 실행 패널에 닿지 않는다.
               workspaces={workspaces}
-              workspaceId={workspaceId}
+              workspaceId={editingWorkspaceId}
+              onSelectWorkspace={setSettingsWorkspaceId}
               // 저장 뒤 목록을 다시 읽어야 RunPanel이 새 기본값을 집는다.
               onWorkspaceSaved={refreshWorkspaces}
               // 도크와 같은 스냅샷·같은 IPC를 본다. 여기서 useQueue()를 따로 부르면
               // 설정에서 바꾼 상한이 도크에 안 보이는 상태가 생긴다(FR-7).
               queue={queue}
               onChangeLimit={changeLimitAsync}
-              // RepoStrip·RunPanel과 같은 useRepos 인스턴스다 — 저장 뒤 refreshRepos가
-              // 목록을 다시 읽어야 실행 패널의 작업 디렉토리가 새 경로를 본다.
-              repos={repos}
-              refreshRepos={refreshRepos}
+              repos={settingsUseCurrentRepos ? repos : settingsRepos.repos}
+              reposLoaded={settingsUseCurrentRepos ? reposLoaded : settingsRepos.loaded}
+              reposError={settingsUseCurrentRepos ? reposError : settingsRepos.error}
+              refreshRepos={settingsUseCurrentRepos ? refreshRepos : settingsRepos.refresh}
               // 사이드바 하단 줄과 같은 인스턴스다 — 정보 탭이 다른 말을 하면 안 된다.
               mcpStatus={mcpStatus}
             />

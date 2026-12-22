@@ -91,7 +91,7 @@ export function WslTab({ wsl, workspace, repos, statuses, probes, checking, onRe
         변수는 WSL의 ~/.profile에 둡니다.
       </p>
       {!workspace ? (
-        <p className="settings-hint">왼쪽에서 workspace를 고르면 그 workspace의 WSL repo로 claude를 확인합니다.</p>
+        <p className="settings-hint">위에서 워크스페이스를 선택하면 해당 WSL repo의 claude 상태를 확인할 수 있습니다.</p>
       ) : !firstWsl ? (
         <p className="settings-note">
           {workspace.name}에 WSL repo가 없어 아직 확인하지 않았습니다. WSL repo를 등록하면 그 배포판의 claude를 여기서 확인합니다.
@@ -131,7 +131,7 @@ export function WslTab({ wsl, workspace, repos, statuses, probes, checking, onRe
         {workspace && <span className="settings-h3-scope"> — {workspace.name}</span>}
       </h3>
       {!workspace ? (
-        <p className="settings-hint">왼쪽에서 workspace를 고르면 그 workspace의 WSL repo가 보입니다.</p>
+        <p className="settings-hint">위에서 워크스페이스를 선택하면 해당 WSL repo가 보입니다.</p>
       ) : rows.length === 0 ? (
         <div className="settings-empty">
           <p className="settings-empty-title">이 workspace에는 WSL repo가 없습니다</p>

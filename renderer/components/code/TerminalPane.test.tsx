@@ -26,6 +26,7 @@ vi.mock('./TerminalView', async () => {
           size: () => ({ cols: 100, rows: 30 }),
           focus: () => { view.focused++ },
           getSelection: () => view.selection,
+          getText: () => view.written.join(''),
           clearSelection: () => { view.selection = ''; onSelectionChange(false) }
         })
       }, [])

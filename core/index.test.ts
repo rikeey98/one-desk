@@ -1853,6 +1853,33 @@ describe('core.terminal (docs/sdlc/code-editor/terminal-spec.md, docs/sdlc/termi
   }
   const killedAll = () => ptys.map((p) => p.killed)
 
+  it('CLI 테스트는 저장된 실행 파일과 repo를 쓰고 코드 칸 탭과 별도로 끝난다', async () => {
+    const { core, workspaceId, repoId, repoPath } = await withShell()
+    core.workspaces.updatePaths({ id: workspaceId, claudePath: process.execPath, opencodePath: null })
+    const input = { workspaceId, repoId, agent: 'claude-code', mode: 'version', cols: 80, rows: 24 } as const
+    const session = await core.terminal.startTest(input)
+    expect(session.executable).toBe(process.execPath)
+    expect(ptys[2]!.args).toEqual(['--version'])
+    expect(ptys[2]!.opts.cwd).toBe(repoPath)
+    expect(await core.terminal.open(input)).toHaveLength(2)
+    core.terminal.stopTest()
+    await vi.waitFor(() => expect(killedAll()).toEqual([0, 0, 1]), { timeout: 10_000 })
+    const other = core.workspaces.create({ name: 'other' }).id
+    await expect(core.terminal.startTest({ ...input, workspaceId: other })).rejects.toThrow('이 workspace의 repo가 아닙니다')
+    expect(ptys).toHaveLength(3)
+  })
+
+  it('CLI 확인 중에 설정을 닫으면 늦게 돌아온 결과로 프로세스를 띄우지 않는다', async () => {
+    const core = open(makeDataDir())
+    core.settings.setAgentPaths({ claude: process.execPath, opencode: null })
+    const starting = core.terminal.startTest({
+      workspaceId: null, repoId: null, agent: 'claude-code', mode: 'interactive', cols: 80, rows: 24
+    })
+    core.terminal.stopTest()
+    await expect(starting).rejects.toThrow('취소')
+    expect(ptys).toHaveLength(0)
+  })
+
   it('앱을 끄면 탭 둘의 셸을 다 끝낸다 (terminal-spec FR-9, terminal-tabs FR-20)', async () => {
     const { core } = await withShell()
     close(core)
@@ -2413,6 +2440,62 @@ describe('createCore — agent 프로세스의 수명', () => {
     mkdirSync(path, { recursive: true })
     return path
   }
+
+  it('연동 테스트의 단계 알림은 실제 턴이 지나는 순서대로, 그 run의 id로 온다', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const seen: Array<{ runId: string; stage: string; detail?: string }> = []
+      const run = await core.execution.start(
+        { workspaceId: ws, agentKind: 'claude-code', cwd: dataDir, permission: 'read_only', userPrompt: 'x', context: [] },
+        { title: 'One Desk 연동 테스트', progress: (runId, stage, detail) => seen.push({ runId, stage, detail }) }
+      )
+      await vi.waitFor(() => expect(core.runs.get(run.id).endedAt).not.toBeNull(), { timeout: 15_000 })
+
+      expect(seen.map((s) => s.stage)).toEqual(['preflight', 'queue', 'prepare', 'session', 'send', 'response'])
+      expect(new Set(seen.map((s) => s.runId))).toEqual(new Set([run.id]))
+      // 실행 파일은 대기열에 넣는 순간에 안다 — 진단 로그의 "실행 파일" 줄이 이것이다
+      expect(seen[1]!.detail).toBeTruthy()
+      expect(core.runs.get(run.id).title).toBe('One Desk 연동 테스트')
+    })
+  }, 30_000)
+
+  it('연동 테스트가 준 실행 파일은 저장된 해석을 전부 이긴다 — 그 턴에만', async () => {
+    await withAgent(async (core, dataDir) => {
+      const ws = core.workspaces.create({ name: 'ws' }).id
+      const missing = join(dataDir, '시험할-claude')
+      // 환경 변수가 가리키는 CLI는 멀쩡하다 — 실패는 준 경로를 실제로 봤다는 뜻이다
+      const tested = await core.execution.start(
+        { workspaceId: ws, agentKind: 'claude-code', cwd: dataDir, permission: 'read_only', userPrompt: 'x', context: [] },
+        { agentPath: missing }
+      )
+      expect(tested.status).toBe('failed')
+      expect(tested.errorMessage).toContain('시험할-claude')
+      // 다음 턴은 저장된 해석으로 돌아온다
+      await turn(core, ws, dataDir)
+    })
+  }, 30_000)
+
+  it('실행 파일을 못 찾은 연동 테스트는 확인 단계에서 멈춘다 — 뒤 단계 알림이 없다', async () => {
+    const dataDir = makeDataDir()
+    const core = open(dataDir)
+    const ws = core.workspaces.create({ name: 'ws' }).id
+    core.workspaces.updatePaths({ id: ws, claudePath: join(dataDir, '없는-claude'), opencodePath: null })
+    const previous = process.env['ONE_DESK_AGENT_PATH']
+    delete process.env['ONE_DESK_AGENT_PATH']
+    const stages: string[] = []
+    try {
+      const run = await core.execution.start(
+        { workspaceId: ws, agentKind: 'claude-code', cwd: dataDir, permission: 'read_only', userPrompt: 'x', context: [] },
+        { progress: (_id, stage) => stages.push(stage) }
+      )
+      expect(run.status).toBe('failed')
+      expect(run.errorMessage).toContain('없는-claude')
+    } finally {
+      if (previous !== undefined) process.env['ONE_DESK_AGENT_PATH'] = previous
+      close(core)
+    }
+    expect(stages).toEqual(['preflight'])
+  })
 
   it('턴이 끝나도 프로세스가 남고, 대화를 끝내면 내려간다 — 다른 대화의 것은 남는다', async () => {
     await withAgent(async (core, dataDir) => {

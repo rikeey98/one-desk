@@ -9,6 +9,9 @@ import { ModelField } from './ModelField'
 import { EFFORT_OPTIONS, effortFieldOf } from '../effort'
 import { InfoTab } from './settings/InfoTab'
 import { WslTab } from './settings/WslTab'
+import { CliTestTab } from './settings/CliTestTab'
+import { IntegrationTestTab } from './settings/IntegrationTestTab'
+import { useIntegrationTest } from './settings/useIntegrationTest'
 import {
   SESSION_IDLE_MAX_MINUTES,
   type AgentKind, type AgentPaths, type AgentProbes, type AgentStatuses, type AppInfo, type GlobalRoots, type McpStatus, type Permission,
@@ -23,12 +26,14 @@ import {
  * **WSL 탭은 그 규칙의 예외다** (docs/sdlc/wsl-repo-setup/ FR-7) — WSL은 이 장비 안의 또 하나의 장비라 값이 거의 전부 장비
  * 범위이고, 흩어져 있던 WSL 설정을 한곳에 모은다. workspace에 걸린 절은 제목이 그 workspace를 말한다. WSL을 쓸 수 있을 때만 선다.
  */
-type SettingsTab = 'run' | 'app' | 'repo' | 'wsl' | 'info'
+type SettingsTab = 'run' | 'app' | 'repo' | 'wsl' | 'test' | 'integration' | 'info'
 const TABS: ReadonlyArray<readonly [SettingsTab, string]> = [
-  ['run', '실행'],
   ['app', '앱'],
+  ['run', '실행'],
   ['repo', 'repo'],
   ['wsl', 'WSL'],
+  ['test', 'CLI 테스트'],
+  ['integration', '연동 테스트'],
   ['info', '정보']
 ]
 
@@ -37,33 +42,40 @@ function toList(text: string): string[] {
   return text.split('\n').map((l) => l.trim()).filter(Boolean)
 }
 
-/**
- * 앱 설정 화면. 탭 넷 — 실행(고른 workspace의 기본값과 CLI 경로), 앱(글로벌 asset
- * 경로 등 장비 전체), repo, 정보.
- *
- * 모달이 아니라 **본문 영역을 대신 차지한다** — 전체 설계 §509가 모달을 피하는 근거는
- * "뒤의 목록을 계속 만질 수 있어야 한다"인데, 설정은 목록을 보며 고칠 화면이 아니다.
- *
- * **모든 입력의 초안 state가 이 컴포넌트에 있다.** 탭은 보이는 것만 바꾸고 state는
- * 건드리지 않는다 — 그래야 탭을 옮겼다 돌아와도 고치던 값이 남는다 (spec FR-11). 절을
- * 자식 컴포넌트로 떼어내며 state를 함께 내리면 탭 전환이 곧 언마운트가 되어 입력이
- * 사라진다. 테스트 "탭을 옮겼다 돌아와도 고치던 입력이 그대로다"가 이것을 고정한다.
- *
- * 전체 설계 §403이 "workspace 기본값은 설정 화면에서 바꾼다"고 정했고, 그 화면이
- * 여기다. workspace를 고르지 않았으면 실행 탭은 안내만 남긴다.
- */
+function defaultsOf(workspace: Workspace | null) {
+  return {
+    defaultAgentKind: workspace?.defaultAgentKind ?? 'claude-code',
+    defaultModelClaude: workspace?.defaultModelClaude ?? '',
+    defaultModelOpencode: workspace?.defaultModelOpencode ?? '',
+    defaultEffortClaude: workspace?.defaultEffortClaude ?? '',
+    defaultVariantOpencode: workspace?.defaultVariantOpencode ?? '',
+    defaultPermission: workspace?.defaultPermission ?? 'edit'
+  }
+}
+
+function pathsOf(workspace: Workspace | null) {
+  return { claudePath: workspace?.claudePath ?? '', opencodePath: workspace?.opencodePath ?? '' }
+}
+
+interface WorkspaceEdits {
+  defaults?: Partial<ReturnType<typeof defaultsOf>>
+  paths?: Partial<ReturnType<typeof pathsOf>>
+}
+
 function draftOf(r: Repo): RepoDraft {
   return { name: r.name, path: r.path, description: r.description ?? '', agentEnv: r.agentEnv }
 }
 
 export function SettingsPanel({
-  workspaces, workspaceId, onWorkspaceSaved, queue, onChangeLimit, repos, refreshRepos, mcpStatus
+  workspaces, workspaceId, onSelectWorkspace, onWorkspaceSaved, queue, onChangeLimit,
+  repos, reposLoaded = true, reposError, refreshRepos, mcpStatus
 }: {
   /** App이 useWorkspaces()로 한 번만 조회해 내려준다 — 여기서 따로 조회하면
    *  사이드바에서 만든 workspace를 이 화면이 모르는 상태가 생긴다(App.tsx의 주석). */
   workspaces: Workspace[]
-  /** 지금 고른 workspace. null이면 실행 탭을 열 수 없다. */
+  /** 설정 화면에서 고른 workspace. */
   workspaceId: string | null
+  onSelectWorkspace: (id: string | null) => void
   /** 저장이 끝나면 부른다. App이 목록을 다시 읽어야 RunPanel이 새 기본값을 쓴다. */
   onWorkspaceSaved: () => void
   /**
@@ -74,15 +86,19 @@ export function SettingsPanel({
   queue: QueueSnapshot | null
   /** 상한을 바꾼다. 실패는 던진다 — 이 화면은 그 이유를 칸 옆에 보여준다(FR-12). */
   onChangeLimit: (n: number) => Promise<void>
-  /** 지금 고른 workspace의 repo. App이 useRepos()로 한 번만 받아 RepoStrip과 여기에 내려준다. */
+  /** 설정에서 고른 workspace의 repo. */
   repos: Repo[]
+  reposLoaded?: boolean
+  reposError?: string | null
   /** 저장 뒤 부른다 — RepoStrip과 실행 패널의 cwd 목록이 새 경로를 봐야 한다. */
   refreshRepos: () => Promise<void>
   /** MCP 서버 상태. 사이드바 하단 줄과 같은 인스턴스(App의 useMcpStatus)를 본다. */
   mcpStatus: McpStatus
 }) {
   const client = useClient()
-  const [tab, setTab] = useState<SettingsTab>('run')
+  const [tab, setTab] = useState<SettingsTab>('app')
+  const [testAppPaths, setTestAppPaths] = useState(false)
+  const integration = useIntegrationTest()
 
   const [claude, setClaude] = useState('')
   const [opencode, setOpencode] = useState('')
@@ -90,19 +106,39 @@ export function SettingsPanel({
   const [busy, setBusy] = useState(false)
 
   const workspace = workspaces.find((w) => w.id === workspaceId) ?? null
-  const [agentKind, setAgentKind] = useState<AgentKind>('claude-code')
-  const [modelClaude, setModelClaude] = useState('')
-  const [modelOpencode, setModelOpencode] = useState('')
-  const [effortClaude, setEffortClaude] = useState('')
-  const [variantOpencode, setVariantOpencode] = useState('')
-  const [permission, setPermission] = useState<Permission>('edit')
+  const activeWorkspaceId = useRef(workspace?.id)
+  activeWorkspaceId.current = workspace?.id
+  const [workspaceEdits, setWorkspaceEdits] = useState<Record<string, WorkspaceEdits>>({})
+  // 저장 응답을 바로 보여준다. App이 목록을 갱신하면 새 목록이 기준이 된다.
+  const [lastSave, setLastSave] = useState<{ source: Workspace; updated: Workspace } | null>(null)
+  const savedWorkspace = lastSave && lastSave.source === workspace ? lastSave.updated : workspace
+  const edits = workspace ? workspaceEdits[workspace.id] : undefined
+  const defaults = { ...defaultsOf(savedWorkspace), ...edits?.defaults }
+  const { defaultAgentKind: agentKind, defaultModelClaude: modelClaude, defaultModelOpencode: modelOpencode,
+    defaultEffortClaude: effortClaude, defaultVariantOpencode: variantOpencode, defaultPermission: permission } = defaults
+  const paths = { ...pathsOf(savedWorkspace), ...edits?.paths }
+  const { claudePath, opencodePath } = paths
   const [defaultsError, setDefaultsError] = useState<string | null>(null)
   const [defaultsBusy, setDefaultsBusy] = useState(false)
-
-  const [claudePath, setClaudePath] = useState('')
-  const [opencodePath, setOpencodePath] = useState('')
   const [pathsError, setPathsError] = useState<string | null>(null)
   const [pathsBusy, setPathsBusy] = useState(false)
+
+  function editWorkspace<K extends keyof WorkspaceEdits>(section: K, patch: WorkspaceEdits[K]) {
+    if (!workspace) return
+    const { id } = workspace
+    setWorkspaceEdits((prev) => ({
+      ...prev, [id]: { ...prev[id], [section]: { ...prev[id]?.[section], ...patch } }
+    }))
+  }
+
+  function workspaceSaved(source: Workspace, updated: Workspace, section: keyof WorkspaceEdits) {
+    setLastSave({ source, updated })
+    setWorkspaceEdits((prev) => {
+      if (prev[source.id]?.[section] !== edits?.[section]) return prev
+      return { ...prev, [source.id]: { ...prev[source.id], [section]: undefined } }
+    })
+    onWorkspaceSaved()
+  }
 
   // 앱 탭의 CLI 기본 경로 (docs/sdlc/agent-path-default/). 저장된 값은 실행 탭의 빈 칸이 "지금 무엇을
   // 따르는지" 말하는 데도 쓴다 — 초안이 아니라 저장된 값이어야 한다(아직 저장하지 않은 글자를 따르는 게 아니다).
@@ -123,6 +159,7 @@ export function SettingsPanel({
   const [wsl, setWsl] = useState<WslDistros | null>(null)
   const [wslListing, setWslListing] = useState(false)
   const [wslClaudePathDraft, setWslClaudePathDraft] = useState('')
+  const [savedWslPath, setSavedWslPath] = useState('')
   const [wslClaudePathError, setWslClaudePathError] = useState<string | null>(null)
   const [wslClaudePathBusy, setWslClaudePathBusy] = useState(false)
   const [wslRootsDraft, setWslRootsDraft] = useState('')
@@ -136,7 +173,11 @@ export function SettingsPanel({
       .then((next) => { if (alive) setWsl(next) })
       .catch(() => { if (alive) setWsl({ supported: false, distros: [], defaultDistro: null, reason: '목록을 얻지 못했습니다' }) })
     client.settings.wslClaudePath()
-      .then((path) => { if (alive) setWslClaudePathDraft(path ?? '') })
+      .then((path) => {
+        if (!alive) return
+        setSavedWslPath(path ?? '')
+        setWslClaudePathDraft(path ?? '')
+      })
       .catch((err: unknown) => { if (alive) setWslClaudePathError(err instanceof Error ? err.message : String(err)) })
     client.settings.wslGlobalRoots()
       .then((roots) => { if (alive) setWslRootsDraft(roots.join('\n')) })
@@ -148,8 +189,11 @@ export function SettingsPanel({
     setWslClaudePathBusy(true)
     setWslClaudePathError(null)
     try {
-      setWslClaudePathDraft((await client.settings.setWslClaudePath(wslClaudePathDraft)) ?? '')
-      if (workspace) await refreshProbes(workspace.id)
+      const saved = (await client.settings.setWslClaudePath(wslClaudePathDraft)) ?? ''
+      setSavedWslPath(saved)
+      setWslClaudePathDraft(saved)
+      const id = activeWorkspaceId.current
+      if (id) await refreshProbes(id)
     } catch (err) {
       setWslClaudePathError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -205,20 +249,16 @@ export function SettingsPanel({
   // 다시 읽을 때마다 전부 세우면 다른 줄에서 고치던 값이 지워진다.
   const seededRef = useRef<Record<string, Repo>>({})
   useEffect(() => {
-    setRepoDrafts((prev) => {
-      const next: Record<string, RepoDraft> = {}
-      for (const r of repos) {
-        const seen = seededRef.current[r.id]
-        const changed = !seen || seen.name !== r.name || seen.path !== r.path || seen.description !== r.description
-          || seen.agentEnv !== r.agentEnv
-        next[r.id] = changed || !prev[r.id] ? draftOf(r) : prev[r.id]!
-        seededRef.current[r.id] = r
+    const changed: Record<string, RepoDraft> = {}
+    for (const repo of repos) {
+      const seen = seededRef.current[repo.id]
+      if (!seen || seen.name !== repo.name || seen.path !== repo.path || seen.description !== repo.description
+        || seen.agentEnv !== repo.agentEnv) {
+        changed[repo.id] = draftOf(repo)
       }
-      for (const id of Object.keys(seededRef.current)) {
-        if (!repos.some((r) => r.id === id)) delete seededRef.current[id]
-      }
-      return next
-    })
+      seededRef.current[repo.id] = repo
+    }
+    setRepoDrafts((prev) => ({ ...prev, ...changed }))
   }, [repos])
 
   function changeRepoDraft(id: string, patch: Partial<RepoDraft>) {
@@ -227,8 +267,8 @@ export function SettingsPanel({
 
   async function saveRepo(id: string): Promise<void> {
     const draft = repoDrafts[id]
-    if (!draft) return
     const before = repos.find((r) => r.id === id)
+    if (!draft || !before || repoBusyId !== null) return
     setRepoBusyId(id)
     setRepoErrors((prev) => { const next = { ...prev }; delete next[id]; return next })
     try {
@@ -240,7 +280,7 @@ export function SettingsPanel({
       // 실행 환경이나 경로가 바뀌면 실행 탭의 CLI 상태가 다른 claude·다른 cwd를 봐야 한다 — core는 캐시를 비웠지만(wsl-support
       // FR-3) 화면은 workspace를 고를 때만 다시 묻는다. 그대로 두면 방금 WSL로 바꾼 repo의 WSL 줄이 무엇이 다시 묻게 할 때까지
       // "확인 중"이다(2026-10-12 실측: 27초·62초·90초 넘게).
-      if (workspace && before && (updated.agentEnv !== before.agentEnv || updated.path !== before.path)) {
+      if (workspace && (updated.agentEnv !== before.agentEnv || updated.path !== before.path)) {
         void check(workspace.id)
         void probe(workspace.id)
       }
@@ -330,20 +370,6 @@ export function SettingsPanel({
     }
   }
 
-  const applyWorkspace = useCallback((w: Workspace) => {
-    setAgentKind(w.defaultAgentKind)
-    // null이 "CLI 기본값에 맡긴다"이고, 화면에서는 빈 칸이 그 뜻이다.
-    setModelClaude(w.defaultModelClaude ?? '')
-    setModelOpencode(w.defaultModelOpencode ?? '')
-    // effort도 같은 규칙이다 — null이 "CLI 자신의 기본값"이고 빈 칸이 그 뜻이다.
-    setEffortClaude(w.defaultEffortClaude ?? '')
-    setVariantOpencode(w.defaultVariantOpencode ?? '')
-    setPermission(w.defaultPermission)
-    // 경로도 같다 — null이면 어댑터가 PATH를 뒤진다.
-    setClaudePath(w.claudePath ?? '')
-    setOpencodePath(w.opencodePath ?? '')
-  }, [])
-
   /**
    * 마지막으로 보낸 조회만 화면에 반영한다. workspace를 빠르게 옮기면 앞선
    * 조회가 늦게 도착해 다른 workspace의 결과를 덮어쓴다 — 없는 경로를 고쳤는데
@@ -351,13 +377,14 @@ export function SettingsPanel({
    */
   const checkSeq = useRef(0)
   const check = useCallback(async (id: string) => {
+    if (id !== activeWorkspaceId.current) return
     const seq = ++checkSeq.current
     try {
       const next = await client.workspaces.checkAgents(id)
-      if (seq === checkSeq.current) setAgents(next)
+      if (seq === checkSeq.current && id === activeWorkspaceId.current) setAgents(next)
     } catch (err) {
       // 조회 실패는 저장 오류와 같은 자리에 둔다 — 둘 다 "CLI 경로" 절의 일이다.
-      if (seq === checkSeq.current) {
+      if (seq === checkSeq.current && id === activeWorkspaceId.current) {
         setAgents(null)
         setPathsError(err instanceof Error ? err.message : String(err))
       }
@@ -376,18 +403,19 @@ export function SettingsPanel({
    */
   const probeSeq = useRef(0)
   const probe = useCallback(async (id: string, refresh = false) => {
+    if (id !== activeWorkspaceId.current) return
     const seq = ++probeSeq.current
     setProbing(true)
     try {
       const next = await client.workspaces.probeAgents(id, refresh)
-      if (seq === probeSeq.current) setProbes(next)
+      if (seq === probeSeq.current && id === activeWorkspaceId.current) setProbes(next)
     } catch {
       // core가 이미 어떤 실패도 unknown으로 돌려주므로 여기 오는 것은 IPC 자체가
       // 끊긴 경우다. 그때는 아무 말도 지어내지 않고 비워 둔다 — 화면은 "확인 중"
       // 대신 "아직 확인하지 않았습니다"로 돌아간다.
-      if (seq === probeSeq.current) setProbes(null)
+      if (seq === probeSeq.current && id === activeWorkspaceId.current) setProbes(null)
     } finally {
-      if (seq === probeSeq.current) setProbing(false)
+      if (seq === probeSeq.current && id === activeWorkspaceId.current) setProbing(false)
     }
   }, [client])
 
@@ -396,18 +424,26 @@ export function SettingsPanel({
     await Promise.all([check(id), probe(id, true)])
   }, [check, probe])
 
-  // 고른 workspace가 바뀌면 칸을 그 workspace의 값으로 다시 채운다. 이것이 없으면
-  // 앞 workspace의 값이 남아 있다가 저장 버튼 한 번에 엉뚱한 workspace로 넘어간다.
+  // workspace가 바뀌면 앞 workspace의 진단과 오류를 비운다. 입력은 workspace별로 보관한다.
+  const selectedWorkspaceId = workspace?.id
+  useEffect(() => {
+    setAgents(null)
+    setProbes(null)
+    setProbing(false)
+    setDefaultsError(null)
+    setPathsError(null)
+    setFocusRepoId(null)
+  }, [selectedWorkspaceId])
+
   useEffect(() => {
     if (!workspace) return
-    applyWorkspace(workspace)
     // 저장하기 전에도 지금 무엇이 잡히는지 보여야 한다 — 이 절에 오는 사람은
     // 대개 실행이 "찾을 수 없습니다"로 막혀서 온 사람이다 (설계 §595).
     void check(workspace.id)
     // 느린 칸도 자동으로 돈다. 사용자가 버튼을 눌러야만 보인다면 "대화 전에
     // 무엇이 붙는지 안다"는 약속이 성립하지 않는다 — 누르는 것을 잊는다.
     void probe(workspace.id)
-  }, [workspace, applyWorkspace, check, probe])
+  }, [workspace, check, probe])
 
   const [savedRoots, setSavedRoots] = useState<{ claude: string; opencode: string } | null>(null)
   const apply = useCallback((roots: GlobalRoots) => {
@@ -481,7 +517,8 @@ export function SettingsPanel({
       // 둘을 함께 보낸다 — 부분 갱신을 받지 않는다(updatePaths와 같은 규칙).
       applyAppPaths(await client.settings.setAgentPaths({ claude: appClaudePath, opencode: appOpencodePath }))
       // 예외를 두지 않은 workspace는 잡히는 실행 파일이 바뀐다 — 실행 탭의 상태를 다시 본다.
-      if (workspace) await refreshProbes(workspace.id)
+      const id = activeWorkspaceId.current
+      if (id) await refreshProbes(id)
     } catch (err) {
       // 입력은 지우지 않는다 — 다른 절과 같은 규칙이다.
       setAppPathsError(err instanceof Error ? err.message : String(err))
@@ -513,24 +550,14 @@ export function SettingsPanel({
   }
 
   async function saveDefaults(): Promise<void> {
-    if (!workspace) return
+    if (!workspace || defaultsBusy || pathsBusy) return
     setDefaultsBusy(true)
     setDefaultsError(null)
     try {
       // 돌려받은 값으로 다시 채운다 — core가 공백을 다듬고 빈 칸을 null로 돌리므로
       // 저장 결과가 입력과 다를 수 있다. 글로벌 경로 쪽과 같은 이유다.
-      applyWorkspace(await client.workspaces.updateDefaults({
-        id: workspace.id,
-        defaultAgentKind: agentKind,
-        defaultModelClaude: modelClaude,
-        defaultModelOpencode: modelOpencode,
-        defaultEffortClaude: effortClaude,
-        defaultVariantOpencode: variantOpencode,
-        defaultPermission: permission
-      }))
-      // App이 목록을 다시 읽어야 RunPanel이 새 기본값을 집는다. 이 호출이 빠지면
-      // 저장은 됐는데 실행 패널은 앱을 다시 켤 때까지 옛 값을 쓴다.
-      onWorkspaceSaved()
+      const updated = await client.workspaces.updateDefaults({ id: workspace.id, ...defaults })
+      workspaceSaved(workspace, updated, 'defaults')
     } catch (err) {
       // 입력은 지우지 않는다. 실패했는데 지우면 다시 타이핑해야 한다.
       setDefaultsError(err instanceof Error ? err.message : String(err))
@@ -543,20 +570,20 @@ export function SettingsPanel({
    * 전체 허용으로 **올리는** 중인가. 이미 전체 허용인 workspace를 다시 저장하는
    * 것은 바꾸는 것이 아니다 (전체 설계 §403).
    */
-  const raisingToFull = permission === 'full' && workspace?.defaultPermission !== 'full'
+  const raisingToFull = permission === 'full' && savedWorkspace?.defaultPermission !== 'full'
 
   // 절마다 "바뀐 것이 있는가" (docs/sdlc/ux-polish/ FR-11). 저장은 절마다 따로인 채다 — 버튼이 활성인 절만 저장할 것이 있다.
   // 비교 상대는 **저장된 값**이다(초안이 아니라) — 돌려받은 값으로 칸을 다시 채우는 규칙 그대로다.
   const defaultsDirty = workspace !== null && (
-    agentKind !== workspace.defaultAgentKind
-    || modelClaude !== (workspace.defaultModelClaude ?? '')
-    || modelOpencode !== (workspace.defaultModelOpencode ?? '')
-    || effortClaude !== (workspace.defaultEffortClaude ?? '')
-    || variantOpencode !== (workspace.defaultVariantOpencode ?? '')
-    || permission !== workspace.defaultPermission
+    agentKind !== savedWorkspace?.defaultAgentKind
+    || modelClaude !== (savedWorkspace?.defaultModelClaude ?? '')
+    || modelOpencode !== (savedWorkspace?.defaultModelOpencode ?? '')
+    || effortClaude !== (savedWorkspace?.defaultEffortClaude ?? '')
+    || variantOpencode !== (savedWorkspace?.defaultVariantOpencode ?? '')
+    || permission !== savedWorkspace?.defaultPermission
   )
   const pathsDirty = workspace !== null && (
-    claudePath !== (workspace.claudePath ?? '') || opencodePath !== (workspace.opencodePath ?? '')
+    claudePath !== (savedWorkspace?.claudePath ?? '') || opencodePath !== (savedWorkspace?.opencodePath ?? '')
   )
   const appPathsDirty = appPaths !== null && (
     appClaudePath !== (appPaths.claude ?? '') || appOpencodePath !== (appPaths.opencode ?? '')
@@ -567,16 +594,12 @@ export function SettingsPanel({
   const idleDirty = idle !== null && idleDraft.trim() !== String(idle)
 
   async function savePaths(): Promise<void> {
-    if (!workspace) return
+    if (!workspace || defaultsBusy || pathsBusy) return
     setPathsBusy(true)
     setPathsError(null)
     try {
-      applyWorkspace(await client.workspaces.updatePaths({
-        id: workspace.id,
-        claudePath,
-        opencodePath
-      }))
-      onWorkspaceSaved()
+      const updated = await client.workspaces.updatePaths({ id: workspace.id, ...paths })
+      workspaceSaved(workspace, updated, 'paths')
       // 저장 자체는 경로가 쓸 만한지 보지 않는다(저장소 주석) — 판정은 실행을
       // 막는 것과 같은 preflight의 몫이고, 그 결과를 바로 여기에 보여준다.
       await check(workspace.id)
@@ -607,25 +630,57 @@ export function SettingsPanel({
     }
   }
 
+  const testing = tab === 'test' || tab === 'integration'
+  const workspaceTab = tab === 'run' || tab === 'repo' || tab === 'wsl' || testing
+  const testWorkspace = testAppPaths ? null : workspace
+  const scopedWorkspace = testing ? testWorkspace : workspace
+  const workspaceSaving = defaultsBusy || pathsBusy
+
+  function showTab(next: SettingsTab) {
+    if ((next === 'test' || next === 'integration') && !testing) setTestAppPaths(next === 'test' && tab === 'app')
+    setTab(next)
+  }
+
   return (
     <div className="settings">
       <h2>설정</h2>
 
-      <div className="settings-tabs" role="tablist" aria-label="설정 탭">
-        {TABS.filter(([id]) => id !== 'wsl' || wsl?.supported).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`settings-tab-${id}`}
-            aria-selected={tab === id}
-            aria-controls={`settings-panel-${id}`}
-            className={tab === id ? 'settings-tab settings-tab-selected' : 'settings-tab'}
-            onClick={() => setTab(id)}
+      <div className="settings-toolbar">
+        <div className="settings-tabs" role="tablist" aria-label="설정 탭">
+          {TABS.filter(([id]) => id !== 'wsl' || wsl?.supported).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`settings-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls={`settings-panel-${id}`}
+              className={tab === id ? 'settings-tab settings-tab-selected' : 'settings-tab'}
+              onClick={() => showTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="settings-field settings-workspace">
+          워크스페이스
+          <select
+            value={workspaceTab ? scopedWorkspace?.id ?? '' : ''}
+            disabled={workspaces.length === 0 || workspaceSaving || repoBusyId !== null || (tab === 'integration' && integration.busy)}
+            onChange={(e) => {
+              if (testing) {
+                setTestAppPaths(!e.target.value)
+                if (e.target.value) onSelectWorkspace(e.target.value)
+                return
+              }
+              onSelectWorkspace(e.target.value || null)
+              if (!workspaceTab) setTab('run')
+            }}
           >
-            {label}
-          </button>
-        ))}
+            <option value="">{tab === 'integration' ? '홈 대화' : tab === 'test' ? '앱 기본값' : workspaces.length > 0 ? '워크스페이스 선택' : '등록된 워크스페이스 없음'}</option>
+            {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
+        </label>
       </div>
 
       {/* 열린 탭의 내용만 그린다. state는 위에 있으므로 그리지 않는 탭의 입력도 살아
@@ -641,7 +696,7 @@ export function SettingsPanel({
           <>
             {defaultsError && <div role="alert" className="form-error">{defaultsError}</div>}
             {!workspace ? (
-              <p className="settings-hint">왼쪽에서 workspace를 고르면 그 workspace의 실행 기본값을 정할 수 있습니다.</p>
+              <p className="settings-hint">위에서 워크스페이스를 선택하면 실행 기본값을 정할 수 있습니다.</p>
             ) : (
               <>
                 <p className="settings-scope">
@@ -659,7 +714,7 @@ export function SettingsPanel({
                   <select
                     aria-label="기본 agent"
                     value={agentKind}
-                    onChange={(e) => setAgentKind(e.target.value as AgentKind)}
+                    onChange={(e) => editWorkspace('defaults', { defaultAgentKind: e.target.value as AgentKind })}
                   >
                     {/* 실행 패널과 같은 표다 (docs/sdlc/conversation-timeline/ spec FR-46). */}
                     {AGENT_KINDS.map((kind) => (
@@ -676,7 +731,7 @@ export function SettingsPanel({
                   agentKind="claude-code"
                   label="Claude Code 기본 모델"
                   value={modelClaude}
-                  onChange={setModelClaude}
+                  onChange={(value) => editWorkspace('defaults', { defaultModelClaude: value })}
                   probed={probes?.['claude-code'].models}
                   resolved={probes?.['claude-code'].model ?? null}
                 />
@@ -685,7 +740,7 @@ export function SettingsPanel({
                   agentKind="opencode"
                   label="OpenCode 기본 모델"
                   value={modelOpencode}
-                  onChange={setModelOpencode}
+                  onChange={(value) => editWorkspace('defaults', { defaultModelOpencode: value })}
                   probed={probes?.opencode.models}
                   resolved={probes?.opencode.model ?? null}
                 />
@@ -698,7 +753,7 @@ export function SettingsPanel({
                   <select
                     aria-label="Claude Code 기본 effort"
                     value={effortClaude}
-                    onChange={(e) => setEffortClaude(e.target.value)}
+                    onChange={(e) => editWorkspace('defaults', { defaultEffortClaude: e.target.value })}
                   >
                     {/* 목록에 없는 값(DB를 손으로 고친 경우)을 잃지 않는다 — select에
                         없는 값을 주면 브라우저가 ''로 정규화해 문제가 화면에서 사라진다.
@@ -720,7 +775,7 @@ export function SettingsPanel({
                     aria-label="OpenCode 기본 variant"
                     value={variantOpencode}
                     placeholder={effortFieldOf('opencode').hint}
-                    onChange={(e) => setVariantOpencode(e.target.value)}
+                    onChange={(e) => editWorkspace('defaults', { defaultVariantOpencode: e.target.value })}
                   />
                 </label>
                 </div>
@@ -730,7 +785,7 @@ export function SettingsPanel({
                   <select
                     aria-label="기본 권한"
                     value={permission}
-                    onChange={(e) => setPermission(e.target.value as Permission)}
+                    onChange={(e) => editWorkspace('defaults', { defaultPermission: e.target.value as Permission })}
                   >
                     {(Object.keys(PERMISSION_LABELS) as Permission[]).map((value) => (
                       <option key={value} value={value}>{PERMISSION_LABELS[value]}</option>
@@ -745,20 +800,21 @@ export function SettingsPanel({
                     이미 전체 허용인 workspace에서 모델만 고칠 때는 묻지 않는다 — §403이
                     말하는 것은 "바꾸는" 순간이고, 무관한 저장마다 확인을 요구하면
                     사람이 확인 자체를 읽지 않게 된다. */}
-                {raisingToFull ? (
+                {raisingToFull && !workspaceSaving ? (
                   <>
                     <p className="settings-warning">
                       전체 허용은 셸 명령까지 묻지 않고 승인합니다.
                       이 workspace의 <strong>앞으로의 모든 새 실행</strong>이 그렇게 시작합니다.
                     </p>
                     <ConfirmButton
+                      key={workspace.id}
                       label="기본값 저장"
                       confirmLabel="전체 허용으로 저장합니다 — 한 번 더"
                       onConfirm={() => void saveDefaults()}
                     />
                   </>
                 ) : (
-                  <button type="button" disabled={defaultsBusy || !defaultsDirty} onClick={() => void saveDefaults()}>
+                  <button type="button" disabled={workspaceSaving || !defaultsDirty} onClick={() => void saveDefaults()}>
                     기본값 저장
                   </button>
                 )}
@@ -778,7 +834,7 @@ export function SettingsPanel({
                     aria-label="Claude Code 실행 파일"
                     value={claudePath}
                     placeholder={inheritedHint(appPaths?.claude)}
-                    onChange={(e) => setClaudePath(e.target.value)}
+                    onChange={(e) => editWorkspace('paths', { claudePath: e.target.value })}
                   />
                 </label>
 
@@ -788,13 +844,16 @@ export function SettingsPanel({
                     aria-label="OpenCode 실행 파일"
                     value={opencodePath}
                     placeholder={inheritedHint(appPaths?.opencode)}
-                    onChange={(e) => setOpencodePath(e.target.value)}
+                    onChange={(e) => editWorkspace('paths', { opencodePath: e.target.value })}
                   />
                 </label>
                 </div>
 
-                <button type="button" disabled={pathsBusy || !pathsDirty} onClick={() => void savePaths()}>
+                <button type="button" disabled={workspaceSaving || !pathsDirty} onClick={() => void savePaths()}>
                   CLI 경로 저장
+                </button>
+                <button type="button" className="settings-secondary cli-test-link" onClick={() => showTab('test')}>
+                  터미널에서 테스트
                 </button>
 
                 {/* 실행 파일 칸은 실행을 막는 것과 **같은 판정**이다 — 따로 구현하면
@@ -849,6 +908,9 @@ export function SettingsPanel({
 
             <button type="button" disabled={appPathsBusy || !appPathsDirty} onClick={() => void saveAppPaths()}>
               CLI 기본 경로 저장
+            </button>
+            <button type="button" className="settings-secondary cli-test-link" onClick={() => showTab('test')}>
+              터미널에서 테스트
             </button>
 
             <h3>터미널 셸</h3>
@@ -965,13 +1027,15 @@ export function SettingsPanel({
 
         {tab === 'repo' && (
           !workspace ? (
-            <p className="settings-hint">왼쪽에서 workspace를 고르면 그 workspace의 repo를 관리할 수 있습니다.</p>
+            <p className="settings-hint">위에서 워크스페이스를 선택하면 해당 repo를 관리할 수 있습니다.</p>
           ) : (
             <>
               <p className="settings-scope">
                 <strong>{workspace.name}</strong> — 이 workspace에만 적용됩니다.
               </p>
-              <RepoTab
+              {reposError && <div role="alert" className="form-error">{reposError}</div>}
+              {!reposLoaded && !reposError && <p role="status" className="settings-hint">repo 목록을 불러오는 중…</p>}
+              {reposLoaded && <RepoTab
                 repos={repos}
                 drafts={repoDrafts}
                 errors={repoErrors}
@@ -981,7 +1045,7 @@ export function SettingsPanel({
                 onSave={(id) => void saveRepo(id)}
                 focusRepoId={focusRepoId}
                 onFocused={() => setFocusRepoId(null)}
-              />
+              />}
             </>
           )
         )}
@@ -1005,6 +1069,32 @@ export function SettingsPanel({
               onChange: setWslRootsDraft, onSave: () => void saveWslRoots()
             }}
             onOpenRepo={openRepoInTab}
+          />
+        )}
+
+        {tab === 'test' && (
+          <CliTestTab
+            key={testWorkspace?.id ?? 'app'}
+            workspace={testWorkspace}
+            repos={testWorkspace ? repos : []}
+            reposError={testWorkspace ? reposError : null}
+            appVersion={info?.version}
+            saving={appPathsBusy || pathsBusy || wslClaudePathBusy}
+            dirty={appPathsDirty || (testWorkspace !== null && (pathsDirty || savedWslPath !== wslClaudePathDraft))}
+          />
+        )}
+
+        {tab === 'integration' && (
+          <IntegrationTestTab
+            key={testWorkspace?.id ?? 'home'}
+            test={integration}
+            agents={testWorkspace ? agents : null}
+            workspace={testWorkspace ? savedWorkspace : null}
+            repos={testWorkspace ? repos : []}
+            reposError={testWorkspace ? reposError : null}
+            appVersion={info?.version}
+            saving={appPathsBusy || workspaceSaving || wslClaudePathBusy || (!!testWorkspace && !reposLoaded)}
+            dirty={appPathsDirty || (!!testWorkspace && (defaultsDirty || pathsDirty || savedWslPath !== wslClaudePathDraft))}
           />
         )}
 

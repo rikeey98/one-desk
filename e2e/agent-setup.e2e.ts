@@ -26,6 +26,7 @@ describe('agent 준비 상태', () => {
     await ws.click()
 
     await page.getByRole('button', { name: '설정' }).click()
+    await page.getByRole('tab', { name: '실행' }).click()
 
     const status = page.getByLabel('CLI 상태')
     await status.waitFor({ state: 'visible', timeout: 10_000 })
@@ -63,6 +64,7 @@ describe('agent 준비 상태', () => {
     await ws.click()
 
     await page.getByRole('button', { name: '설정' }).click()
+    await page.getByRole('tab', { name: '실행' }).click()
     const claudeModel = page.getByLabel('Claude Code 기본 모델')
     await claudeModel.waitFor({ state: 'visible', timeout: 10_000 })
     // 어느 표에도 없는 이름이다.

@@ -91,6 +91,7 @@ describe('OpenCode 2.x', () => {
 
       // 설정 화면 — 초록이고 "전체 허용만" 안내가 없다. 조회는 --standalone으로 간다(없으면 가짜가 exit 2 → 확인 불가)
       await page.getByRole('button', { name: '설정' }).click()
+      await page.getByRole('tab', { name: '실행' }).click()
       const row = opencodeRow(page)
       await row.getByText('로그인 필요').waitFor({ state: 'visible', timeout: 20_000 })
       expect(await row.textContent()).not.toContain('전체 허용만')
@@ -126,6 +127,7 @@ describe('OpenCode 2.x', () => {
         .waitFor({ state: 'visible', timeout: 30_000 })
 
       await page.getByRole('button', { name: '설정' }).click()
+      await page.getByRole('tab', { name: '실행' }).click()
       const row = opencodeRow(page)
       await row.getByText('전체 허용만 실행됩니다 — 읽기 전용·편집 허용은 2.3.2 이상').waitFor({ state: 'visible', timeout: 20_000 })
     } finally {

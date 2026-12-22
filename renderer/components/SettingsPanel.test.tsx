@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ClientProvider } from '../client/ClientProvider'
 import { SettingsPanel } from './SettingsPanel'
@@ -140,6 +140,7 @@ function renderPanel(
     queue?: QueueSnapshot | null; onChangeLimit?: (n: number) => Promise<void>
     repos?: Repo[]; refreshRepos?: () => Promise<void>
     mcpStatus?: McpStatus
+    startInApp?: boolean
   } = {}
 ) {
   render(
@@ -147,6 +148,7 @@ function renderPanel(
       <SettingsPanel
         workspaces={opts.workspaces ?? [makeWorkspace()]}
         workspaceId={opts.workspaceId === undefined ? 'w1' : opts.workspaceId}
+        onSelectWorkspace={vi.fn()}
         onWorkspaceSaved={opts.onWorkspaceSaved ?? vi.fn()}
         queue={opts.queue === undefined ? { running: 1, limit: 3, waiting: 0 } : opts.queue}
         onChangeLimit={opts.onChangeLimit ?? vi.fn(async () => {})}
@@ -156,13 +158,13 @@ function renderPanel(
       />
     </ClientProvider>
   )
+  if (!opts.startInApp) fireEvent.click(screen.getByRole('tab', { name: '실행' }))
   return client
 }
 
 describe('SettingsPanel', () => {
   it('저장된 경로를 줄바꿈으로 보여준다', async () => {
     renderPanel(makeClient())
-    // 글로벌 경로는 앱 탭에 있다 — 실행 탭이 기본으로 열린다.
     await userEvent.click(screen.getByRole('tab', { name: '앱' }))
     await waitFor(() => {
       expect(screen.getByLabelText('Claude Code 글로벌 경로'))
@@ -175,7 +177,6 @@ describe('SettingsPanel', () => {
   it('고쳐서 저장하면 줄 단위로 나눠 보낸다', async () => {
     const setGlobalRoots = vi.fn().mockResolvedValue(DEFAULTS)
     renderPanel(makeClient({ setGlobalRoots }))
-    // 글로벌 경로는 앱 탭에 있다 — 실행 탭이 기본으로 열린다.
     await userEvent.click(screen.getByRole('tab', { name: '앱' }))
     const box = await screen.findByLabelText('Claude Code 글로벌 경로')
 
@@ -193,7 +194,6 @@ describe('SettingsPanel', () => {
     // 자동 저장이 아니라 사용자가 결과를 보는 자리다. 조용히 넘기지 않는다.
     const setGlobalRoots = vi.fn().mockRejectedValue(new Error('디스크가 가득 찼습니다'))
     renderPanel(makeClient({ setGlobalRoots }))
-    // 글로벌 경로는 앱 탭에 있다 — 실행 탭이 기본으로 열린다.
     await userEvent.click(screen.getByRole('tab', { name: '앱' }))
     const box = await screen.findByLabelText('Claude Code 글로벌 경로')
 
@@ -209,7 +209,6 @@ describe('SettingsPanel', () => {
     // core가 빈 목록을 기본값으로 되돌리므로, 화면이 그 결과를 반영해야 한다.
     const setGlobalRoots = vi.fn().mockResolvedValue({ claude: ['/정리됨'], opencode: [] })
     renderPanel(makeClient({ setGlobalRoots }))
-    // 글로벌 경로는 앱 탭에 있다 — 실행 탭이 기본으로 열린다.
     await userEvent.click(screen.getByRole('tab', { name: '앱' }))
     const box = await screen.findByLabelText('Claude Code 글로벌 경로')
 
@@ -221,7 +220,6 @@ describe('SettingsPanel', () => {
 
   it('조회에 실패하면 알린다', async () => {
     renderPanel(makeClient({ globalRoots: vi.fn().mockRejectedValue(new Error('못 읽음')) }))
-    // 글로벌 경로는 앱 탭에 있다 — 실행 탭이 기본으로 열린다.
     await userEvent.click(screen.getByRole('tab', { name: '앱' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('못 읽음')
   })
@@ -414,7 +412,7 @@ describe('SettingsPanel — 실행 기본값', () => {
   it('workspace를 고르지 않았으면 안내만 남기고 칸을 열지 않는다', async () => {
     renderPanel(makeClient(), { workspaceId: null })
 
-    expect(await screen.findByText(/왼쪽에서 workspace를 고르면/)).toBeInTheDocument()
+    expect(await screen.findByText(/위에서 워크스페이스를 선택하면/)).toBeInTheDocument()
     expect(screen.queryByLabelText('기본 agent')).toBeNull()
     expect(screen.queryByRole('button', { name: '기본값 저장' })).toBeNull()
   })
@@ -428,14 +426,15 @@ describe('SettingsPanel — 실행 기본값', () => {
     ]
     const { rerender } = render(
       <ClientProvider client={client}>
-        <SettingsPanel workspaces={workspaces} workspaceId="w1" onWorkspaceSaved={vi.fn()} queue={null} onChangeLimit={vi.fn(async () => {})} repos={[]} refreshRepos={vi.fn(async () => {})} mcpStatus={{ state: 'starting' }} />
+        <SettingsPanel workspaces={workspaces} workspaceId="w1" onSelectWorkspace={vi.fn()} onWorkspaceSaved={vi.fn()} queue={null} onChangeLimit={vi.fn(async () => {})} repos={[]} refreshRepos={vi.fn(async () => {})} mcpStatus={{ state: 'starting' }} />
       </ClientProvider>
     )
+    await userEvent.click(screen.getByRole('tab', { name: '실행' }))
     await waitFor(() => expect(screen.getByLabelText('Claude Code 기본 모델')).toHaveValue('sonnet'))
 
     rerender(
       <ClientProvider client={client}>
-        <SettingsPanel workspaces={workspaces} workspaceId="w2" onWorkspaceSaved={vi.fn()} queue={null} onChangeLimit={vi.fn(async () => {})} repos={[]} refreshRepos={vi.fn(async () => {})} mcpStatus={{ state: 'starting' }} />
+        <SettingsPanel workspaces={workspaces} workspaceId="w2" onSelectWorkspace={vi.fn()} onWorkspaceSaved={vi.fn()} queue={null} onChangeLimit={vi.fn(async () => {})} repos={[]} refreshRepos={vi.fn(async () => {})} mcpStatus={{ state: 'starting' }} />
       </ClientProvider>
     )
 
@@ -687,14 +686,15 @@ describe('SettingsPanel — CLI 경로', () => {
     ]
     const { rerender } = render(
       <ClientProvider client={client}>
-        <SettingsPanel workspaces={workspaces} workspaceId="w1" onWorkspaceSaved={vi.fn()} queue={null} onChangeLimit={vi.fn(async () => {})} repos={[]} refreshRepos={vi.fn(async () => {})} mcpStatus={{ state: 'starting' }} />
+        <SettingsPanel workspaces={workspaces} workspaceId="w1" onSelectWorkspace={vi.fn()} onWorkspaceSaved={vi.fn()} queue={null} onChangeLimit={vi.fn(async () => {})} repos={[]} refreshRepos={vi.fn(async () => {})} mcpStatus={{ state: 'starting' }} />
       </ClientProvider>
     )
+    await userEvent.click(screen.getByRole('tab', { name: '실행' }))
     await waitFor(() => expect(screen.getByLabelText('Claude Code 실행 파일')).toHaveValue('/a/claude'))
 
     rerender(
       <ClientProvider client={client}>
-        <SettingsPanel workspaces={workspaces} workspaceId="w2" onWorkspaceSaved={vi.fn()} queue={null} onChangeLimit={vi.fn(async () => {})} repos={[]} refreshRepos={vi.fn(async () => {})} mcpStatus={{ state: 'starting' }} />
+        <SettingsPanel workspaces={workspaces} workspaceId="w2" onSelectWorkspace={vi.fn()} onWorkspaceSaved={vi.fn()} queue={null} onChangeLimit={vi.fn(async () => {})} repos={[]} refreshRepos={vi.fn(async () => {})} mcpStatus={{ state: 'starting' }} />
       </ClientProvider>
     )
 
@@ -705,21 +705,20 @@ describe('SettingsPanel — CLI 경로', () => {
   it('workspace를 고르지 않았으면 CLI 경로 칸도 열지 않는다', async () => {
     renderPanel(makeClient(), { workspaceId: null })
 
-    await screen.findByText(/왼쪽에서 workspace를 고르면/)
+    await screen.findByText(/위에서 워크스페이스를 선택하면/)
     expect(screen.queryByLabelText('Claude Code 실행 파일')).toBeNull()
     expect(screen.queryByRole('button', { name: 'CLI 경로 저장' })).toBeNull()
   })
 })
 
 describe('SettingsPanel — 탭', () => {
-  it('탭 넷이 있고 실행 탭이 먼저 열린다', async () => {
-    renderPanel(makeClient())
+  it('CLI 테스트 탭이 있고 앱 탭이 먼저 열린다', async () => {
+    renderPanel(makeClient(), { startInApp: true })
     const tabs = screen.getAllByRole('tab')
-    expect(tabs.map((t) => t.textContent)).toEqual(['실행', '앱', 'repo', '정보'])
-    expect(screen.getByRole('tab', { name: '실행' })).toHaveAttribute('aria-selected', 'true')
-    // 실행 탭의 내용은 보이고 앱 탭의 내용은 보이지 않는다.
-    expect(await screen.findByLabelText('기본 agent')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Claude Code 글로벌 경로')).toBeNull()
+    expect(tabs.map((t) => t.textContent)).toEqual(['앱', '실행', 'repo', 'CLI 테스트', '연동 테스트', '정보'])
+    expect(screen.getByRole('tab', { name: '앱' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByLabelText('Claude Code 글로벌 경로')).toBeInTheDocument()
+    expect(screen.queryByLabelText('기본 agent')).toBeNull()
   })
 
   it('탭을 누르면 그 탭의 내용으로 바뀐다', async () => {
@@ -817,7 +816,7 @@ describe('SettingsPanel — 동시 실행 상한', () => {
     const client = makeClient()
     const { rerender } = render(
       <ClientProvider client={client}>
-        <SettingsPanel workspaces={[makeWorkspace()]} workspaceId="w1" onWorkspaceSaved={vi.fn()}
+        <SettingsPanel workspaces={[makeWorkspace()]} workspaceId="w1" onSelectWorkspace={vi.fn()} onWorkspaceSaved={vi.fn()}
           queue={{ running: 0, limit: 3, waiting: 0 }} onChangeLimit={vi.fn(async () => {})} repos={[]} refreshRepos={vi.fn(async () => {})} mcpStatus={{ state: 'starting' }} />
       </ClientProvider>
     )
@@ -825,7 +824,7 @@ describe('SettingsPanel — 동시 실행 상한', () => {
     expect(await screen.findByLabelText('동시 실행 상한')).toHaveValue(3)
     rerender(
       <ClientProvider client={client}>
-        <SettingsPanel workspaces={[makeWorkspace()]} workspaceId="w1" onWorkspaceSaved={vi.fn()}
+        <SettingsPanel workspaces={[makeWorkspace()]} workspaceId="w1" onSelectWorkspace={vi.fn()} onWorkspaceSaved={vi.fn()}
           queue={{ running: 0, limit: 7, waiting: 0 }} onChangeLimit={vi.fn(async () => {})} repos={[]} refreshRepos={vi.fn(async () => {})} mcpStatus={{ state: 'starting' }} />
       </ClientProvider>
     )
@@ -903,7 +902,7 @@ describe('SettingsPanel — repo 탭', () => {
   it('workspace를 고르지 않았으면 안내만 남긴다', async () => {
     renderPanel(makeClient(), { workspaceId: null, repos: [] })
     await openRepoTab()
-    expect(await screen.findByText(/왼쪽에서 workspace를 고르면/)).toBeInTheDocument()
+    expect(await screen.findByText(/위에서 워크스페이스를 선택하면/)).toBeInTheDocument()
     expect(screen.queryByLabelText('api 경로')).toBeNull()
   })
 
@@ -1034,10 +1033,10 @@ describe('SettingsPanel — WSL 탭 (docs/sdlc/wsl-repo-setup/ FR-7~10)', () => 
     await userEvent.click(await screen.findByRole('tab', { name: 'WSL' }))
   }
 
-  it('탭은 실행 · 앱 · repo · WSL · 정보 순서다 (FR-7)', async () => {
+  it('Windows에서는 WSL 탭이 CLI 테스트 앞에 있다', async () => {
     renderPanel(makeClient())
     await screen.findByRole('tab', { name: 'WSL' })
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['실행', '앱', 'repo', 'WSL', '정보'])
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['앱', '실행', 'repo', 'WSL', 'CLI 테스트', '연동 테스트', '정보'])
   })
 
   it('Windows가 아니면 WSL 탭이 없고, 앱 탭에도 WSL 칸이 없다 (FR-7·10)', async () => {
@@ -1174,7 +1173,7 @@ describe('SettingsPanel — WSL 탭 (docs/sdlc/wsl-repo-setup/ FR-7~10)', () => 
     await openWslTab()
     expect(await screen.findByLabelText('WSL claude 경로')).toBeInTheDocument()
     expect(screen.getByLabelText('WSL 글로벌 skill 경로')).toBeInTheDocument()
-    expect(screen.getByText(/workspace를 고르면 그 workspace의 WSL repo가 보입니다/)).toBeInTheDocument()
+    expect(screen.getByText(/워크스페이스를 선택하면 해당 WSL repo가 보입니다/)).toBeInTheDocument()
   })
 
   it('`repo 탭에서 열기`는 repo 탭으로 옮겨 그 repo의 실행 환경에 포커스를 준다 (FR-9)', async () => {

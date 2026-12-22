@@ -14,16 +14,19 @@ import { MCP_SERVER_NAME, type McpHost } from './mcp/host'
 import { consoleErrorSink, NotFoundError, type ErrorSink } from './errors'
 import type { AgentKind, Asset, ContextItemRef, Permission, ResumeRunInput, Run, StartRunInput } from '@shared/models'
 import type { RunEventInit } from '@shared/events'
+import type { IntegrationProgress } from '@shared/models'
 import { issueToCarry, soleIssueOf } from '@shared/conversationIssue'
 import { envOfRepo, HOST_ENV, type ProcessEnvSpec } from './wsl/env'
 import { shouldProposeIssue } from './proposals/guide'
 import { proposalStateOf } from './db/repositories/proposal'
 
 /**
- * 렌더러가 넘기지 못하는 내부 인자 — 정기 실행이 쓴다(`docs/sdlc/scheduled-runs/` FR-18·22). IPC의 `runs.start`·`runs.resume`은 첫
- * 인자만 넘긴다(`electron/ipc/runs.ts`).
+ * 내부 인자 — 정기 실행과 설정의 연동 테스트에서만 지정한다.
  */
 export interface InternalRunOptions {
+  progress?(runId: string, stage: IntegrationProgress['stage'], detail?: string): void
+  /** 이 턴만 이 실행 파일로 띄운다 — 연동 테스트가 저장하지 않은 경로를 시험한다 (integration-test FR-9). 비면 저장된 해석 그대로 */
+  agentPath?: string | null
   /** 새 대화의 이름. 이어 가는 턴에는 받지 않는다 */
   title?: string
   /** 정기 실행이 낸 턴 — 이슈화 안내를 붙이지 않는다 */
@@ -51,7 +54,8 @@ export interface ExecutionOptions {
   /** core가 삼킨 오류를 흘려보낼 곳 */
   onError?: ErrorSink
   /** cwd까지 받는다 — 판정이 repo(실행 환경)마다 다르다 (wsl-support FR-13) */
-  resolveExecutable: (agentKind: AgentKind, workspaceId: string, cwd: string) => Promise<PreflightResult>
+  /** `pathOverride`는 그 턴만의 실행 파일(연동 테스트) — null이면 저장된 해석이다. **필수 인자다**: 선택이면 빠뜨린 자리가 조용히 저장된 경로로 돈다 */
+  resolveExecutable: (agentKind: AgentKind, workspaceId: string, cwd: string, pathOverride: string | null) => Promise<PreflightResult>
   /** run 행이 바뀔 때마다 불린다. 시작 이후의 상태 변화는 이 경로로만 알 수 있다. */
   onRunUpdate?: (run: Run) => void
   /** 테스트에서 가짜 CLI를 주입하는 통로 */
@@ -244,6 +248,7 @@ export function createExecutionService(opts: ExecutionOptions) {
 
   /** 슬롯을 얻은 run을 실제로 띄운다. 큐가 부른다. */
   function beginRun(runId: string, spec: {
+    progress?: InternalRunOptions['progress']
     agentKind: AgentKind
     cwd: string
     model: string | null
@@ -332,6 +337,7 @@ export function createExecutionService(opts: ExecutionOptions) {
 
     // 여기서 await하지 않는다. 종료 처리는 아래 체인이 맡는다.
     void opts.manager.start({
+      progress: spec.progress ? (stage) => spec.progress?.(runId, stage) : undefined,
       runId,
       conversationId: spec.conversationId,
       agentKind: spec.agentKind,
@@ -408,6 +414,9 @@ export function createExecutionService(opts: ExecutionOptions) {
     proposeIssue: boolean
     /** 새 대화의 이름 (scheduled-runs FR-18). 이어 가는 턴은 늘 null이다 */
     title: string | null
+    progress?: InternalRunOptions['progress']
+    /** 이 턴만의 실행 파일 — 없으면 null (integration-test FR-9) */
+    agentPath: string | null
     /** 턴이 끝나면 세션 프로세스를 내린다 — 정기 실행이 낸 턴 (agent-sessions FR-9의 5) */
     retireAfterTurn: boolean
   }
@@ -503,6 +512,7 @@ export function createExecutionService(opts: ExecutionOptions) {
       issueId: spec.issueId,
       title: spec.title
     })
+    spec.progress?.(created.id, 'preflight')
     notify(created)
 
     // 여기서부터 enqueue까지는 큐에도 manager에도 없다 — 취소는 표식으로만 닿는다 (FR-7).
@@ -529,7 +539,7 @@ export function createExecutionService(opts: ExecutionOptions) {
 
     // preflight는 큐에 넣기 전에 본다. 실행 파일이 없는 run이 슬롯을 잡았다
     // 놓는 낭비가 없고, "preflight 실패는 startedAt이 null"이라는 성질도 남는다.
-    const preflight = await opts.resolveExecutable(spec.agentKind, spec.workspaceId, spec.cwd)
+    const preflight = await opts.resolveExecutable(spec.agentKind, spec.workspaceId, spec.cwd, spec.agentPath)
     if (cancelRequested()) return finishUnstarted(created.id)
     if (!preflight.ok || !preflight.executable) {
       return notify(opts.runs.markFinished(created.id, {
@@ -550,7 +560,9 @@ export function createExecutionService(opts: ExecutionOptions) {
 
     const env = envOfCwd(spec)
 
+    spec.progress?.(created.id, 'queue', executable)
     opts.queue.enqueue(created.id, () => beginRun(created.id, {
+      progress: spec.progress,
       agentKind: spec.agentKind,
       cwd: spec.cwd,
       model: spec.model,
@@ -619,6 +631,8 @@ export function createExecutionService(opts: ExecutionOptions) {
       issueId,
       proposeIssue: proposeIssueFor(assignedAfter, parentRoot, internal.fromSchedule ?? false, input.workspaceId),
       title: internal.title ?? null,
+      progress: internal.progress,
+      agentPath: internal.agentPath?.trim() || null,
       retireAfterTurn: internal.fromSchedule ?? false
     })
   }
@@ -678,6 +692,7 @@ export function createExecutionService(opts: ExecutionOptions) {
       issueId: null,
       proposeIssue: proposeIssueFor(assigned, rootId, internal.fromSchedule ?? false, source.workspaceId),
       title: null,
+      agentPath: null,
       retireAfterTurn: internal.fromSchedule ?? false
     })
   }

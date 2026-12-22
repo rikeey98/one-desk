@@ -52,6 +52,7 @@ export interface RunManagerOptions {
 }
 
 export interface StartSpec {
+  progress?: TurnSink['progress']
   runId: string
   /**
    * 이 턴의 대화 — 뿌리 run id (`docs/sdlc/agent-sessions/` spec FR-1). 턴은 그 대화의 세션 프로세스에서 돈다. **필수다** —
@@ -317,6 +318,7 @@ export function createRunManager(opts: RunManagerOptions) {
      * 기록된다. spawn 오류는 늘 실패 이유다.
      */
     const sink: TurnSink = {
+      progress: spec.progress,
       // stderr와 preEvents는 쓰지 않는다(FR-5) — agent가 보낸 줄만이다. 예외 하나(`rate_limit_event`, spec §7-A)는
       // writer가 뺀다(`RAW_LOG_EXCLUDED_TYPES`).
       rawLine: (line) => rawLog.write(line),
@@ -393,7 +395,9 @@ export function createRunManager(opts: RunManagerOptions) {
         const provision = spec.provision
         let session: AgentSession
         try {
+          spec.progress?.('prepare')
           const prepared = await provision.prepare(instanceId)
+          spec.progress?.('session')
           const sessionSpec = {
             conversationId: spec.conversationId,
             instanceId,

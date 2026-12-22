@@ -668,6 +668,17 @@ workspace만"을 이 대화 하나에 한해 사용자가 뒤집었다(§8에 �
   (e2e에서는 opencode 자리에도 같은 가짜가 물려 `models`로 뜬다)가 run의 인자를 덮었다(`["models"]`가 남았다 — 전체 e2e가 찾았다).
 - **재지 않은 것**: 진짜 WSL 안의 claude로 목록 묻기(가짜 `wsl.exe`로만 봤다), 진짜 모델을 부른 턴에서의 실제 모델 표시.
 
+**설정에 CLI 테스트 · 연동 테스트 탭이 섰다** (`docs/sdlc/integration-test/`, 2026-12-22). 마이그레이션 없음. 설정의 탭은 `앱 · 실행 · repo · (WSL) · CLI 테스트 ·
+연동 테스트 · 정보`이고 **앱 탭으로 시작한다**(예전에는 실행 탭 — e2e는 실행 탭의 칸을 쓰기 전에 그 탭을 누른다). 탭 줄 오른쪽의 `워크스페이스` 칸이 설정이 보는
+workspace를 사이드바와 따로 고른다(App의 `settingsWorkspaceId`). **연동 테스트는 대화 입력부와 같은 `runs.start`를 탄다** — 테스트 전용 실행 경로를 만들지 말 것.
+다른 것은 `StartRunInput.integrationTest`(`{ id, agentPath? }`) 하나이고, IPC 핸들러가 그것을 보면 내부 인자로 제목·`progress` 콜백·그 턴만의 실행 파일을
+붙인다. 탭의 `테스트 조건`(agent · 모델 · effort는 입력부와 같은 `ModelPicker` 풍선, 권한, CLI 실행 파일 — `실행 파일 찾아보기`가 `app.pickFile`)은 저장하지 않고 그 테스트에만 실리고, 실행 파일은 `resolveExecutable`의 **필수** 넷째 인자
+`pathOverride`로 가서 저장된 해석 전체를 대신한다(null이면 저장된 해석). 단계 알림
+(`event:integrationProgress` — preflight · queue · prepare · session · model(OpenCode만) · send · response)을 **요청한 창에만** 보낸다. 단계는 그 일이
+시작될 때 실제 코드가 지나는 자리(`execution.launch`·`manager`·두 세션의 `sink.progress`)에서 낸다 — 실패하면 마지막으로 닿은 단계가 실패한 단계다.
+상태는 `SettingsPanel`이 쥔 `useIntegrationTest`다(탭을 옮겨도 남는다). 진단 로그는 조립된 프롬프트·도구 입출력·환경 변수를 싣지 않고 토큰 모양을 가린다.
+성공한 턴의 error 이벤트(claude의 MCP 연결 실패)는 `연동 성공 · 경고 N건`으로 남는다. 테스트 대화는 실제 대화라 기록·인박스에 남고 사용량을 쓴다.
+
 ## 환경변수 — Windows에서는 해결됐고, `Workspace.env`는 필요 없다
 
 한동안 "5단계 착수 전에 정할 것"으로 잡아두고 **평문 SQLite에 자격 증명을 넣을지**를 막힌 결정으로 남겼던 항목이다. 대상 환경을 실측해 보니 **배관 자체가 불필요했다.**
@@ -1515,6 +1526,7 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/opencode-acp/` | `opencode acp` 첫 실측 — intent와 `probes/`. Orca가 OpenCode를 띄우는 방식, ACP가 주는 것, 권한 물음이 빠짐없이 오는가·편집 전 내용·세 버전의 차이. **구현 없음** |
 | `docs/sdlc/agent-sessions/` | 대화마다 떠 있는 agent 프로세스(claude는 stream-json 입력, OpenCode는 `acp`) — intent·spec·plan과 `probes/`. claude 양방향 모드 실측(spec §0-1·§0-2 — `init`은 입력 뒤·턴마다, `@`는 여전히 권한 밖에서 펼친다, 비용은 프로세스 누적, `interrupt` 뒤 프로세스가 산다), acp 실측(§0-3·§0-4 — 취소·`session/load`·MCP·프로젝트 `default_agent` 구멍과 `mode=build`, 2.x의 하위 에이전트는 턴 밖에서 답한다, 2.x는 떠 있는 채 설정을 다시 읽는다), `probes/fake-model-server.cjs`(모델만 가짜로 바꿔 로그인·한도 없이 진짜 CLI를 돌린다), 서명과 상태(§2), 턴의 끝·성패(FR-3·4), 멈추기·내리기·앱 종료(FR-8~10), 권한과 MCP 토큰의 턴 게이트(FR-12~17), ACP 번역(FR-20), 뒤집는 결정(§5), 우려(§6), 기본값을 고른 결정(§7). plan §6에 단계별 구현 기록·변이 표·진짜 CLI 확인 |
 | `docs/sdlc/model-picker/` | agent · 모델 · effort 풍선(Orca와 같은 모양) — spec. Orca에서 본 것(§0), claude `initialize`로 모델 목록을 얻는 실측(§2), 알약 하나와 풍선(FR-1~9), 목록의 출처와 열 때만 묻는 이유·계정 정보(FR-10~13), 도는 턴의 실제 모델(FR-14·15), 뒤집은 결정(§5), 우려(§6), 변이와 완료 증명(§7) |
+| `docs/sdlc/integration-test/` | 설정의 연동 테스트 — spec. 실제 대화와 같은 `runs.start`(FR-1), 단계와 알림을 내는 자리(FR-3·4), 경고와 소요 시간(FR-5), 로그에 싣지 않는 것(FR-7), 뒤집을 수 있는 결정과 한계(§4) |
 | `docs/backlog.md` | **백로그** — 설계를 바꾸지 않고 할 수 있는데 아직 손대지 않은 작업. 착수하면 `docs/sdlc/<기능>/`로 뗀다 |
 | `docs/ideas.md` | **아이디어 창고** — 하기로 정하지 않은 생각을 던져 두는 곳. 할 일이 아니다. 꺼내 쓰면 백로그나 `docs/sdlc/`로 옮기고 지운다 |
 | `docs/windows-setup.md` | **Windows 개발 환경 이관 가이드** — 빌드 도구(VS 2022 고정), 앱 데이터 옮기기와 경로 재지정(§4), Windows에서 다르게 도는 것(§5), git이 안 실어 나르는 것(§6) |

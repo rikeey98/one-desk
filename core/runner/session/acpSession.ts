@@ -311,6 +311,7 @@ export function createAcpSession(
       ready ??= handshake()
       session = await ready
       if (turn !== active) return
+      active.sink.progress?.('model')
       await configure(session, active.spec)
     } catch (err) {
       // 프로세스가 끝났다 — 끝은 markExited가 말한다
@@ -328,10 +329,13 @@ export function createAcpSession(
     // 모델도 여기서 안다 — `configure`가 맞춘 뒤의 값이다. 비우고 보낸 턴이면 세션의 기본 모델이다 (model-picker FR-14)
     emit(active, translator.begin(session.sessionId, session.options.get('model')?.current ?? null))
     try {
-      const response = await client.request('session/prompt', {
+      active.sink.progress?.('send')
+      const pending = client.request('session/prompt', {
         sessionId: session.sessionId,
         prompt: [{ type: 'text', text: acpPromptText(active.spec.prompt) }]
       })
+      active.sink.progress?.('response')
+      const response = await pending
       if (turn !== active) return
       session.cost = translator.cost()
       emit(active, translator.finish(response, { sessionId: session.sessionId, interrupted: active.interrupted }))

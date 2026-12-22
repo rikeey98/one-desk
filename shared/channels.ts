@@ -77,6 +77,8 @@ export const CHANNELS = {
   wslListDistros: 'wsl:listDistros',
   /** 코드 칸의 터미널 (docs/sdlc/code-editor/terminal-spec.md). write·resize는 응답을 기다리지 않는 한 방향(send)이다 */
   terminalOpen: 'terminal:open',
+  terminalStartTest: 'terminal:startTest',
+  terminalStopTest: 'terminal:stopTest',
   terminalWrite: 'terminal:write',
   terminalResize: 'terminal:resize',
   terminalRestart: 'terminal:restart',
@@ -105,6 +107,7 @@ export const CHANNELS = {
   appOpenConfigFile: 'app:openConfigFile',
   /** repo 등록 — OS의 폴더 선택 대화상자를 띄운다 */
   appPickDirectory: 'app:pickDirectory',
+  appPickFile: 'app:pickFile',
   /** 이슈·메모·asset 패널을 repo마다 별도 창으로 연다 (docs/sdlc/item-windows/) */
   appOpenPanelWindow: 'app:openPanelWindow',
   /** 그림 하나를 별도 창으로 연다 (docs/sdlc/drawings/ FR-9) */
@@ -122,6 +125,7 @@ export type ChannelName = (typeof CHANNELS)[keyof typeof CHANNELS]
 export const EVENT_CHANNELS = {
   runEvent: 'event:run',
   runUpdate: 'event:runUpdate',
+  integrationProgress: 'event:integrationProgress',
   queueUpdate: 'event:queueUpdate',
   inboxUpdate: 'event:inboxUpdate',
   mcpStatusUpdate: 'event:mcpStatus',

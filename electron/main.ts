@@ -110,7 +110,16 @@ if (dataDirError) {
     session.defaultSession.on('will-download', (event) => {
       event.preventDefault()
     })
-    createMainWindow()
+    function openMainWindow() {
+      const win = createMainWindow()
+      // 새로고침이나 렌더러 종료 때는 설정 탭의 React 정리가 실행되지 않을 수 있다.
+      win.webContents.on('did-start-navigation', (details) => {
+        if (details.isMainFrame && !details.isSameDocument) awake.terminal.stopTest()
+      })
+      win.webContents.on('render-process-gone', awake.terminal.stopTest)
+      win.on('closed', awake.terminal.stopTest)
+    }
+    openMainWindow()
 
     // Windows 포터블 exe는 실행마다 새 임시 폴더에 앱을 푼다(electron-builder.yml의 portable). 정리는 래퍼가 하는데, 전원·로그오프로
     // 래퍼가 먼저 끝나면 그 폴더(래퍼가 풀 때 쓴 사본까지 1 GB 가까이)가 남는다 — 단일 인스턴스 잠금을 얻은 이 실행이 창을 띄운 뒤
@@ -131,7 +140,7 @@ if (dataDirError) {
       if (existing) {
         existing.focus()
       } else {
-        createMainWindow()
+        openMainWindow()
       }
     })
   })

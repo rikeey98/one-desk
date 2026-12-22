@@ -78,7 +78,7 @@ import type { RunEvent } from '@shared/events'
 import type {
   AcceptIssueProposal, AgentKind, AgentPaths, Drawing, InboxCounts, Issue, ItemChange, Proposal, McpStatus, PlanUsage, QueueSnapshot, Repo, Run,
   Schedule, ScheduleFire, ScheduleFireView, ScheduleInput, SchedulePreview, ScheduleView,
-  TerminalCreateInput, TerminalData, TerminalExit, TerminalOpenInput, TerminalTabInput, TerminalTabRef,
+  CliTestInput, TerminalCreateInput, TerminalData, TerminalExit, TerminalOpenInput, TerminalTabInput, TerminalTabRef,
   TerminalShellSetting, Workspace
 } from '@shared/models'
 
@@ -264,16 +264,23 @@ export function createCore(opts: CoreOptions) {
    * `resolveExecutable`·슬래시 커맨드 probe·인증 확인이 전부 여기를 탄다 — 갈라지면 설정 화면은 초록인데 실행은 막힌다.
    * WSL repo면 claude는 WSL 안에서 판정하고 opencode는 아직 막는다(FR-7 — 어댑터는 repo를 모르므로 여기서 가른다).
    */
-  const preflightFor = (kind: AgentKind, workspaceId: string, cwd: string): Promise<PreflightResult> => {
-    const env = envOfCwd(workspaceId, cwd)
-    const ws = workspaceOf(workspaceId)
+  const preflightFor = (kind: AgentKind, workspaceId: string, cwd: string, pathOverride: string | null = null): Promise<PreflightResult> => {
+    return preflightIn(kind, envOfCwd(workspaceId, cwd), workspaceOf(workspaceId), pathOverride)
+  }
+
+  /**
+   * `pathOverride`는 연동 테스트가 그 턴에만 준 실행 파일이다 — 저장된 해석(`agentPathOf`) 전체를 대신한다. 판정(.cmd 거부·버전 게이트·
+   * WSL 안의 `test -x`)은 저장된 경로와 같은 길을 탄다.
+   */
+  const preflightIn = (kind: AgentKind, env: ProcessEnvSpec, ws: Workspace | null, pathOverride: string | null = null): Promise<PreflightResult> => {
+    const path = pathOverride ?? agentPathOf(kind, env, ws)
     if (env.kind === 'wsl') {
       if (kind === 'opencode') {
         return Promise.resolve({ ok: false, reason: 'WSL repo에서는 OpenCode를 아직 쓸 수 없습니다' })
       }
-      return wslPreflight.claude(env.distro, agentPathOf(kind, env, ws))
+      return wslPreflight.claude(env.distro, path)
     }
-    return adapters[kind].preflight(agentPathOf(kind, env, ws))
+    return adapters[kind].preflight(path)
   }
 
   /**
@@ -498,6 +505,11 @@ export function createCore(opts: CoreOptions) {
   })
   const resolveTerminalShell = (key: string, repo: Repo) =>
     resolveShellKey(key, envOfRepo(repo), shellLookup(), settings.terminalShell())
+  function repoOf(workspaceId: string, repoId: string): Repo {
+    const repo = repos.get(repoId)
+    if (repo.workspaceId !== workspaceId) throw new Error(`이 workspace의 repo가 아닙니다: ${repoId}`)
+    return repo
+  }
   const terminal = createTerminalService({
     spawnPty: opts.spawnPty,
     resolveShell: resolveTerminalShell,
@@ -508,11 +520,7 @@ export function createCore(opts: CoreOptions) {
       return discoverShells(envOfRepo(repo), lookup, fallback.file)
     },
     newId: randomUUID,
-    repoOf: (workspaceId, repoId) => {
-      const repo = repos.get(repoId)
-      if (repo.workspaceId !== workspaceId) throw new Error(`이 workspace의 repo가 아닙니다: ${repoId}`)
-      return repo
-    },
+    repoOf,
     // 사용자의 LD_LIBRARY_PATH를 되돌린 **뒤에** 앱의 변수를 걷는다 — shellEnv가 ONE_DESK_*를 지우므로 순서가 바뀌면 표식이 먼저
     // 사라져 셸이 앱의 값을 물려받는다(linux-launch-env)
     env: () => shellEnv(userProcessEnv(process.env)),
@@ -548,7 +556,7 @@ export function createCore(opts: CoreOptions) {
     // 홈 run은 읽기 전용 + 홈 폴더로만 (home-conversation FR-5·FR-6)
     home: { workspaceId: homeWorkspaceId, cwd: homeCwd },
     // 설정 화면·probe와 같은 판정이다 (wsl-support FR-7·13)
-    resolveExecutable: (agentKind, workspaceId, cwd) => preflightFor(agentKind, workspaceId, cwd),
+    resolveExecutable: preflightFor,
     onRunUpdate: (run) => {
       emitter.emit(RUN_UPDATE, run)
       // 종료·취소·확인 표시가 전부 이 경로를 지난다.
@@ -1184,6 +1192,30 @@ export function createCore(opts: CoreOptions) {
      */
     /** 코드 칸의 터미널 (docs/sdlc/code-editor/terminal-spec.md, docs/sdlc/terminal-tabs/) — 핸들러는 이것을 한 줄씩 부른다 */
     terminal: {
+      async startTest(input: CliTestInput) {
+        const { workspaceId, repoId, agent, mode, cols, rows } = input
+        if (agent !== 'claude-code' && agent !== 'opencode') throw new Error('지원하지 않는 CLI입니다')
+        if (mode !== 'interactive' && mode !== 'version') throw new Error('지원하지 않는 테스트입니다')
+        if (![cols, rows].every((n) => Number.isInteger(n) && n > 0 && n <= 1000)) throw new Error('잘못된 터미널 크기입니다')
+        const workspace = workspaceId === null ? null : workspaceOf(workspaceId)
+        if (!workspace && (workspaceId !== null || repoId !== null)) throw new Error('워크스페이스를 확인하세요')
+        const repo = repoId !== null && workspace ? repoOf(workspace.id, repoId) : null
+        const location = repo ?? { id: 'cli-test', path: join(opts.dataDir, 'cli-test'), agentEnv: 'host' as const }
+        if (!repo) mkdirSync(location.path, { recursive: true })
+        const env = envOfRepo(location)
+        const configured = agentPathOf(agent, env, workspace)
+        try {
+          return await terminal.startTest(location, { cols, rows }, async () => {
+            const status = await preflightIn(agent, env, workspace)
+            if (!status.ok || !status.executable) throw new Error(status.reason ?? '실행 파일을 찾지 못했습니다')
+            return { file: status.executable, name: agent, args: mode === 'version' ? ['--version'] : [] }
+          })
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          throw new Error(`${message}\n설정 경로: ${configured ?? 'PATH'}\n작업 폴더: ${location.path}`)
+        }
+      },
+      stopTest: terminal.stopTest,
       open: (input: TerminalOpenInput) => terminal.open(input),
       shells: (input: { workspaceId: string; repoId: string }) => terminal.shells(input),
       create: (input: TerminalCreateInput) => terminal.create(input),

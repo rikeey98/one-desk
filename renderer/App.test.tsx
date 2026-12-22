@@ -1690,8 +1690,7 @@ describe('App — 설정 화면', () => {
     await userEvent.click(screen.getByRole('button', { name: '설정' }))
 
     expect(await screen.findByRole('heading', { name: '설정' })).toBeInTheDocument()
-    // 글로벌 경로는 앱 탭에 있다 — 실행 탭이 기본으로 열린다.
-    await userEvent.click(screen.getByRole('tab', { name: '앱' }))
+    expect(screen.getByRole('tab', { name: '앱' })).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByLabelText('Claude Code 글로벌 경로')).toBeInTheDocument()
   })
 
@@ -1713,9 +1712,47 @@ describe('App — 설정 화면', () => {
     }))
     await selectWorkspace()
     await userEvent.click(screen.getByRole('button', { name: '설정' }))
+    await userEvent.click(screen.getByRole('tab', { name: '실행' }))
 
     expect(await screen.findByLabelText('Claude Code 기본 모델')).toHaveValue('sonnet')
     expect(screen.getByLabelText('기본 agent')).toHaveValue('opencode')
+  })
+
+  it('통합 설정에서 고른 workspace에만 저장하고 다른 workspace의 초안을 보관한다', async () => {
+    const client = makeClient({}, {
+      workspaces: [workspace, { ...workspace, id: 'w2', name: 'ws2', defaultModelClaude: 'haiku' }],
+      repos: [makeRepo('r1', 'api', '/tmp/api'), makeRepo('r2', 'web', '/tmp/web', 'w2')]
+    })
+    renderApp(client)
+    await selectWorkspace()
+    await userEvent.click(screen.getByRole('button', { name: '설정' }))
+
+    const picker = screen.getByRole('combobox', { name: '워크스페이스' })
+    await userEvent.selectOptions(picker, 'w1')
+    await userEvent.type(screen.getByLabelText('Claude Code 기본 모델'), 'opus')
+    await userEvent.selectOptions(picker, 'w2')
+    expect(screen.getByLabelText('Claude Code 기본 모델')).toHaveValue('haiku')
+    await userEvent.selectOptions(screen.getByLabelText('기본 권한'), 'read_only')
+    await userEvent.click(screen.getByRole('button', { name: '기본값 저장' }))
+    expect(client.workspaces.updateDefaults).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      id: 'w2', defaultModelClaude: 'haiku', defaultPermission: 'read_only'
+    }))
+
+    await userEvent.click(screen.getByRole('tab', { name: 'repo' }))
+    const webPath = await screen.findByLabelText('web 경로')
+    expect(webPath).toHaveValue('/tmp/web')
+    expect(screen.queryByLabelText('api 경로')).toBeNull()
+    await userEvent.clear(webPath)
+    await userEvent.type(webPath, '/srv/web')
+    await userEvent.click(screen.getByRole('button', { name: 'web 저장' }))
+    expect(client.repos.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'r2', path: '/srv/web' }))
+
+    await waitFor(() => expect(picker).toBeEnabled())
+    await userEvent.selectOptions(picker, 'w1')
+    expect(await screen.findByLabelText('api 경로')).toHaveValue('/tmp/api')
+    await userEvent.click(screen.getByRole('tab', { name: '실행' }))
+    expect(screen.getByLabelText('Claude Code 기본 모델')).toHaveValue('opus')
+    expect(screen.getByLabelText('기본 권한')).toHaveValue('edit')
   })
 
   it('전역 실행 슬롯 스냅샷을 설정 화면에 내려보낸다', async () => {
@@ -1796,7 +1833,7 @@ describe('App — 설정 화면', () => {
     renderApp(makeClient())
     await userEvent.click(screen.getByRole('button', { name: '설정' }))
 
-    await screen.findByRole('heading', { name: '설정' })
+    await userEvent.click(screen.getByRole('tab', { name: '실행' }))
     expect(screen.queryByLabelText('기본 agent')).toBeNull()
   })
 
@@ -1808,6 +1845,7 @@ describe('App — 설정 화면', () => {
     await waitFor(() => expect(screen.getByLabelText('권한')).toHaveValue('edit'))
 
     await userEvent.click(screen.getByRole('button', { name: '설정' }))
+    await userEvent.click(screen.getByRole('tab', { name: '실행' }))
     await userEvent.selectOptions(await screen.findByLabelText('기본 권한'), 'read_only')
     await userEvent.click(screen.getByRole('button', { name: '기본값 저장' }))
     await waitFor(() => expect(screen.getByLabelText('기본 권한')).toHaveValue('read_only'))
@@ -1822,6 +1860,7 @@ describe('App — 설정 화면', () => {
     renderApp(makeClient())
     await selectWorkspace()
     await userEvent.click(screen.getByRole('button', { name: '설정' }))
+    await userEvent.click(screen.getByRole('tab', { name: '실행' }))
 
     const status = await screen.findByLabelText('CLI 상태')
     await waitFor(() => expect(status).toHaveTextContent('찾을 수 없습니다'))
@@ -1839,6 +1878,7 @@ describe('App — 설정 화면', () => {
     renderApp(makeClient())
     await selectWorkspace()
     await userEvent.click(screen.getByRole('button', { name: '설정' }))
+    await userEvent.click(screen.getByRole('tab', { name: '실행' }))
 
     await userEvent.type(await screen.findByLabelText('Claude Code 기본 모델'), 'opus')
     await userEvent.click(screen.getByRole('button', { name: '기본값 저장' }))

@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { launchApp } from './driver'
+import { modelPill, pickEffort, pickModel, switchAgent } from './modelPicker'
 
 /**
  * 탭 기반 설정 화면의 IPC 왕복 (docs/sdlc/settings-screen, 수용 기준 5·7·8).
@@ -11,6 +13,181 @@ import { launchApp } from './driver'
  * 탭을 옮겨도 입력이 남는지 — 를 실제 앱에서 확인한다.
  */
 describe('설정 화면 탭', () => {
+  it('연동 테스트가 Claude 홈 대화를 만들고 실제 결과와 단계를 복사한다', async () => {
+    const { page } = await launchApp()
+    await page.getByRole('button', { name: '설정', exact: true }).click()
+    await page.getByRole('tab', { name: '연동 테스트' }).click()
+    await page.getByRole('button', { name: '연동 테스트 시작' }).click()
+    await page.getByText('연동 성공', { exact: true }).waitFor({ timeout: 10_000 })
+    await page.evaluate(`navigator.clipboard.writeText = async (text) => { window.copied = text }`)
+    await page.getByRole('button', { name: '진단 로그 복사' }).click()
+    const log = await page.evaluate<string>('window.copied')
+    expect(log).toContain('[완료] 실행 파일 확인')
+    expect(log).toContain('[완료] 메시지 전송')
+    expect(log).toContain('결과  끝남')
+    const runs = await page.evaluate<Array<{ id: string; title: string; permission: string; userPrompt: string }>>(
+      '(async () => window.oneDesk.runs.list((await window.oneDesk.workspaces.home()).workspace.id))()'
+    )
+    expect(runs[0]).toMatchObject({ title: 'One Desk 연동 테스트', permission: 'read_only', userPrompt: '안녕하세요. OK라고만 답해주세요.' })
+    expect(log).toContain(runs[0]!.id)
+  })
+
+  it('연동 테스트의 상세 설정으로 실행 파일·모델·effort를 저장하지 않고 바꿔 본다', async () => {
+    const { page, dataDir, electron: app } = await launchApp()
+    await page.getByRole('button', { name: '설정', exact: true }).click()
+    await page.getByRole('tab', { name: '연동 테스트' }).click()
+    const exe = page.getByLabel('테스트 CLI 실행 파일')
+    const missing = join(dataDir, 'missing-claude')
+    // 찾아보기는 OS 대화상자다 — main의 dialog만 바꿔 세우고 IPC 왕복은 진짜로 탄다
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as typeof dialog.showOpenDialog
+    }, missing)
+    await page.getByRole('button', { name: '실행 파일 찾아보기' }).click()
+    await expect.poll(() => exe.inputValue()).toBe(missing)
+    const start = page.getByRole('button', { name: '연동 테스트 시작' })
+    await start.click()
+    await page.getByText('연동 실패 · 실행 파일 확인', { exact: true }).waitFor({ timeout: 10_000 })
+    expect(await page.locator('.cli-test-error').textContent()).toContain(missing)
+    expect(await page.locator('.integration-log pre').textContent()).toContain('지정한 실행 파일  ' + missing)
+
+    // 실행 파일 칸을 비우면 저장된 해석으로 돌아가고, 모델·effort는 이 턴에만 실린다
+    await exe.fill('')
+    // 대화 입력부와 같은 풍선에서 고른다
+    await pickModel(page, 'test-model')
+    await pickEffort(page, 'high')
+    expect(await modelPill(page).getAttribute('data-model')).toBe('test-model')
+    await start.click()
+    await page.getByText('연동 성공', { exact: true }).waitFor({ timeout: 10_000 })
+    const runs = await page.evaluate<Array<{ model: string | null; effort: string | null; status: string }>>(
+      '(async () => window.oneDesk.runs.list((await window.oneDesk.workspaces.home()).workspace.id))()'
+    )
+    expect(runs.find((r) => r.status === 'succeeded')).toMatchObject({ model: 'test-model', effort: 'high' })
+    // 홈 대화의 권한은 읽기 전용에 잠겨 있다
+    expect(await page.getByLabel('테스트 권한').isDisabled()).toBe(true)
+  })
+
+  it('연동 테스트가 선택한 workspace의 repo와 모델을 써서 모델 설정 실패를 짚는다', async () => {
+    const agentPath = fileURLToPath(new URL('../core/runner/fixtures/fake-opencode.mjs', import.meta.url))
+    const { page, repoDir } = await launchApp({ agentPath })
+    await page.getByPlaceholder('새 workspace 이름…').fill('integration-ws')
+    await page.getByPlaceholder('새 workspace 이름…').press('Enter')
+    await page.getByRole('button', { name: 'integration-ws', exact: true }).click()
+    await page.getByRole('button', { name: 'repo 등록' }).click()
+    await page.getByPlaceholder('repo 이름').fill('샘플')
+    await page.getByPlaceholder('/절대/경로').fill(repoDir)
+    await page.getByRole('button', { name: '추가', exact: true }).click()
+    await page.getByRole('button', { name: '샘플 맥락에 담기' }).waitFor()
+    await page.getByRole('button', { name: '설정', exact: true }).click()
+    await page.getByRole('tab', { name: '실행' }).click()
+    await page.getByLabel('기본 agent').selectOption('opencode')
+    await page.getByLabel('OpenCode 기본 모델').fill('missing/test-model')
+    const save = page.getByRole('button', { name: '기본값 저장', exact: true })
+    await save.click()
+    await expect.poll(() => save.isDisabled()).toBe(true)
+    await page.getByRole('tab', { name: '연동 테스트' }).click()
+    await page.getByRole('button', { name: '연동 테스트 시작' }).click()
+    await page.getByText('연동 실패 · 모델 및 옵션 설정', { exact: true }).waitFor({ timeout: 10_000 })
+    const log = await page.locator('.integration-log pre').textContent()
+    expect(log).toContain(repoDir)
+    expect(log).toContain('missing/test-model')
+    expect(log).toContain('integration-ws · OpenCode')
+    expect(log).not.toContain('[완료] 메시지 전송')
+  })
+
+  it('연동 테스트에서 실행 파일을 찾지 못하면 전송 전에 실패하고 경로를 복사한다', async () => {
+    const { page, dataDir } = await launchApp({ agentPath: '' })
+    const path = join(dataDir, 'missing-claude')
+    await page.getByRole('button', { name: '설정', exact: true }).click()
+    await page.getByLabel('Claude Code 기본 실행 파일').fill(path)
+    await page.getByRole('button', { name: 'CLI 기본 경로 저장' }).click()
+    await page.getByRole('tab', { name: '연동 테스트' }).click()
+    await page.getByRole('button', { name: '연동 테스트 시작' }).click()
+    await page.getByText('연동 실패 · 실행 파일 확인', { exact: true }).waitFor({ timeout: 10_000 })
+    await page.evaluate(`navigator.clipboard.writeText = async (text) => { window.copied = text }`)
+    await page.getByRole('button', { name: '오류 복사' }).click()
+    expect(await page.evaluate<string>('window.copied')).toContain(path)
+    expect(await page.locator('.integration-steps li').filter({ hasText: '메시지 전송' }).getAttribute('data-state')).toBe('대기')
+  })
+
+  it('연동 테스트에서 OpenCode ACP의 응답 오류와 중지를 구분한다', async () => {
+    const agentPath = fileURLToPath(new URL('../core/runner/fixtures/fake-opencode.mjs', import.meta.url))
+    const { page } = await launchApp({
+      agentPath, env: { ONE_DESK_FAKE_OPENCODE_VERSION: '2.3.2', ONE_DESK_FAKE_ACP_ERROR: 'provider unavailable', ONE_DESK_FAKE_DELAY_MS: '1200' }
+    })
+    await page.getByRole('button', { name: '설정', exact: true }).click()
+    await page.getByRole('tab', { name: '연동 테스트' }).click()
+    await switchAgent(page, 'opencode')
+    const start = page.getByRole('button', { name: '연동 테스트 시작' })
+    await start.click()
+    await page.getByText('연동 실패 · 응답 수신 및 처리', { exact: true }).waitFor({ timeout: 15_000 })
+    expect(await page.locator('.integration-log pre').textContent()).toContain('[완료] 모델 및 옵션 설정')
+    expect(await page.locator('.cli-test-error').textContent()).toContain('provider unavailable')
+    await start.click()
+    await page.getByText('응답 수신 및 처리 중', { exact: true }).waitFor({ timeout: 10_000 })
+    await page.getByRole('button', { name: '중지', exact: true }).click()
+    await page.getByText('중지됨', { exact: true }).waitFor({ timeout: 10_000 })
+  })
+
+  it('CLI 테스트에서 OpenCode의 버전 출력과 종료 코드를 복사한다', async () => {
+    const agentPath = fileURLToPath(new URL('../core/runner/fixtures/fake-opencode.mjs', import.meta.url))
+    const { page } = await launchApp({ agentPath })
+    await page.getByRole('button', { name: '설정', exact: true }).click()
+    await page.getByRole('tab', { name: 'CLI 테스트' }).click()
+    await page.getByLabel('테스트할 CLI').selectOption('opencode')
+    await page.getByRole('button', { name: '버전 확인' }).click()
+    await page.getByText('정상 종료 · 종료 코드 0').waitFor({ timeout: 10_000 })
+    await expect.poll(() => page.locator('.cli-test-screen .xterm-rows').innerText()).toContain('1.18.30')
+    // 테스트 중 시스템 클립보드를 바꾸지 않는다.
+    await page.evaluate(`navigator.clipboard.writeText = async (text) => { window.copied = text }`)
+    await page.getByRole('button', { name: '진단 로그 복사' }).click()
+    const log = await page.evaluate<string>('window.copied')
+    expect(log).toContain('OpenCode --version')
+    expect(log).toContain('1.18.30')
+    expect(log).toContain('종료 코드 0')
+    expect(log).not.toContain('\x1b')
+  })
+
+  it('앱에 저장한 Claude 경로로 대화형 입력과 오류를 확인하고 실패한 경로도 복사한다', async () => {
+    // 대화형 CLI 대역은 Node REPL이다. 실제 계정이나 토큰을 쓰지 않는다.
+    const { page, dataDir } = await launchApp({ agentPath: '', env: { NODE_REPL_HISTORY: '' } })
+    await page.getByRole('button', { name: '설정', exact: true }).click()
+    const path = page.getByLabel('Claude Code 기본 실행 파일')
+    const save = page.getByRole('button', { name: 'CLI 기본 경로 저장' })
+    await path.fill(process.execPath)
+    await save.click()
+    await page.getByRole('button', { name: '터미널에서 테스트' }).click()
+    const run = page.getByRole('button', { name: '대화형 실행' })
+    await run.click()
+    const rows = page.locator('.cli-test-screen .xterm-rows')
+    await expect.poll(() => rows.innerText(), { timeout: 10_000 }).toContain('Welcome to Node')
+    await page.locator('.cli-test-screen .xterm-screen').click()
+    await page.keyboard.type("'TEST-' + (6 * 7)", { delay: 25 })
+    await page.keyboard.press('Enter')
+    await expect.poll(() => rows.innerText()).toContain('TEST-42')
+    await page.keyboard.type('process.exit(7)', { delay: 25 })
+    await page.keyboard.press('Enter')
+    await page.getByText('오류 종료 · 종료 코드 7').waitFor({ timeout: 10_000 })
+    await page.evaluate(`navigator.clipboard.writeText = async (text) => { window.copied = text }`)
+    const copy = page.getByRole('button', { name: '진단 로그 복사' })
+    await copy.click()
+    expect(await page.evaluate<string>('window.copied')).toContain('TEST-42')
+
+    await run.click()
+    await expect.poll(() => rows.innerText()).toContain('Welcome to Node')
+    await page.getByRole('button', { name: '중지', exact: true }).click()
+    await page.getByText('중지됨', { exact: true }).waitFor({ timeout: 5000 })
+
+    await page.getByRole('tab', { name: '앱' }).click()
+    const missing = join(dataDir, 'missing-claude')
+    await path.fill(missing)
+    await save.click()
+    await page.getByRole('button', { name: '터미널에서 테스트' }).click()
+    await run.click()
+    await page.getByText('실행 실패', { exact: true }).waitFor({ timeout: 10_000 })
+    await copy.click()
+    expect(await page.evaluate<string>('window.copied')).toContain(missing)
+  })
+
   it('repo 경로를 바꾸면 그 repo의 asset이 두 벌로 늘지 않는다', async () => {
     // spec FR-9 / 수용 기준 5. 치환 없이 재스캔만 하면 옛 행이 "없음"으로 남고 새 행이
     // 쌓여 목록이 두 벌이 된다.
@@ -117,6 +294,7 @@ describe('설정 화면 탭', () => {
     await ws.click()
 
     await page.getByRole('button', { name: '설정' }).click()
+    await page.getByRole('tab', { name: '실행' }).click()
     const model = page.getByLabel('Claude Code 기본 모델')
     await model.waitFor({ state: 'visible', timeout: 10_000 })
     await model.fill('opus')

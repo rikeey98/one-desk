@@ -8,7 +8,7 @@ import type {
   GuardedUpdateIssueInput, IssueUpdateResult,
   CreateMemoInput, UpdateMemoInput,
   GuardedUpdateMemoInput, MemoUpdateResult,
-  ListQuery, StartRunInput, QueueSnapshot, BuildReportInput, ReportData, HomeSummary, HomeSummaryInput,
+  ListQuery, StartRunInput, IntegrationProgress, QueueSnapshot, BuildReportInput, ReportData, HomeSummary, HomeSummaryInput,
   UpdateWorkspaceDefaultsInput, UpdateWorkspacePathsInput, AgentStatuses, AgentProbes, AgentModelChoices,
   InboxCounts,
   McpStatus, PlanUsage, ResumeRunInput, ItemChange,
@@ -17,7 +17,7 @@ import type {
   UpdateRepoInput, AppInfo, RevealTarget, ConfigFile, ConfigFileRef, AssetBody, FileSearchInput, FileSearchResult,
   FileRef, FileTreeInput, FileTreeResult, FileOpenResult, FileSaveInput, FileSaveResult, FileProbeResult,
   TerminalOpenInput, TerminalSession, TerminalData, TerminalExit, TerminalShellSetting, WslDistros, PickDirectoryOptions,
-  TerminalTab, TerminalShellOption, TerminalCreateInput, TerminalTabInput, TerminalTabRef
+  TerminalTab, TerminalShellOption, TerminalCreateInput, TerminalTabInput, TerminalTabRef, CliTestInput, CliTestSession
 } from './models'
 import type { Proposal, AcceptIssueProposal } from './models'
 import type {
@@ -256,6 +256,8 @@ export interface OneDeskClient {
    * (FR-18). repo마다 탭 여럿, 탭마다 셸 하나다.
    */
   terminal: {
+    startTest(input: CliTestInput): Promise<CliTestSession>
+    stopTest(): Promise<void>
     /** 그 repo의 탭 목록(만든 순) — 없으면 기본 셸 탭 하나를 띄운 뒤 준다 */
     open(input: TerminalOpenInput): Promise<TerminalTab[]>
     /** `셸 고르기` 메뉴 — core가 이 장비·이 repo에서 찾은 셸 */
@@ -332,6 +334,8 @@ export interface OneDeskClient {
      * 그 폴더는 core가 정한다(docs/sdlc/wsl-repo-setup/ FR-2·13)
      */
     pickDirectory(options?: PickDirectoryOptions): Promise<string | null>
+    /** OS의 파일 선택 대화상자 — 고른 파일의 절대 경로, 취소면 null. 연동 테스트의 CLI 실행 파일 칸이 쓴다 */
+    pickFile(): Promise<string | null>
     /**
      * (종류, workspace, repo) 범위의 패널 창을 연다. 이미 열려 있으면 그 창을 앞으로 가져온다.
      * **범위만 받는다** — URL·경로를 넘기는 통로가 아니다 (docs/sdlc/item-windows/ FR-12).
@@ -343,6 +347,7 @@ export interface OneDeskClient {
   events: {
     onRunEvent(cb: (event: RunEvent) => void): Unsubscribe
     onRunUpdate(cb: (run: Run) => void): Unsubscribe
+    onIntegrationProgress(cb: (event: IntegrationProgress) => void): Unsubscribe
     onQueueUpdate(cb: (snapshot: QueueSnapshot) => void): Unsubscribe
     onInboxUpdate(cb: (counts: InboxCounts) => void): Unsubscribe
     /** 창이 기동보다 먼저 떴을 때 필요하다. status()와 짝이다. */

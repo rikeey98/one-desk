@@ -1,11 +1,12 @@
 import { rmSync } from 'node:fs'
 import {
-  TERMINAL_TABS_PER_REPO,
+  CLI_TEST_TAB, TERMINAL_TABS_PER_REPO, type CliTestSession,
   type Repo, type TerminalCreateInput, type TerminalData, type TerminalExit, type TerminalOpenInput, type TerminalSession,
   type TerminalShellKey, type TerminalShellOption, type TerminalTab, type TerminalTabInput, type TerminalTabRef
 } from '@shared/models'
 import type { ErrorSink } from '../errors'
 import { readPgid, type TreeKiller } from '../runner/terminate'
+import { agentCommand } from '../runner/executable'
 import { envOfRepo } from '../wsl/env'
 import { wrapForEnv } from '../wsl/launch'
 import type { GroupKiller } from '../wsl/kill'
@@ -97,6 +98,7 @@ interface Shell {
 }
 
 type Size = { cols: number; rows: number }
+type Location = Pick<Repo, 'id' | 'path' | 'agentEnv'>
 
 export function createTerminalService(deps: TerminalServiceDeps) {
   const shells = new Map<string, Shell>()
@@ -113,7 +115,16 @@ export function createTerminalService(deps: TerminalServiceDeps) {
   /** 서비스 전체에서 오르는 번호 — 끝낸 탭을 다시 열어도 옛 번호와 겹치지 않는다 */
   let nextGeneration = 1
 
-  const tabsOf = (repoId: string) => [...shells.values()].filter((s) => s.repoId === repoId)
+  const tabsOf = (repoId: string) => [...shells.values()].filter((s) => s.repoId === repoId && s.tabId !== CLI_TEST_TAB)
+  let testEpoch = 0
+
+  function stopTest(): void {
+    testEpoch++
+    const shell = shells.get(CLI_TEST_TAB)
+    if (!shell) return
+    shells.delete(CLI_TEST_TAB)
+    end(shell, false)
+  }
 
   function flush(shell: Shell): void {
     if (shell.timer) { clearTimeout(shell.timer); shell.timer = null }
@@ -132,10 +143,15 @@ export function createTerminalService(deps: TerminalServiceDeps) {
    * 셸 하나를 띄운다. `replacing`이 있으면 다시 시작이다 — 그 탭이 그 사이 닫혔으면(목록의 셸이 바뀌었으면) 새 셸을 끝내고 던진다.
    * 아니면 새 탭이다 — 그 사이 repo·전체를 끝냈으면 같다.
    */
-  async function launch(repo: Repo, key: TerminalShellKey, size: Size, tabId: string, replacing: Shell | null): Promise<Shell> {
+  async function launch(
+    repo: Location, key: TerminalShellKey, size: Size, tabId: string, replacing: Shell | null,
+    resolve: () => Promise<ShellChoice>
+  ): Promise<Shell> {
     const startRepo = repoEpoch.get(repo.id) ?? 0
     const startAll = allEpoch
-    const choice = await deps.resolveShell(key, repo)
+    const startTest = testEpoch
+    const testing = tabId === CLI_TEST_TAB
+    const choice = await resolve()
     const env = envOfRepo(repo)
     let file = choice.file
     let args = choice.args
@@ -143,24 +159,32 @@ export function createTerminalService(deps: TerminalServiceDeps) {
     let wsl: Shell['wsl'] = null
     if (env.kind === 'wsl') {
       // WSL repo는 그 distro 안의 셸이다 (wsl-support FR-29) — 런처가 세션 id를 탭마다의 pidfile에 적어 안에서 끝낼 수 있게
-      const launcher = await deps.wslLauncher(env.distro, tabId)
+      const launcher = await deps.wslLauncher(env.distro, testing ? deps.newId() : tabId)
       const wrapped = wrapForEnv(env, choice.file, choice.args, { cwd: repo.path, launcher }, deps.env())
       file = wrapped.cmd
       args = wrapped.args
       cwd = deps.hostCwd
       wsl = { distro: env.distro, pidfileHost: launcher.pidfileHost }
+    } else if (testing) {
+      const command = agentCommand(env, file, args)
+      file = command.cmd
+      args = command.args
+    }
+    if (testing && (testEpoch !== startTest || allEpoch !== startAll || (repoEpoch.get(repo.id) ?? 0) !== startRepo)) {
+      throw new Error('CLI 테스트가 취소되었습니다')
     }
     let pty: PtyProcess
     try {
       pty = deps.spawnPty(file, args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd, env: deps.env() })
     } catch (err) {
-      throw new Error(`셸을 띄우지 못했습니다: ${file} (${err instanceof Error ? err.message : String(err)})`)
+      const message = testing ? 'CLI를 실행하지 못했습니다' : '셸을 띄우지 못했습니다'
+      throw new Error(`${message}: ${file} (${err instanceof Error ? err.message : String(err)})`)
     }
     const others = tabsOf(repo.id).filter((s) => s.tabId !== tabId).map((s) => s.label)
     const shell: Shell = {
       tabId, repoId: repo.id, key, base: choice.name,
       label: replacing ? restartLabel(replacing, choice.name, others) : nextTabLabel(choice.name, others),
-      generation: nextGeneration++, file, pty, buffer: createOutputBuffer(), exited: null, ended: false, wsl, pending: null, timer: null
+      generation: nextGeneration++, file: testing ? choice.file : file, pty, buffer: createOutputBuffer(), exited: null, ended: false, wsl, pending: null, timer: null
     }
     const allEnded = allEpoch !== startAll
     const interrupted = replacing
@@ -195,7 +219,7 @@ export function createTerminalService(deps: TerminalServiceDeps) {
     }
     launching.set(repo.id, busy + 1)
     try {
-      return await launch(repo, key, size, deps.newId(), null)
+      return await launch(repo, key, size, deps.newId(), null, () => deps.resolveShell(key, repo))
     } finally {
       const left = (launching.get(repo.id) ?? 1) - 1
       if (left === 0) launching.delete(repo.id)
@@ -253,11 +277,22 @@ export function createTerminalService(deps: TerminalServiceDeps) {
   /** 탭을 받는 호출은 그 탭의 repo가 넘긴 workspace의 것인지 매번 본다 (FR-14) */
   function owned(ref: TerminalTabRef): { shell: Shell; repo: Repo } {
     const shell = shells.get(ref.tabId)
-    if (!shell) throw new Error('열린 터미널이 없습니다')
+    if (!shell || shell.tabId === CLI_TEST_TAB) throw new Error('열린 터미널이 없습니다')
     return { shell, repo: deps.repoOf(ref.workspaceId, shell.repoId) }
   }
 
   return {
+    /** 일반 탭 목록에는 넣지 않는다. 이전 테스트가 경로를 확인하는 중이어도 취소한다. */
+    async startTest(repo: Location, size: Size, resolve: () => Promise<ShellChoice>): Promise<CliTestSession> {
+      stopTest()
+      const shell = await launch(repo, 'default', size, CLI_TEST_TAB, null, resolve)
+      return {
+        executable: shell.file, cwd: repo.path, generation: shell.generation,
+        snapshot: shell.buffer.snapshot(), exited: shell.exited
+      }
+    },
+    stopTest,
+
     /** 그 repo의 탭 목록(만든 순) — 없으면 기본 셸 탭 하나를 띄운 뒤 준다 (FR-5) */
     async open(input: TerminalOpenInput): Promise<TerminalTab[]> {
       const repo = deps.repoOf(input.workspaceId, input.repoId)
@@ -314,7 +349,7 @@ export function createTerminalService(deps: TerminalServiceDeps) {
       const { shell: old, repo } = owned(input)
       end(old, false)
       try {
-        return session(await launch(repo, old.key, input, old.tabId, old))
+        return session(await launch(repo, old.key, input, old.tabId, old, () => deps.resolveShell(old.key, repo)))
       } catch (err) {
         if (shells.get(old.tabId) === old) shells.delete(old.tabId)
         throw err
@@ -333,6 +368,7 @@ export function createTerminalService(deps: TerminalServiceDeps) {
       repoEpoch.set(repoId, (repoEpoch.get(repoId) ?? 0) + 1)
       // 띄우는 중인 첫 탭은 곧 던진다 — 그동안 온 열기가 그것을 기다리지 않고 새로 띄우게
       starting.delete(repoId)
+      if (shells.get(CLI_TEST_TAB)?.repoId === repoId) stopTest()
       for (const shell of tabsOf(repoId)) {
         shells.delete(shell.tabId)
         end(shell, false)

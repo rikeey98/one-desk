@@ -34,6 +34,13 @@ export function registerAppHandlers(core: Core, windows: Windows) {
     const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
+  // 파일 하나를 고른다 — 경로만 돌려주고 열거나 읽지 않는다 (integration-test FR-10)
+  ipcMain.handle(CHANNELS.appPickFile, async (e): Promise<string | null> => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const options = { properties: ['openFile' as const] }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
   // 범위의 검증은 core가 한다(없는 workspace·남의 repo는 던진다). 여기는 창을 여는 것뿐이다.
   ipcMain.handle(CHANNELS.appOpenPanelWindow, (_e, scope: unknown) => {
     windows.openPanelWindow(core.panelScope(scope))

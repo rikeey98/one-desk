@@ -101,7 +101,7 @@ export function RepoTab({ repos, drafts, errors, busyId, wsl, onChange, onSave, 
             )}
             <button
               type="button"
-              disabled={busyId === r.id}
+              disabled={busyId !== null}
               aria-label={`${r.name} 저장`}
               onClick={() => onSave(r.id)}
             >
