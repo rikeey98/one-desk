@@ -79,6 +79,8 @@ function makeClient(
         const path = (p ?? '').trim() || null
         return { path, resolved: path ?? '/opt/pwsh/pwsh' }
       }),
+      summaryModel: vi.fn(async () => 'haiku'),
+      setSummaryModel: vi.fn(async (model: string) => model.trim() || 'haiku'),
       sessionIdleMinutes: vi.fn(async () => 10),
       setSessionIdleMinutes: vi.fn(async (n: number) => n),
       // WSL (docs/sdlc/wsl-support/) — 실제 저장소처럼 다듬고, 비우면 null·기본값
@@ -1264,6 +1266,21 @@ describe('SettingsPanel — agent 프로세스의 유지 시간 (docs/sdlc/agent
     await userEvent.click(screen.getByRole('tab', { name: '앱' }))
     return screen.findByLabelText('유지 시간(분)')
   }
+
+  it('인박스 요약 모델 — 고치면 저장이 열리고, 비우면 기본값으로 돌아온다 (docs/sdlc/inbox-summary/ FR-12)', async () => {
+    const setSummaryModel = vi.fn(async (m: string) => m.trim() || 'haiku')
+    renderPanel(makeClient({ summaryModel: vi.fn(async () => 'sonnet'), setSummaryModel }))
+    await openApp()
+    const input = screen.getByLabelText('요약 모델')
+    const save = screen.getByRole('button', { name: '요약 모델 저장' })
+    expect(input).toHaveValue('sonnet')
+    expect(save).toBeDisabled()
+    await userEvent.clear(input)
+    await userEvent.click(save)
+    expect(setSummaryModel).toHaveBeenCalledWith('')
+    await waitFor(() => expect(input).toHaveValue('haiku'))
+    expect(save).toBeDisabled()
+  })
 
   it('앱 탭의 절이 저장된 값을 보이고, 고치기 전에는 저장이 잠겨 있다', async () => {
     renderPanel(makeClient({ sessionIdleMinutes: vi.fn(async () => 25) }))

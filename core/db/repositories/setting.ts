@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { Database } from '../open'
 import { appSetting } from '../schema'
-import { SESSION_IDLE_MAX_MINUTES, type AgentPaths } from '@shared/models'
+import { DEFAULT_SUMMARY_MODEL, SESSION_IDLE_MAX_MINUTES, type AgentPaths } from '@shared/models'
 
 /** 동시 실행 상한을 담는 키 */
 export const CONCURRENCY_LIMIT_KEY = 'run.concurrencyLimit'
@@ -38,6 +38,9 @@ export const TERMINAL_SHELL_KEY = 'terminal.shell'
  */
 export const SESSION_IDLE_MINUTES_KEY = 'agents.session.idleMinutes'
 export const DEFAULT_SESSION_IDLE_MINUTES = 10
+
+/** 인박스의 AI 요약을 쓰는 Claude 모델 (docs/sdlc/inbox-summary/ FR-12) */
+export const SUMMARY_MODEL_KEY = 'summary.model.claude'
 
 export function isValidIdleMinutes(n: unknown): n is number {
   return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= SESSION_IDLE_MAX_MINUTES
@@ -187,6 +190,18 @@ export function createSettingRepository(db: Database, homeDir: string) {
       db.insert(appSetting).values({ key: SESSION_IDLE_MINUTES_KEY, value })
         .onConflictDoUpdate({ target: appSetting.key, set: { value } }).run()
       return n
+    },
+
+    /** 비었으면 기본값. 이름은 검증하지 않는다 — 앱의 별칭 표가 낡은 날 새 모델을 못 쓰면 안 된다 */
+    summaryModel(): string {
+      return readPath(SUMMARY_MODEL_KEY) ?? DEFAULT_SUMMARY_MODEL
+    },
+
+    setSummaryModel(model: string): string {
+      const value = model.trim()
+      db.insert(appSetting).values({ key: SUMMARY_MODEL_KEY, value })
+        .onConflictDoUpdate({ target: appSetting.key, set: { value } }).run()
+      return this.summaryModel()
     },
 
     /** 터미널 셸 경로(FR-11). 비었으면 null — 기본 셸을 쓴다. 파일이 있는지는 core가 본다(저장소는 파일시스템을 모른다) */

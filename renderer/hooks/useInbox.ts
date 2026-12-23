@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useClient } from '../client/ClientProvider'
 import type { InboxCounts, Run } from '@shared/models'
+import { conversationIdOf } from '../conversation'
+import type { InboxDigests } from '../inboxView'
 
 const EMPTY: InboxCounts = { total: 0, byWorkspace: {} }
 
@@ -21,17 +23,25 @@ export function useInbox(open: boolean) {
   const client = useClient()
   const [items, setItems] = useState<Run[]>([])
   const [counts, setCounts] = useState<InboxCounts>(EMPTY)
+  const [digests, setDigests] = useState<InboxDigests>(new Map())
   const [error, setError] = useState<string | null>(null)
+  // 요약의 시작과 끝이 잇달아 알림을 낸다 — 먼저 떠난 읽기가 늦게 돌아와 새 상태를 덮지 않게 한다
+  const latest = useRef(0)
 
   const refresh = useCallback(async () => {
+    const turn = ++latest.current
     try {
       const [list, next] = await Promise.all([client.runs.inbox(), client.runs.inboxCounts()])
+      if (turn !== latest.current) return
       setItems(list)
       setCounts(next)
+      const read = await client.runs.inboxDigests(list.map(conversationIdOf))
+      if (turn !== latest.current) return
+      setDigests(new Map(read.map((d) => [d.conversationId, d])))
       // 한 번 실패한 뒤 성공하면 오류를 지운다 — 남겨두면 이후 오류를 영구히 가린다.
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      if (turn === latest.current) setError(err instanceof Error ? err.message : String(err))
     }
   }, [client])
 
@@ -54,5 +64,5 @@ export function useInbox(open: boolean) {
     else setError(null)
   }), [client, open, refresh])
 
-  return { items, counts, error, refresh }
+  return { items, digests, counts, error, refresh }
 }

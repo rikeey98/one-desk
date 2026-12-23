@@ -95,7 +95,7 @@ export default function App() {
   // 상한 변경 실패도 큐 오류와 같은 자리에 뜬다. 방금 누른 것이 더 급하므로 앞에 온다.
   const [limitError, setLimitError] = useState<string | null>(null)
   // 목록은 인박스가 열려 있을 때만 다시 읽는다 — 배지는 push된 건수로 세운다.
-  const { items: inboxItems, counts: inboxCounts, error: inboxError } = useInbox(view === 'inbox')
+  const { items: inboxItems, digests: inboxDigests, counts: inboxCounts, error: inboxError } = useInbox(view === 'inbox')
   const mcpStatus = useMcpStatus()
   const planUsage = usePlanUsage()
   // Sidebar와 RunPanel이 각자 useWorkspaces()를 부르면 서로의 상태를 모른다 — Sidebar에서
@@ -330,6 +330,14 @@ export default function App() {
    */
   function reviewConversation(run: Run, kind: 'confirmed' | 'archived') {
     review(conversationIdOf(run), kind)
+  }
+
+  /** 인박스의 AI 요약을 맡긴다. 진행과 결과는 인박스 알림이 목록을 다시 읽게 하며 온다 (docs/sdlc/inbox-summary/ FR-15) */
+  function summarizeConversations(conversationIds: string[]) {
+    setInboxActionError(null)
+    client.runs.summarize(conversationIds).catch((err: unknown) => {
+      setInboxActionError(err instanceof Error ? err.message : String(err))
+    })
   }
 
   /** 인박스 항목을 그 run의 workspace 화면으로 데려간다. 홈 대화면 홈 화면의 도크다 (home-conversation FR-14) */
@@ -702,6 +710,8 @@ export default function App() {
             <InboxPanel
               items={inboxItems}
               workspaces={workspaces}
+              digests={inboxDigests}
+              onSummarize={summarizeConversations}
               reposByWorkspace={inboxRepos}
               homeWorkspaceId={homeId}
               // 방금 누른 행동의 오류 → 목록을 못 읽음 → repo를 못 읽음(묶음이 `기타`로 가는 이유) 순이다

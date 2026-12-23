@@ -391,6 +391,9 @@ export interface AppInfo extends AppPaths {
  */
 export const SESSION_IDLE_MAX_MINUTES = 120
 
+/** 인박스의 AI 요약을 쓰는 Claude 모델의 기본값 (docs/sdlc/inbox-summary/ FR-12) */
+export const DEFAULT_SUMMARY_MODEL = 'haiku'
+
 /** 정보 탭의 "폴더 열기"가 열 수 있는 대상. 경로가 아니라 이름이다 (spec NFR-3) */
 export type RevealTarget = 'data' | 'logs'
 
@@ -680,6 +683,20 @@ export interface QueueSnapshot {
   running: number
   limit: number
   waiting: number
+}
+
+/** 인박스 카드가 보일 대화의 정리 (docs/sdlc/inbox-summary/) */
+export interface InboxDigest {
+  /** 뿌리 run id */
+  conversationId: string
+  title: string
+  turns: number
+  /** 시작해서 끝난 턴이 있는가 — 없으면 요약할 것이 없다 */
+  summarizable: boolean
+  /** `newerTurns`는 요약한 뒤 끝난 턴의 수 — 0보다 크면 낡았다 */
+  summary: { text: string; createdAt: number; newerTurns: number } | null
+  /** 메모리에만 있다. `running`은 차례를 기다리는 것도 포함한다 */
+  job: { state: 'idle' } | { state: 'running' } | { state: 'failed'; error: string }
 }
 
 /** 사이드바 배지가 쓰는 미처리 건수. 인박스는 모든 workspace를 가로지른다. */

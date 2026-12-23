@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { CHANNELS, EVENT_CHANNELS } from '@shared/channels'
 import type { OneDeskClient, Unsubscribe } from '@shared/client'
-import type { Workspace, Repo, Issue, Memo, Run, QueueSnapshot, InboxCounts, McpStatus, PlanUsage, ItemChange, IssueUpdateResult, MemoUpdateResult, Asset, AssetUpdateResult, GlobalRoots, AgentPaths, CommandListResult, AgentStatuses, AgentProbes, AgentModelChoices, AppInfo, ConfigFile, AssetBody, FileSearchResult, ReportData, HomeSummary, FileTreeResult, FileOpenResult, FileSaveResult, FileProbeResult, TerminalSession, TerminalTab, TerminalShellOption, TerminalData, TerminalExit, TerminalShellSetting, WslDistros } from '@shared/models'
+import type { Workspace, Repo, Issue, Memo, Run, QueueSnapshot, InboxCounts, InboxDigest, McpStatus, PlanUsage, ItemChange, IssueUpdateResult, MemoUpdateResult, Asset, AssetUpdateResult, GlobalRoots, AgentPaths, CommandListResult, AgentStatuses, AgentProbes, AgentModelChoices, AppInfo, ConfigFile, AssetBody, FileSearchResult, ReportData, HomeSummary, FileTreeResult, FileOpenResult, FileSaveResult, FileProbeResult, TerminalSession, TerminalTab, TerminalShellOption, TerminalData, TerminalExit, TerminalShellSetting, WslDistros } from '@shared/models'
 import type { RunEvent } from '@shared/events'
 import type { IntegrationProgress } from '@shared/models'
 import type { HomeConversationPlace, Proposal, Drawing, DrawingSummary, SaveSceneResult, ScheduleFireView, SchedulePreview, ScheduleView } from '@shared/models'
@@ -124,7 +124,9 @@ const client: OneDeskClient = {
     setWslGlobalRoots: (roots) => call<string[]>(CHANNELS.settingsSetWslGlobalRoots, roots),
     setTerminalShell: (path) => call<TerminalShellSetting>(CHANNELS.settingsSetTerminalShell, path),
     sessionIdleMinutes: () => call<number>(CHANNELS.settingsGetSessionIdleMinutes),
-    setSessionIdleMinutes: (minutes) => call<number>(CHANNELS.settingsSetSessionIdleMinutes, minutes)
+    setSessionIdleMinutes: (minutes) => call<number>(CHANNELS.settingsSetSessionIdleMinutes, minutes),
+    summaryModel: () => call<string>(CHANNELS.settingsGetSummaryModel),
+    setSummaryModel: (model) => call<string>(CHANNELS.settingsSetSummaryModel, model)
   },
   wsl: {
     listDistros: () => call<WslDistros>(CHANNELS.wslListDistros)
@@ -150,6 +152,8 @@ const client: OneDeskClient = {
     setConcurrencyLimit: (n) => call<QueueSnapshot>(CHANNELS.runsSetConcurrencyLimit, n),
     inbox: () => call<Run[]>(CHANNELS.runsInbox),
     inboxCounts: () => call<InboxCounts>(CHANNELS.runsInboxCounts),
+    inboxDigests: (rootRunIds) => call<InboxDigest[]>(CHANNELS.runsInboxDigests, rootRunIds),
+    summarize: (rootRunIds) => call<void>(CHANNELS.runsSummarize, rootRunIds),
     markReviewed: (runId, kind) => call<Run>(CHANNELS.runsMarkReviewed, runId, kind),
     resume: (input) => call<Run>(CHANNELS.runsResume, input),
     close: (rootRunId) => call<Run>(CHANNELS.runsClose, rootRunId),

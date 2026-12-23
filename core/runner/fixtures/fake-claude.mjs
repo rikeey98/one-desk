@@ -40,6 +40,8 @@ function captureArgs() {
 const inputFormatIndex = process.argv.indexOf('--input-format')
 /** 세션 모드 — stdin을 닫지 않고 메시지를 한 줄씩 받는다 */
 const SESSION = inputFormatIndex !== -1 && process.argv[inputFormatIndex + 1] === 'stream-json'
+/** 인박스의 AI 요약 — `-p --output-format json` (docs/sdlc/inbox-summary/). 결과 한 줄만 낸다 */
+const ONE_SHOT_JSON = process.argv[process.argv.indexOf('--output-format') + 1] === 'json'
 let argsCaptured = false
 
 // 프롬프트를 stdin으로 받는다. 끝까지 읽어야 부모의 write가 막히지 않는다.
@@ -100,7 +102,9 @@ if (SESSION) {
 } else {
   process.stdin.on('data', (chunk) => { receivedPrompt += chunk.toString() })
   process.stdin.on('end', () => {
-    if (process.env.ONE_DESK_PROMPT_CAPTURE) writeFileSync(process.env.ONE_DESK_PROMPT_CAPTURE, receivedPrompt)
+    // 요약의 입력은 run의 것과 섞지 않는다 — run의 프롬프트를 보는 테스트를 덮는다
+    const capture = ONE_SHOT_JSON ? process.env.ONE_DESK_SUMMARY_CAPTURE : process.env.ONE_DESK_PROMPT_CAPTURE
+    if (capture) writeFileSync(capture, ONE_SHOT_JSON ? JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), stdin: receivedPrompt }) : receivedPrompt)
   })
 }
 
@@ -190,6 +194,19 @@ if (process.argv.includes('auth') && process.env.ONE_DESK_FAKE_AUTH === 'ok') {
   process.stdout.write(`${JSON.stringify({ loggedIn: true, authMethod: 'fake', subscriptionType: 'fake' })}\n`)
   process.exitCode = 0
   process.stdin.pause()
+} else if (ONE_SHOT_JSON) {
+  // 모양은 claude 2.1.330 실측 그대로다. `ONE_DESK_FAKE_SUMMARY=fail`이면 로그인하지 않은 CLI처럼 실패한다
+  process.stdin.on('end', () => {
+    const failed = process.env.ONE_DESK_FAKE_SUMMARY === 'fail'
+    const done = () => {
+      emit({
+        type: 'result', subtype: 'success', is_error: failed, session_id: 'fake-summary',
+        result: failed ? 'Not logged in · Please run /login' : '- **한 일:** 만료 검사를 고쳤다.\n- **결과:** 테스트가 통과한다.\n- **남은 일:** 배포할지 정하기'
+      })
+      process.exitCode = failed ? 1 : 0
+    }
+    setTimeout(done, Number(process.env.ONE_DESK_FAKE_SUMMARY_MS ?? 0))
+  })
 } else if (!SESSION) {
   runScenario()
 }

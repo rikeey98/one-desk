@@ -17,6 +17,7 @@ describe('useInbox', () => {
     const client = {
       runs: {
         inbox: vi.fn().mockResolvedValue([{ id: 'r1' }]),
+        inboxDigests: vi.fn().mockResolvedValue([]),
         inboxCounts: vi.fn().mockResolvedValue({ total: 1, byWorkspace: { w1: 1 } })
       },
       events: { onInboxUpdate: vi.fn(() => () => {}) }
@@ -36,6 +37,7 @@ describe('useInbox', () => {
     const client = {
       runs: {
         inbox: vi.fn().mockResolvedValue([{ id: 'r1' }]),
+        inboxDigests: vi.fn().mockResolvedValue([]),
         inboxCounts: vi.fn().mockResolvedValue({ total: 0, byWorkspace: {} })
       },
       events: {
@@ -60,6 +62,7 @@ describe('useInbox', () => {
     const client = {
       runs: {
         inbox: vi.fn().mockResolvedValue([]),
+        inboxDigests: vi.fn().mockResolvedValue([]),
         inboxCounts: vi.fn().mockResolvedValue({ total: 0, byWorkspace: {} })
       },
       events: { onInboxUpdate: vi.fn((cb: (counts: InboxCounts) => void) => { state.fire = cb; return () => {} }) }
@@ -83,7 +86,7 @@ describe('useInbox', () => {
       .mockRejectedValueOnce(new Error('건수 읽기 실패'))
       .mockResolvedValue({ total: 0, byWorkspace: {} })
     const client = {
-      runs: { inbox: vi.fn().mockResolvedValue([]), inboxCounts },
+      runs: { inbox: vi.fn().mockResolvedValue([]), inboxDigests: vi.fn().mockResolvedValue([]), inboxCounts },
       events: {
         onInboxUpdate: vi.fn((cb: (counts: InboxCounts) => void) => { state.fire = cb; return () => {} })
       }
@@ -105,7 +108,7 @@ describe('useInbox', () => {
       .mockRejectedValueOnce(new Error('읽기 실패'))
       .mockResolvedValue([])
     const client = {
-      runs: { inbox, inboxCounts: vi.fn().mockResolvedValue({ total: 0, byWorkspace: {} }) },
+      runs: { inbox, inboxDigests: vi.fn().mockResolvedValue([]), inboxCounts: vi.fn().mockResolvedValue({ total: 0, byWorkspace: {} }) },
       events: { onInboxUpdate: vi.fn((cb: (counts: InboxCounts) => void) => { state.fire = cb; return () => {} }) }
     } as unknown as OneDeskClient
 

@@ -1401,6 +1401,23 @@ describe('core.workspaces.checkAgents', () => {
       workspaceId: ws, agentKind: 'opencode', cwd, permission, userPrompt: 'x', context: []
     })
 
+    it('인박스 요약은 그 대화의 agent로 쓰고 run을 남기지 않는다 — opencode (docs/sdlc/inbox-summary/ FR-8·9)', async () => {
+      await withV2({ ONE_DESK_FAKE_OPENCODE_VERSION: '2.3.2' }, async (core, ws, dataDir) => {
+        const run = await finished(core, (await start(core, ws, dataDir, 'read_only')).id)
+        const states: string[] = []
+        const off = core.onInboxUpdate(() => { states.push(core.inbox.digests([run.id])[0]!.job.state) })
+        core.inbox.summarize([run.id])
+        await vi.waitFor(() => expect(core.inbox.digests([run.id])[0]!.job.state).not.toBe('running'), { timeout: 15_000 })
+        expect(core.inbox.digests([run.id])[0]).toMatchObject({
+          job: { state: 'idle' }, summary: { text: expect.stringContaining('가짜 OpenCode 2.x가 처리했습니다'), newerTurns: 0 }
+        })
+        // 화면은 이 알림으로만 다시 읽는다 (FR-15)
+        expect(states).toEqual(['running', 'idle'])
+        off()
+        expect(core.runs.list(ws)).toHaveLength(1)
+      })
+    }, 30_000)
+
     it('확인할 수 있는 2.x — 조회가 사설 서버로 가고, 읽기 전용 run이 2.x의 명령으로 돈다', async () => {
       await withV2({ ONE_DESK_FAKE_OPENCODE_VERSION: '2.3.2' }, async (core, ws, dataDir) => {
         expect((await core.workspaces.checkAgents(ws)).opencode.ok).toBe(true)
@@ -2278,6 +2295,12 @@ describe('정기 실행 (docs/sdlc/scheduled-runs/)', () => {
     close(core)
     // 멈추지 않았다면 닫힌 DB를 읽다 던진다
     await expect(core.schedules.wake()).resolves.toBeUndefined()
+  })
+
+  it('인박스 요약은 MCP deps에 없다 — workspace를 넘는 화면의 것이다 (inbox-summary FR-16)', () => {
+    const deps = readFileSync(resolve(__dirname, 'index.ts'), 'utf8').match(/createMcpHost\(\{\s*deps: \{([^}]*)\}/)
+    expect(deps).not.toBeNull()
+    expect(deps![1]).not.toMatch(/summar/i)
   })
 
   it('정기 실행은 MCP deps에 없다 — workspace를 넘는 목록이다 (FR-25)', () => {

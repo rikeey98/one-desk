@@ -10,6 +10,9 @@ import { createWorkspaceRepository } from './db/repositories/workspace'
 import { createRepoRepository } from './db/repositories/repo'
 import { createAssetRepository } from './db/repositories/asset'
 import { createAssetService } from './assets/service'
+import { createSummaryRepository } from './db/repositories/summary'
+import { createSummaryAsker } from './summaries/ask'
+import { createSummaryService } from './summaries/service'
 import { readAssetBody } from './assets/body'
 import { createCommandService } from './commands/service'
 import { createAgentProbeService } from './agent/service'
@@ -53,7 +56,7 @@ import { listDistros } from './wsl/distros'
 import { folderStartOf } from './wsl/folderStart'
 import { isWslUnc, parseWslPath } from '@shared/wslPath'
 import { pathKey } from '@shared/repoPath'
-import { killSession, killSessionSync } from './wsl/kill'
+import { killGroup, killGroupSync, killSession, killSessionSync } from './wsl/kill'
 import { LAUNCHER_FILE } from './wsl/launch'
 import type { AgentDefaults } from './runner/agentPath'
 import type { PreflightResult } from './runner/types'
@@ -76,7 +79,7 @@ import { consoleErrorSink, NotFoundError, type ErrorSink } from './errors'
 import type { AgentAdapter } from './runner/types'
 import type { RunEvent } from '@shared/events'
 import type {
-  AcceptIssueProposal, AgentKind, AgentPaths, Drawing, InboxCounts, Issue, ItemChange, Proposal, McpStatus, PlanUsage, QueueSnapshot, Repo, Run,
+  AcceptIssueProposal, AgentKind, AgentPaths, Drawing, InboxCounts, InboxDigest, Issue, ItemChange, Proposal, McpStatus, PlanUsage, QueueSnapshot, Repo, Run,
   Schedule, ScheduleFire, ScheduleFireView, ScheduleInput, SchedulePreview, ScheduleView,
   CliTestInput, TerminalCreateInput, TerminalData, TerminalExit, TerminalOpenInput, TerminalTabInput, TerminalTabRef,
   TerminalShellSetting, Workspace
@@ -624,6 +627,24 @@ export function createCore(opts: CoreOptions) {
     emitter.emit(INBOX_UPDATE, runs.inboxCounts())
   }
 
+  /** 인박스의 AI 요약 (docs/sdlc/inbox-summary/). workspace를 넘는 화면의 것이라 MCP deps에 넘기지 않는다(FR-16) */
+  const summaries = createSummaryService({
+    rows: createSummaryRepository(db),
+    conversations: (ids) => runs.conversationsOf(ids),
+    asker: createSummaryAsker({
+      preflight: preflightFor,
+      envOfCwd,
+      runCliIn,
+      opencode: adapters.opencode,
+      sessionDeps: { onError, killGroup, killGroupSync },
+      emptyDir: join(opts.dataDir, 'summaries'),
+      claudeModel: () => settings.summaryModel(),
+      opencodeModel: (workspaceId) => workspaceOf(workspaceId)?.defaultModelOpencode ?? null
+    }),
+    onChange: emitInbox,
+    onError
+  })
+
   /** 홈 요약의 소스 — `reports.build`와 같은 묶음에 인박스·스냅샷·큐를 더한 것 */
   function homeSources(): HomeSources {
     return {
@@ -931,6 +952,9 @@ export function createCore(opts: CoreOptions) {
       /** 검증은 저장소가 한다 — 범위 밖이면 던진다. 지금 놀고 있는 프로세스는 건드리지 않는다 */
       setSessionIdleMinutes: (minutes: number): number => settings.setSessionIdleMinutes(minutes),
 
+      summaryModel: (): string => settings.summaryModel(),
+      setSummaryModel: (model: string): string => settings.setSummaryModel(model),
+
       /** CLI 기본 경로 — workspace가 비워 둔 agent에 쓴다 (`docs/sdlc/agent-path-default/`). */
       agentPaths: (): AgentPaths => settings.agentPaths(),
       setAgentPaths: (paths: AgentPaths): AgentPaths => settings.setAgentPaths(paths),
@@ -1136,6 +1160,9 @@ export function createCore(opts: CoreOptions) {
     inbox: {
       list: (): Run[] => runs.inbox(),
       counts: (): InboxCounts => runs.inboxCounts(),
+      digests: (rootRunIds: string[]): InboxDigest[] => summaries.digests(rootRunIds),
+      /** 맡기고 곧바로 돌아온다 — 진행과 결과는 인박스 알림 뒤의 `digests`에 있다 */
+      summarize: (rootRunIds: string[]): void => summaries.request(rootRunIds),
 
       markReviewed(runId: string, kind: 'confirmed' | 'archived'): Run {
         const reviewed = runs.markReviewed(runId, kind)
@@ -1304,6 +1331,7 @@ export function createCore(opts: CoreOptions) {
     shutdown(): void {
       // 맨 먼저 — 종료 중에 새 run을 띄우지 않는다 (scheduled-runs FR-14)
       scheduler.stop()
+      summaries.stop()
       manager.cancelAll()
       // 셸과 셸이 띄운 프로세스(dev 서버)도 트리째, 기다려서 끝낸다 (terminal-spec FR-9)
       terminal.killAll()

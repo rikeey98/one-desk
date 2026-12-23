@@ -327,6 +327,8 @@ function makeClient(runsOver: Record<string, unknown> = {}, seed: Seed = {}): On
       remove: vi.fn(async (id: string) => { memos = memos.filter((m) => m.id !== id) })
     },
     settings: {
+      summaryModel: vi.fn(async () => 'haiku'),
+      setSummaryModel: vi.fn(async (m: string) => m),
       globalRoots: vi.fn(async () => ({ claude: ['/home/.claude/skills'], opencode: [] })),
       setGlobalRoots: vi.fn(async (r: unknown) => r),
       agentPaths: vi.fn(async () => ({ claude: null, opencode: null })),
@@ -366,6 +368,10 @@ function makeClient(runsOver: Record<string, unknown> = {}, seed: Seed = {}): On
       setConcurrencyLimit: vi.fn().mockResolvedValue({ running: 0, limit: 3, waiting: 0 }),
       inbox: vi.fn(async () => inbox),
       inboxCounts: vi.fn(async () => counts()),
+      inboxDigests: vi.fn(async (ids: string[]) => ids.map((id) => ({
+        conversationId: id, title: '정리된 제목', turns: 1, summarizable: true, summary: null, job: { state: 'idle' as const }
+      }))),
+      summarize: vi.fn(async () => {}),
       markReviewed: vi.fn(async (runId: string) => {
         // core의 판정은 root run 기준이다(Task 5) — 턴 id가 아니라 conversationIdOf로
         // 걸러야 페이크가 실제 규칙을 흉내낸다. r.id로 걸렀다면 뿌리로 찍어도 항목이
@@ -668,6 +674,18 @@ describe('App', () => {
     const card = async (text: string) => (await screen.findByText(text)).closest('.inbox-item') as HTMLElement
     expect(await within(await card('첫째 지시')).findByText('ws1 · api')).toBeInTheDocument()
     expect(await within(await card('둘째 지시')).findByText('ws2 · cli')).toBeInTheDocument()
+  })
+
+  it('인박스 카드가 대화의 정리를 보이고, 요약하기는 대화 id를 맡기며, 실패는 인박스에 뜬다 (inbox-summary)', async () => {
+    const client = makeClient({}, { inbox: [makeRun({ id: 'i1', userPrompt: '첫째 지시' })] })
+    client.runs.summarize = vi.fn().mockRejectedValue(new Error('요약을 맡기지 못했습니다'))
+    renderApp(client)
+    await openInbox()
+    expect(await screen.findByText('정리된 제목')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'AI 요약' }))
+    await userEvent.click(screen.getByRole('button', { name: '요약하기' }))
+    expect(client.runs.summarize).toHaveBeenCalledWith(['i1'])
+    expect(await screen.findByRole('alert')).toHaveTextContent('요약을 맡기지 못했습니다')
   })
 
   it('인박스가 repo를 못 읽으면 그 이유가 인박스에 보인다 — 묶음이 전부 기타로 가는 까닭을 숨기지 않는다 (inbox-views FR-17)', async () => {

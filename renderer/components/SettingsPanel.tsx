@@ -349,6 +349,34 @@ export function SettingsPanel({
     return () => { alive = false }
   }, [client, applyIdle])
 
+  // 인박스의 AI 요약을 쓰는 Claude 모델 (docs/sdlc/inbox-summary/ FR-12)
+  const [summaryModel, setSummaryModel] = useState<string | null>(null)
+  const [summaryModelDraft, setSummaryModelDraft] = useState('')
+  const [summaryModelError, setSummaryModelError] = useState<string | null>(null)
+  const [summaryModelBusy, setSummaryModelBusy] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    client.settings.summaryModel()
+      .then((model) => { if (alive) { setSummaryModel(model); setSummaryModelDraft(model) } })
+      .catch((err: unknown) => { if (alive) setSummaryModelError(err instanceof Error ? err.message : String(err)) })
+    return () => { alive = false }
+  }, [client])
+
+  async function saveSummaryModel(): Promise<void> {
+    setSummaryModelError(null)
+    setSummaryModelBusy(true)
+    try {
+      const saved = await client.settings.setSummaryModel(summaryModelDraft)
+      setSummaryModel(saved)
+      setSummaryModelDraft(saved)
+    } catch (err) {
+      setSummaryModelError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSummaryModelBusy(false)
+    }
+  }
+
   async function saveIdle(): Promise<void> {
     const text = idleDraft.trim()
     const n = Number(text)
@@ -1017,6 +1045,29 @@ export function SettingsPanel({
                     </label>
                     <button type="button" disabled={idleBusy || !idleDirty} onClick={() => void saveIdle()}>
                       유지 시간 저장
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+
+            {(summaryModel !== null || summaryModelError) && (
+              <>
+                <h3>인박스 AI 요약</h3>
+                {summaryModelError && <div role="alert" className="form-error">{summaryModelError}</div>}
+                <p className="settings-hint">
+                  Claude Code 대화를 요약할 때 쓰는 모델입니다. 비우면 haiku를 씁니다. OpenCode 대화는 그 워크스페이스의
+                  OpenCode 기본 모델로 요약합니다. 요약은 인박스에서 버튼을 누를 때만 씁니다.
+                </p>
+                {summaryModel !== null && (
+                  <>
+                    <ModelField agentKind="claude-code" label="요약 모델" value={summaryModelDraft} onChange={setSummaryModelDraft} />
+                    <button
+                      type="button"
+                      disabled={summaryModelBusy || summaryModelDraft.trim() === summaryModel}
+                      onClick={() => void saveSummaryModel()}
+                    >
+                      요약 모델 저장
                     </button>
                   </>
                 )}

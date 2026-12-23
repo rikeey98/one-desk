@@ -69,6 +69,8 @@ export const CHANNELS = {
   /** 노는 agent 프로세스의 유지 시간 (docs/sdlc/agent-sessions/ FR-27) */
   settingsGetSessionIdleMinutes: 'settings:getSessionIdleMinutes',
   settingsSetSessionIdleMinutes: 'settings:setSessionIdleMinutes',
+  settingsGetSummaryModel: 'settings:getSummaryModel',
+  settingsSetSummaryModel: 'settings:setSummaryModel',
   /** WSL (docs/sdlc/wsl-support/ FR-4·12·27) */
   settingsGetWslClaudePath: 'settings:getWslClaudePath',
   settingsSetWslClaudePath: 'settings:setWslClaudePath',
@@ -95,6 +97,8 @@ export const CHANNELS = {
   runsSetConcurrencyLimit: 'runs:setConcurrencyLimit',
   runsInbox: 'runs:inbox',
   runsInboxCounts: 'runs:inboxCounts',
+  runsInboxDigests: 'runs:inboxDigests',
+  runsSummarize: 'runs:summarize',
   mcpStatus: 'mcp:status',
   /** 계정의 요금제 사용률 — 메모리의 마지막 값 (docs/sdlc/plan-usage/) */
   accountPlanUsage: 'account:planUsage',

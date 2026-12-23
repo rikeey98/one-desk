@@ -1,5 +1,5 @@
 import { CATEGORY_LABELS, inboxCategory, type InboxCategory } from '@shared/inbox'
-import type { Repo, Run, Workspace } from '@shared/models'
+import type { InboxDigest, Repo, Run, Workspace } from '@shared/models'
 import { repoOfCwd } from '@shared/repoPath'
 
 /**
@@ -9,13 +9,16 @@ import { repoOfCwd } from '@shared/repoPath'
 
 export type InboxMode = 'time' | 'workspace' | 'status'
 export type InboxOrder = 'desc' | 'asc'
-export interface InboxView { mode: InboxMode; order: InboxOrder }
+/** 카드의 내용 — 지시와 답 그대로 | AI가 쓴 요약 (`docs/sdlc/inbox-summary/` FR-1) */
+export type InboxContent = 'original' | 'ai'
+export interface InboxView { mode: InboxMode; order: InboxOrder; content: InboxContent }
 
 const MODES: readonly InboxMode[] = ['time', 'workspace', 'status']
 const ORDERS: readonly InboxOrder[] = ['desc', 'asc']
+const CONTENTS: readonly InboxContent[] = ['original', 'ai']
 
 /** 지금 화면 그대로 (FR-3) */
-export const DEFAULT_INBOX_VIEW: InboxView = { mode: 'time', order: 'desc' }
+export const DEFAULT_INBOX_VIEW: InboxView = { mode: 'time', order: 'desc', content: 'original' }
 
 /** workspace id → 그 workspace의 repo. 인박스는 workspace를 넘는 목록이라 App이 workspace마다 읽어 내린다(FR-16) */
 export type ReposByWorkspace = Readonly<Record<string, readonly Repo[]>>
@@ -161,6 +164,31 @@ export function groupByStatus(items: readonly Run[], order: InboxOrder): StatusG
     .filter((g) => g.items.length > 0)
 }
 
+/** 대화 id → 정리. 아직 못 읽은 대화는 키가 없다 */
+export type InboxDigests = ReadonlyMap<string, InboxDigest>
+
+/** `모두 요약`이 맡길 대화인가 — 요약이 없거나 낡았고, 지금 쓰는 중이 아니다 (inbox-summary FR-6) */
+export function wantsSummary(digest: InboxDigest): boolean {
+  return digest.summarizable && digest.job.state !== 'running' && (digest.summary === null || digest.summary.newerTurns > 0)
+}
+
+export interface SummaryLine { label: string | null; text: string }
+
+/** 요약 글을 `한 일 · 결과 · 남은 일`로 가른다. 모델이 모양을 어기면 그 글이 이름 없는 줄로 남는다 — 버리지 않는다 */
+export function summaryLines(text: string): SummaryLine[] {
+  const lines: SummaryLine[] = []
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    const found = /^(한 일|결과|남은 일)\s*[::]\s*(.*)$/.exec(line)
+    const last = lines.at(-1)
+    if (found) lines.push({ label: found[1]!, text: found[2]! })
+    else if (last) last.text = last.text ? `${last.text}\n${line}` : line
+    else lines.push({ label: null, text: line })
+  }
+  return lines
+}
+
 // ── 기억 (FR-3·14) — 보기 취향이라 core가 아니라 이 장비의 localStorage에 둔다(`dockSections.ts`와 같은 방식) ──
 
 const VIEW_KEY = 'one-desk.inbox.view'
@@ -186,7 +214,8 @@ export function readInboxView(): InboxView {
   const obj = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {}
   return {
     mode: MODES.find((m) => m === obj.mode) ?? DEFAULT_INBOX_VIEW.mode,
-    order: ORDERS.find((o) => o === obj.order) ?? DEFAULT_INBOX_VIEW.order
+    order: ORDERS.find((o) => o === obj.order) ?? DEFAULT_INBOX_VIEW.order,
+    content: CONTENTS.find((c) => c === obj.content) ?? DEFAULT_INBOX_VIEW.content
   }
 }
 

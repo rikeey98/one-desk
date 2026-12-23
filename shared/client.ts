@@ -11,6 +11,7 @@ import type {
   ListQuery, StartRunInput, IntegrationProgress, QueueSnapshot, BuildReportInput, ReportData, HomeSummary, HomeSummaryInput,
   UpdateWorkspaceDefaultsInput, UpdateWorkspacePathsInput, AgentStatuses, AgentProbes, AgentModelChoices,
   InboxCounts,
+  InboxDigest,
   McpStatus, PlanUsage, ResumeRunInput, ItemChange,
   Asset, CreateAuthoredAssetInput, GuardedUpdateAssetInput, AssetUpdateResult, ListAssetQuery,
   GlobalRoots, AgentPaths, CommandTarget, CommandListResult,
@@ -240,6 +241,10 @@ export interface OneDeskClient {
     sessionIdleMinutes(): Promise<number>
     /** 0~120의 정수가 아니면 던진다. 저장된 값을 돌려준다 */
     setSessionIdleMinutes(minutes: number): Promise<number>
+    /** 인박스의 AI 요약을 쓰는 Claude 모델 (docs/sdlc/inbox-summary/ FR-12) */
+    summaryModel(): Promise<string>
+    /** 비우면 기본값으로 돌아간다. 저장된 값을 돌려준다 */
+    setSummaryModel(model: string): Promise<string>
     /** WSL 안의 claude 경로 (docs/sdlc/wsl-support/ FR-12) — Linux 경로, null이면 WSL의 PATH에서 찾는다 */
     wslClaudePath(): Promise<string | null>
     setWslClaudePath(path: string | null): Promise<string | null>
@@ -289,6 +294,10 @@ export interface OneDeskClient {
     /** 지금 사용자의 손이 필요한 run. 모든 workspace를 가로지른다. */
     inbox(): Promise<Run[]>
     inboxCounts(): Promise<InboxCounts>
+    /** 인박스 카드의 대화 정리 — 제목·턴 수·AI 요약 (docs/sdlc/inbox-summary/) */
+    inboxDigests(rootRunIds: string[]): Promise<InboxDigest[]>
+    /** AI 요약을 맡긴다. 끝나기를 기다리지 않는다 — 진행과 결과는 onInboxUpdate 뒤의 inboxDigests에 있다 */
+    summarize(rootRunIds: string[]): Promise<void>
     /** 인박스에서 내린다. 확인함은 'confirmed', 보관은 'archived'. */
     markReviewed(runId: string, kind: 'confirmed' | 'archived'): Promise<Run>
     /** 원본의 세션을 이어받아 실행한다. agentKind와 cwd는 원본에서 온다. */

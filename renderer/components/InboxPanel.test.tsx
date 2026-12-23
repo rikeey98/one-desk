@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InboxPanel } from './InboxPanel'
-import type { Repo, Run, Workspace } from '@shared/models'
+import type { InboxDigest, Repo, Run, Workspace } from '@shared/models'
 import type { ReposByWorkspace } from '../inboxView'
 
 // 보기·정렬·접힘은 이 장비에 남는다 — 다음 테스트로 새면 기본 보기가 아니다
@@ -39,6 +39,8 @@ function renderPanel(items: Run[], over: Partial<Parameters<typeof InboxPanel>[0
     workspaces,
     reposByWorkspace: {} as ReposByWorkspace,
     homeWorkspaceId: null,
+    digests: new Map(),
+    onSummarize: vi.fn(),
     error: null,
     onReview: vi.fn(),
     onOpenConversation: vi.fn(),
@@ -166,7 +168,7 @@ describe('InboxPanel', () => {
         <InboxPanel
           items={[run(over)]}
           workspaces={workspaces}
-          reposByWorkspace={{}} homeWorkspaceId={null}
+          digests={new Map()} onSummarize={vi.fn()} reposByWorkspace={{}} homeWorkspaceId={null}
           error={null}
           onReview={vi.fn()}
           onOpenConversation={vi.fn()}
@@ -186,6 +188,105 @@ describe('InboxPanel', () => {
     }
 
     expect(mismatches).toEqual([])
+  })
+})
+
+describe('카드 내용 (docs/sdlc/inbox-summary/)', () => {
+  const digest = (over: Partial<InboxDigest> = {}): InboxDigest => ({
+    conversationId: 'r1', title: '로그인 만료', turns: 3, summarizable: true, summary: null, job: { state: 'idle' }, ...over
+  })
+  const digests = (...list: InboxDigest[]) => new Map(list.map((d) => [d.conversationId, d]))
+  const SUMMARY = { text: '한 일: 고쳤다\n결과: 통과\n남은 일: 배포', createdAt: 1, newerTurns: 0 }
+  const toAi = () => userEvent.click(screen.getByRole('button', { name: 'AI 요약' }))
+
+  it('원문이 기본이다 — 제목·턴 수·지시·답이 보이고 요약 버튼은 없다', () => {
+    renderPanel([run({ resultText: '만료 검사를 고쳤습니다' })], { digests: digests(digest()) })
+    expect(screen.getByRole('button', { name: '원문' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('로그인 만료')).toBeInTheDocument()
+    expect(screen.getByText('3턴')).toBeInTheDocument()
+    expect(screen.getByText('토큰 만료 고쳐줘')).toBeInTheDocument()
+    expect(screen.getByText('답')).toBeInTheDocument()
+    expect(screen.getByText('만료 검사를 고쳤습니다')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /요약하기|모두 요약|더 보기/ })).toBeNull()
+  })
+
+  it('제목이 그 지시에서 온 것이면 같은 글을 두 번 그리지 않는다', () => {
+    renderPanel([run({})], { digests: digests(digest({ title: '토큰 만료 고쳐줘', turns: 1 })) })
+    expect(screen.getAllByText('토큰 만료 고쳐줘')).toHaveLength(1)
+    expect(screen.queryByText('1턴')).toBeNull()
+  })
+
+  it('요약이 지시를 대신하면 지시에서 온 제목이라도 선다 — 무슨 대화인지는 남는다', async () => {
+    renderPanel([run({})], { digests: digests(digest({ title: '토큰 만료 고쳐줘', summary: SUMMARY })) })
+    await toAi()
+    expect(document.querySelector('.inbox-title')).toHaveTextContent('토큰 만료 고쳐줘')
+    expect(document.querySelector('.inbox-prompt')).toBeNull()
+  })
+
+  it('답변 필요의 답은 `질문`이고, 더 보기로 카드 안에서 펴도 확인 표시를 찍지 않는다', async () => {
+    const { onReview, onOpenConversation } = renderPanel([run({ needsAnswer: true, resultText: `# 물음\n\n${'가'.repeat(300)}끝` })])
+    expect(screen.getByText('질문')).toBeInTheDocument()
+    expect(screen.queryByText(/가끝/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '더 보기' }))
+    expect(screen.getByText(/가끝/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '물음' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '줄이기' }))
+    expect(screen.queryByText(/가끝/)).toBeNull()
+    expect(onReview).not.toHaveBeenCalled()
+    expect(onOpenConversation).not.toHaveBeenCalled()
+  })
+
+  it('요약이 없으면 원문 그대로에 요약하기가 선다 — 누르기 전에는 아무것도 맡기지 않는다', async () => {
+    const { onSummarize } = renderPanel([run({ resultText: '짧은 답' })], { digests: digests(digest()) })
+    await toAi()
+    expect(screen.getByText('짧은 답')).toBeInTheDocument()
+    expect(onSummarize).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '요약하기' }))
+    expect(onSummarize).toHaveBeenCalledWith(['r1'])
+  })
+
+  it('요약이 있으면 지시와 답 대신 세 칸이고, 낡았으면 몇 턴이 더 있는지 말한다', async () => {
+    renderPanel([run({ resultText: '긴 답' })], { digests: digests(digest({ summary: { ...SUMMARY, newerTurns: 2 } })) })
+    await toAi()
+    expect(screen.getAllByRole('term').map((e) => e.textContent)).toEqual(['한 일', '결과', '남은 일'])
+    expect(screen.queryByText('긴 답')).toBeNull()
+    expect(screen.getByText('이후 2턴이 더 있음')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '다시 요약' })).toBeInTheDocument()
+  })
+
+  it('실패하면 이유와 원문이 남고, 도는 중에는 다시 맡기지 않는다', async () => {
+    const { onSummarize } = renderPanel([run({ resultText: '답글' }), run({ id: 'r2' })], {
+      digests: digests(digest({ job: { state: 'failed', error: 'Not logged in' } }), digest({ conversationId: 'r2', job: { state: 'running' } }))
+    })
+    await toAi()
+    expect(screen.getByRole('alert')).toHaveTextContent('Not logged in')
+    expect(screen.getByText('답글')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '요약하는 중…' }))
+    expect(onSummarize).not.toHaveBeenCalled()
+  })
+
+  it('모두 요약은 없거나 낡은 것만 맡긴다 — 도는 것·새 요약·요약할 것 없는 대화는 뺀다', async () => {
+    const ids = ['none', 'stale', 'fresh', 'running', 'never']
+    const { onSummarize } = renderPanel(ids.map((id) => run({ id })), {
+      digests: digests(
+        digest({ conversationId: 'none' }),
+        digest({ conversationId: 'stale', summary: { ...SUMMARY, newerTurns: 1 } }),
+        digest({ conversationId: 'fresh', summary: SUMMARY }),
+        digest({ conversationId: 'running', job: { state: 'running' } }),
+        digest({ conversationId: 'never', summarizable: false })
+      )
+    })
+    await toAi()
+    await userEvent.click(screen.getByRole('button', { name: '모두 요약 (2건)' }))
+    expect(onSummarize).toHaveBeenCalledWith(['none', 'stale'])
+  })
+
+  it('고른 내용은 다시 마운트해도 남는다', async () => {
+    renderPanel([run({})])
+    await toAi()
+    cleanup()
+    renderPanel([run({})])
+    expect(screen.getByRole('button', { name: 'AI 요약' })).toHaveAttribute('aria-pressed', 'true')
   })
 })
 
@@ -274,7 +375,7 @@ describe('보기와 정렬 (docs/sdlc/inbox-views/)', () => {
   it('다시 마운트해도 보기·정렬·접힘이 남는다 (FR-3·14)', async () => {
     const { unmount } = render(
       <InboxPanel
-        items={items} workspaces={workspaces} reposByWorkspace={repos} homeWorkspaceId={null} error={null}
+        items={items} digests={new Map()} onSummarize={vi.fn()} workspaces={workspaces} reposByWorkspace={repos} homeWorkspaceId={null} error={null}
         onReview={vi.fn()} onOpenConversation={vi.fn()} onRestart={vi.fn()} onCloseIssue={vi.fn()} onMakeIssue={vi.fn()}
       />
     )

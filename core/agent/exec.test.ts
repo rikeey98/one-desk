@@ -8,4 +8,9 @@ describe('runCli — 띄우는 CLI의 환경 (docs/sdlc/linux-launch-env/)', () 
     expect(out.failure).toBeNull()
     expect(JSON.parse(out.stdout)).toEqual(RESTORED)
   })
+
+  it('한글이 출력 덩어리의 경계에서 갈려도 깨지지 않는다', async () => {
+    const script = "const b=Buffer.from('요약');process.stdout.write(b.subarray(0,2));setTimeout(()=>process.stdout.write(b.subarray(2)),100)"
+    expect((await runCli({ executable: process.execPath, args: ['-e', script] })).stdout).toBe('요약')
+  })
 })

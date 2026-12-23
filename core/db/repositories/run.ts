@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { Database } from '../open'
 import { asset, issue, memo, repo, run, runContextItem } from '../schema'
 import { NotFoundError } from '../../errors'
@@ -673,6 +673,23 @@ export function createRunRepository(db: Database) {
       return hydrate(db.select().from(run)
         .where(or(eq(run.rootRunId, rootRunId), and(isNull(run.rootRunId), eq(run.id, rootRunId))))
         .all())
+    },
+
+    /** 여러 대화의 턴을 한 번에 — 뿌리 id마다 오래된 순. 없는 대화는 키가 없다 (`docs/sdlc/inbox-summary/`) */
+    conversationsOf(rootRunIds: readonly string[]): Map<string, Run[]> {
+      const ids = [...rootRunIds]
+      const out = new Map<string, Run[]>()
+      if (ids.length === 0) return out
+      const rows = db.select().from(run)
+        .where(or(inArray(run.rootRunId, ids), and(isNull(run.rootRunId), inArray(run.id, ids))))
+        .orderBy(asc(run.createdAt), sql`rowid`).all()
+      for (const turn of hydrate(rows)) {
+        const key = turn.rootRunId ?? turn.id
+        const list = out.get(key)
+        if (list) list.push(turn)
+        else out.set(key, [turn])
+      }
+      return out
     }
   }
 }

@@ -679,6 +679,20 @@ workspace를 사이드바와 따로 고른다(App의 `settingsWorkspaceId`). **�
 상태는 `SettingsPanel`이 쥔 `useIntegrationTest`다(탭을 옮겨도 남는다). 진단 로그는 조립된 프롬프트·도구 입출력·환경 변수를 싣지 않고 토큰 모양을 가린다.
 성공한 턴의 error 이벤트(claude의 MCP 연결 실패)는 `연동 성공 · 경고 N건`으로 남는다. 테스트 대화는 실제 대화라 기록·인박스에 남고 사용량을 쓴다.
 
+**인박스 카드가 대화의 내용을 보인다 — 원문 | AI 요약** (`docs/sdlc/inbox-summary/`, 2026-12-23). **첫 실행에 마이그레이션 `0016`이 돈다** —
+`conversation_summary` 테이블 하나(뿌리 run마다 한 행, cascade). 도구 줄의 `카드 내용` 그룹이 고르고 이 장비에 남는다(기본 `원문`).
+원문은 대화 제목 · 턴 수 · 지시 · agent의 마지막 답(답변 필요면 `질문`)이고 `더 보기`로 편다. AI 요약은 `한 일 · 결과 · 남은 일`이다.
+- **요약은 사람이 누를 때만 돈다**(`요약하기`·`다시 요약`·`모두 요약 (N건)`) — 자동으로 돌리지 말 것(사용자 결정).
+- **run이 아니다** — 대화를 한 agent의 CLI를 따로 한 번 띄운다(`core/summaries/ask.ts`). run 행·슬롯·도크·원래 세션에 흔적이 없고,
+  도는 중·실패는 core 메모리에만 있다. 시작과 끝에 `emitInbox`를 내 화면이 `inboxDigests`를 다시 읽는다.
+- **자료의 `@`를 바꾸는 `esc`를 지우지 말 것**(`core/summaries/prompt.ts`) — claude는 도구가 없어도 `@경로`를 펼친다. 작업 디렉토리도
+  repo가 아니라 빈 폴더다(WSL은 `/tmp`).
+- 모델은 앱 탭의 `요약 모델`(claude, 기본 haiku)이고 OpenCode는 workspace 기본 모델이다. OpenCode에는 도구를 전부 끄는 길이 없어
+  읽기 전용으로 돈다.
+- 가짜 claude는 `--output-format json`이면 요약 한 줄만 낸다(`ONE_DESK_FAKE_SUMMARY=fail`·`_MS`, 받은 것은 `ONE_DESK_SUMMARY_CAPTURE`).
+  진짜는 `ONE_DESK_REAL_CLI=1 pnpm test core/summaries/realCli`다. App·인박스를 그리는 테스트의 가짜 클라이언트에 `runs.inboxDigests`가,
+  설정을 그리는 테스트에 `settings.summaryModel`이 있어야 한다.
+
 ## 환경변수 — Windows에서는 해결됐고, `Workspace.env`는 필요 없다
 
 한동안 "5단계 착수 전에 정할 것"으로 잡아두고 **평문 SQLite에 자격 증명을 넣을지**를 막힌 결정으로 남겼던 항목이다. 대상 환경을 실측해 보니 **배관 자체가 불필요했다.**
@@ -1232,7 +1246,7 @@ hover하고 바로 누르면 가끔 깨진다 — 눌리지 않은 click이 스�
 
 **권한 거부 공지는 로그에 두 번 올 수 있다 — 화면이 `toolUseId`로 한 번만 그린다** (spec FR-19·41·NFR-3). claude는 `system/permission_denied`(best-effort)와 `result.permission_denials`(권위 있는 기록) 둘로 알리고 `parseLine`은 한 줄만 보므로 둘 다 공지가 된다. manager에서 거르면 manager가 이벤트 내용을 판단하는 첫 자리가 된다 — 거르지 않았다. 공지는 거부된 도구의 실패 줄 바로 뒤, 같은 스코프에 선다(`timeline.test`의 "권한 거부는 그 도구의 실패 줄 바로 뒤에 한 번만 선다 — system과 result가 둘 다 알려도", e2e는 `권한 때문에 막힘: Bash`가 정확히 하나인지 본다). opencode는 오류 문구(영어 문장 — `OPENCODE_DENIED_BY_ASK`·`_BY_RULE`)로 판정하므로 CLI가 문구를 바꾸면 공지만 조용히 빠진다(도구 실패 줄은 남는다).
 
-**agent의 답은 마크다운이지만 HTML은 아니다 — 네 가지를 되살리지 말 것** (`renderer/components/Markdown.tsx`, spec FR-20~FR-26). agent 출력은 신뢰할 수 없는 입력이다 — 렌더링에 구멍이 있으면 그 스크립트가 preload의 앱 API로 `runs.start({ permission: 'full' })`을 부른다. (1) 원시 HTML을 요소로 되살리는 rehype의 raw 플러그인도, React의 innerHTML 주입 prop도 쓰지 않는다 — HTML은 글자로 보인다(`skipHtml`도 켜지 않는다: HTML 조각을 설명하는 답에서 조각이 사라지면 답이 거짓말이 된다). (2) 링크는 `shared/links.ts`의 `externalLinkOf`를 통과한 http(s)만 `<a target="_blank">`이고 나머지(`javascript:`·`file:`·상대 경로·`#조각`·`mailto:`·사용자 정보가 붙은 `github.com@evil.com`)는 글자다 — react-markdown의 기본 `urlTransform`은 끄고 `a`·`img` 컴포넌트에서 거른다. 통과한 링크의 `title`은 agent가 적은 제목이 아니라 실제 목적지다. (3) 이미지는 그리지 않는다(`[이미지: alt]` 글자). (4) 마크다운을 쓰는 곳은 답 칸과 펼친 턴의 text 블록, 그리고 상세 본문의 읽기 화면(`BodyField`, `item-windows` FR-22) 셋뿐이다 — 사용자 버블·도구 입력/출력·오류 카드는 평문이다. `Markdown.test`의 "적대적인 문서 전체에서 로드·실행·앱 안 탐색이 가능한 속성이 하나도 없다"가 DOM 전체를 훑어 고정한다(raw 플러그인을 끼우면 넷, `a`의 검사를 빼면 열셋이 빨개졌다). **완료 증명의 grep은 주석에도 걸린다** — `renderer/`의 주석에 그 두 이름이나 `window.oneDesk`를 그대로 적으면 `grep -rn "dangerouslySetInnerHTML\|rehype-raw" renderer/`와 위 경계 grep이 출력을 낸다(실제로 걸렸다 — `Markdown.tsx`의 설명이 이름을 풀어 쓰는 이유다).
+**agent의 답은 마크다운이지만 HTML은 아니다 — 네 가지를 되살리지 말 것** (`renderer/components/Markdown.tsx`, spec FR-20~FR-26). agent 출력은 신뢰할 수 없는 입력이다 — 렌더링에 구멍이 있으면 그 스크립트가 preload의 앱 API로 `runs.start({ permission: 'full' })`을 부른다. (1) 원시 HTML을 요소로 되살리는 rehype의 raw 플러그인도, React의 innerHTML 주입 prop도 쓰지 않는다 — HTML은 글자로 보인다(`skipHtml`도 켜지 않는다: HTML 조각을 설명하는 답에서 조각이 사라지면 답이 거짓말이 된다). (2) 링크는 `shared/links.ts`의 `externalLinkOf`를 통과한 http(s)만 `<a target="_blank">`이고 나머지(`javascript:`·`file:`·상대 경로·`#조각`·`mailto:`·사용자 정보가 붙은 `github.com@evil.com`)는 글자다 — react-markdown의 기본 `urlTransform`은 끄고 `a`·`img` 컴포넌트에서 거른다. 통과한 링크의 `title`은 agent가 적은 제목이 아니라 실제 목적지다. (3) 이미지는 그리지 않는다(`[이미지: alt]` 글자). (4) 마크다운을 쓰는 곳은 답 칸과 펼친 턴의 text 블록, 상세 본문의 읽기 화면(`BodyField`, `item-windows` FR-22), 인박스에서 펼친 답(`inbox-summary` FR-3) 넷뿐이다 — 사용자 버블·도구 입력/출력·오류 카드는 평문이다. `Markdown.test`의 "적대적인 문서 전체에서 로드·실행·앱 안 탐색이 가능한 속성이 하나도 없다"가 DOM 전체를 훑어 고정한다(raw 플러그인을 끼우면 넷, `a`의 검사를 빼면 열셋이 빨개졌다). **완료 증명의 grep은 주석에도 걸린다** — `renderer/`의 주석에 그 두 이름이나 `window.oneDesk`를 그대로 적으면 `grep -rn "dangerouslySetInnerHTML\|rehype-raw" renderer/`와 위 경계 grep이 출력을 낸다(실제로 걸렸다 — `Markdown.tsx`의 설명이 이름을 풀어 쓰는 이유다).
 
 **main도 막는다 — 렌더러 한 겹에 기대지 않는다** (`electron/main.ts`, spec FR-24). 앱 창이 원격 문서로 넘어가면 preload가 그 문서에도 붙는다. 새 창 요청(`setWindowOpenHandler`)은 `externalLinkOf`를 통과한 것만 `shell.openExternal`하고 창은 어느 쪽이든 만들지 않는다. 창 안 탐색(`will-navigate`)은 `isAppNavigation(target, appUrl)`이 통과시킨 것만이다 — 개발 서버면 같은 origin(Vite의 전체 새로고침), `file:`이면 **같은 문서**. `file:`의 origin은 전부 불투명한 `"null"`이라 origin을 비교하면 디스크의 아무 파일로나 넘어간다(`links.test`의 "file: 앱에서 다른 file: 문서는 막는다"). **다운로드도 막는다**(`session.defaultSession`의 `will-download`) — Chromium은 Windows·Linux에서 Alt+클릭한 링크를 새 창도 탐색도 아닌 다운로드로 처리해 위 두 가드를 비켜 간다(`nav-guard.e2e`의 "Alt+클릭한 링크는 내려받지 않는다"). 판정을 `shared/links.ts`에 두는 이유는 `core/app/reveal.ts`와 같다 — main에는 단위 테스트가 없고, 렌더러와 main이 같은 함수를 써야 한다. 실제 창 동작은 `e2e/nav-guard.e2e.ts`가 렌더러의 거름을 거치지 않고 `window.open`·`location`을 직접 불러 본다.
 
@@ -1526,6 +1540,7 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/opencode-acp/` | `opencode acp` 첫 실측 — intent와 `probes/`. Orca가 OpenCode를 띄우는 방식, ACP가 주는 것, 권한 물음이 빠짐없이 오는가·편집 전 내용·세 버전의 차이. **구현 없음** |
 | `docs/sdlc/agent-sessions/` | 대화마다 떠 있는 agent 프로세스(claude는 stream-json 입력, OpenCode는 `acp`) — intent·spec·plan과 `probes/`. claude 양방향 모드 실측(spec §0-1·§0-2 — `init`은 입력 뒤·턴마다, `@`는 여전히 권한 밖에서 펼친다, 비용은 프로세스 누적, `interrupt` 뒤 프로세스가 산다), acp 실측(§0-3·§0-4 — 취소·`session/load`·MCP·프로젝트 `default_agent` 구멍과 `mode=build`, 2.x의 하위 에이전트는 턴 밖에서 답한다, 2.x는 떠 있는 채 설정을 다시 읽는다), `probes/fake-model-server.cjs`(모델만 가짜로 바꿔 로그인·한도 없이 진짜 CLI를 돌린다), 서명과 상태(§2), 턴의 끝·성패(FR-3·4), 멈추기·내리기·앱 종료(FR-8~10), 권한과 MCP 토큰의 턴 게이트(FR-12~17), ACP 번역(FR-20), 뒤집는 결정(§5), 우려(§6), 기본값을 고른 결정(§7). plan §6에 단계별 구현 기록·변이 표·진짜 CLI 확인 |
 | `docs/sdlc/model-picker/` | agent · 모델 · effort 풍선(Orca와 같은 모양) — spec. Orca에서 본 것(§0), claude `initialize`로 모델 목록을 얻는 실측(§2), 알약 하나와 풍선(FR-1~9), 목록의 출처와 열 때만 묻는 이유·계정 정보(FR-10~13), 도는 턴의 실제 모델(FR-14·15), 뒤집은 결정(§5), 우려(§6), 변이와 완료 증명(§7) |
+| `docs/sdlc/inbox-summary/` | 인박스의 원문 · AI 요약 — spec. 실측 시간과 값(§0), 카드(FR-1~6), 누를 때만·별도 실행·빈 폴더·자르고 이스케이프하는 규칙(FR-7~16), 버린 안(§3), OpenCode의 읽기 전용과 한계(§4) |
 | `docs/sdlc/integration-test/` | 설정의 연동 테스트 — spec. 실제 대화와 같은 `runs.start`(FR-1), 단계와 알림을 내는 자리(FR-3·4), 경고와 소요 시간(FR-5), 로그에 싣지 않는 것(FR-7), 뒤집을 수 있는 결정과 한계(§4) |
 | `docs/backlog.md` | **백로그** — 설계를 바꾸지 않고 할 수 있는데 아직 손대지 않은 작업. 착수하면 `docs/sdlc/<기능>/`로 뗀다 |
 | `docs/ideas.md` | **아이디어 창고** — 하기로 정하지 않은 생각을 던져 두는 곳. 할 일이 아니다. 꺼내 쓰면 백로그나 `docs/sdlc/`로 옮기고 지운다 |

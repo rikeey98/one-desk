@@ -30,6 +30,8 @@ export function registerRunHandlers(core: Core, getWindow: GetWindow) {
   ipcMain.handle(CHANNELS.runsSetConcurrencyLimit, (_e, n: number) => core.queue.setLimit(n))
   ipcMain.handle(CHANNELS.runsInbox, () => core.inbox.list())
   ipcMain.handle(CHANNELS.runsInboxCounts, () => core.inbox.counts())
+  ipcMain.handle(CHANNELS.runsInboxDigests, (_e, rootRunIds: string[]) => core.inbox.digests(rootRunIds))
+  ipcMain.handle(CHANNELS.runsSummarize, (_e, rootRunIds: string[]) => core.inbox.summarize(rootRunIds))
   ipcMain.handle(
     CHANNELS.runsMarkReviewed,
     (_e, runId: string, kind: 'confirmed' | 'archived') => core.inbox.markReviewed(runId, kind)

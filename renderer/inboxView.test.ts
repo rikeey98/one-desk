@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { CATEGORIES } from '@shared/inbox'
 import type { Repo, Run, Workspace } from '@shared/models'
 import {
+  summaryLines,
   DEFAULT_INBOX_VIEW, groupByStatus, groupByWorkspace, readInboxCollapsed, readInboxView, repoOfItem, sortInbox, sourceLabel,
   STATUS_ORDER, writeInboxCollapsed, writeInboxView, type ReposByWorkspace
 } from './inboxView'
@@ -183,19 +184,30 @@ describe('groupByStatus (FR-10)', () => {
   })
 })
 
+describe('요약 글 가르기 (docs/sdlc/inbox-summary/)', () => {
+  it('세 이름으로 가르고 이어진 줄은 앞 칸에 붙인다', () => {
+    expect(summaryLines('한 일: 고쳤다\n결과: 통과\n더 있음\n남은 일: 없음')).toEqual([
+      { label: '한 일', text: '고쳤다' }, { label: '결과', text: '통과\n더 있음' }, { label: '남은 일', text: '없음' }
+    ])
+  })
+  it('모양을 어긴 글도 버리지 않는다', () => {
+    expect(summaryLines('그냥 한 문장')).toEqual([{ label: null, text: '그냥 한 문장' }])
+  })
+})
+
 describe('보기와 접힘의 기억 (FR-3·14)', () => {
   it('기본은 시간순 · 최신 먼저이고, 고른 것을 이 장비에 남긴다', () => {
-    expect(readInboxView()).toEqual({ mode: 'time', order: 'desc' })
-    expect(DEFAULT_INBOX_VIEW).toEqual({ mode: 'time', order: 'desc' })
-    writeInboxView({ mode: 'workspace', order: 'asc' })
-    expect(readInboxView()).toEqual({ mode: 'workspace', order: 'asc' })
+    expect(readInboxView()).toEqual({ mode: 'time', order: 'desc', content: 'original' })
+    expect(DEFAULT_INBOX_VIEW).toEqual({ mode: 'time', order: 'desc', content: 'original' })
+    writeInboxView({ mode: 'workspace', order: 'asc', content: 'original' })
+    expect(readInboxView()).toEqual({ mode: 'workspace', order: 'asc', content: 'original' })
   })
 
   it('모르는 값은 그 칸만 기본이다', () => {
-    localStorage.setItem('one-desk.inbox.view', JSON.stringify({ mode: 'kanban', order: 'asc' }))
-    expect(readInboxView()).toEqual({ mode: 'time', order: 'asc' })
+    localStorage.setItem('one-desk.inbox.view', JSON.stringify({ mode: 'kanban', order: 'asc', content: 'poem' }))
+    expect(readInboxView()).toEqual({ mode: 'time', order: 'asc', content: 'original' })
     localStorage.setItem('one-desk.inbox.view', '{깨진')
-    expect(readInboxView()).toEqual({ mode: 'time', order: 'desc' })
+    expect(readInboxView()).toEqual({ mode: 'time', order: 'desc', content: 'original' })
   })
 
   it('접은 묶음의 키를 남긴다', () => {
@@ -209,8 +221,8 @@ describe('보기와 접힘의 기억 (FR-3·14)', () => {
   it('저장소가 막혀도 던지지 않는다', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
-    expect(readInboxView()).toEqual({ mode: 'time', order: 'desc' })
+    expect(readInboxView()).toEqual({ mode: 'time', order: 'desc', content: 'original' })
     expect(readInboxCollapsed()).toEqual(new Set())
-    expect(() => { writeInboxView({ mode: 'status', order: 'asc' }); writeInboxCollapsed(new Set(['x'])) }).not.toThrow()
+    expect(() => { writeInboxView({ mode: 'status', order: 'asc', content: 'original' }); writeInboxCollapsed(new Set(['x'])) }).not.toThrow()
   })
 })

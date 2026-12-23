@@ -53,8 +53,9 @@ const runVia = (launchOf: (executable: string, args: readonly string[], cwd: str
       child.stdin.end(input.stdin)
     }
 
-    child.stdout?.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
-    child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
+    // 덩어리마다 toString하면 경계에 걸린 한글이 깨진다 — 스트림이 이어 붙여 푼다
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk })
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk })
 
     // 없는 경로는 여기로 온다(ENOENT). 'close'가 뒤따르지 않을 수 있다.
     child.on('error', (err) => settle({ code: null, stdout, stderr, failure: err.message }))

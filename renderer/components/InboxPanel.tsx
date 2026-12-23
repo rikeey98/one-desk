@@ -1,10 +1,15 @@
 import { useState, type ReactNode } from 'react'
 import { inboxCategory, CATEGORY_LABELS, type InboxCategory } from '@shared/inbox'
-import type { Run, Workspace } from '@shared/models'
+import { titleOf } from '@shared/conversationTitle'
+import type { InboxDigest, Run, Workspace } from '@shared/models'
+import { conversationIdOf } from '../conversation'
+import { previewOf } from '../itemPreview'
 import {
-  groupByStatus, groupByWorkspace, readInboxCollapsed, readInboxView, sortInbox, sourceLabel, writeInboxCollapsed, writeInboxView,
-  type InboxMode, type InboxOrder, type InboxView, type ReposByWorkspace
+  groupByStatus, groupByWorkspace, readInboxCollapsed, readInboxView, sortInbox, sourceLabel, summaryLines, wantsSummary,
+  writeInboxCollapsed, writeInboxView,
+  type InboxContent, type InboxDigests, type InboxMode, type InboxOrder, type InboxView, type ReposByWorkspace
 } from '../inboxView'
+import { Markdown } from './Markdown'
 import { IconArrowDown, IconChevronRight } from './icons'
 
 /** 지시의 첫 줄만. 목록에서는 그것으로 충분하다. */
@@ -38,6 +43,7 @@ function shows(category: InboxCategory, action: 'open' | 'restart' | 'confirm' |
 }
 
 const MODE_LABELS: ReadonlyArray<[InboxMode, string]> = [['time', '시간순'], ['workspace', 'workspace별'], ['status', '상태별']]
+const CONTENT_LABELS: ReadonlyArray<[InboxContent, string]> = [['original', '원문'], ['ai', 'AI 요약']]
 const ORDER_LABELS: Record<InboxOrder, string> = { desc: '최신 먼저', asc: '오래된 먼저' }
 
 interface ItemActions {
@@ -46,20 +52,77 @@ interface ItemActions {
   onRestart: (run: Run) => void
   onCloseIssue: (run: Run, issueId: string) => void
   onMakeIssue: (run: Run) => void
+  /** AI 요약을 맡긴다 — 대화 id. 진행과 결과는 `digests`로 돌아온다 */
+  onSummarize: (conversationIds: string[]) => void
+}
+
+/** agent의 마지막 답 (`docs/sdlc/inbox-summary/` FR-3). 펼치는 것은 읽기일 뿐이라 확인 표시를 찍지 않는다 */
+function LastAnswer({ run, text }: { run: Run; text: string }) {
+  const [open, setOpen] = useState(false)
+  const preview = previewOf(text) ?? text.trim().slice(0, 200)
+  return (
+    <div className="inbox-answer">
+      <span className="inbox-answer-label">{inboxCategory(run) === 'needs-answer' ? '질문' : '답'}</span>
+      <div className="inbox-answer-body">
+        {open ? <Markdown text={text} /> : preview}
+        {preview !== text.trim() && (
+          <button type="button" className="inbox-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? '줄이기' : '더 보기'}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** AI 요약 (FR-4·5). 모델이 쓴 글이라 평문으로 그린다 */
+function Summary({ digest: { summary, job } }: { digest: InboxDigest }) {
+  return (
+    <>
+      {summary && (
+        <dl className="inbox-summary">
+          {summaryLines(summary.text).map((line, i) => (
+            <div key={i}>
+              {line.label && <dt>{line.label}</dt>}
+              <dd>{line.text}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {job.state === 'failed' && <div role="alert" className="inbox-error">요약하지 못했습니다: {job.error}</div>}
+      {summary && (summary.newerTurns > 0
+        ? <div className="inbox-summary-note inbox-stale">이후 {summary.newerTurns}턴이 더 있음</div>
+        : <div className="inbox-summary-note">{when(summary.createdAt)}에 요약</div>)}
+    </>
+  )
+}
+
+/** 도는 동안에도 같은 버튼이 남는다 — 바꿔 끼우면 방금 누른 사람의 포커스가 사라진다 */
+function SummarizeButton({ digest: { summary, job }, onSummarize }: { digest: InboxDigest; onSummarize: () => void }) {
+  const running = job.state === 'running'
+  return (
+    <button type="button" aria-disabled={running} onClick={() => { if (!running) onSummarize() }}>
+      {running ? '요약하는 중…' : summary ? '다시 요약' : '요약하기'}
+    </button>
+  )
 }
 
 /**
  * 항목 카드 하나. 머리에 무엇을 보일지는 보기가 정한다 (`docs/sdlc/inbox-views/` FR-9·11) — 묶음 머리가 이미 말하는 것은
  * 뺀다. 몸통과 행동은 보기와 무관하다(FR-18).
  */
-function InboxItem({ run, showCategory, source, actions }: {
+function InboxItem({ run, digest, content, showCategory, source, actions }: {
   run: Run
+  /** 아직 못 읽었으면 undefined — 지시와 답은 `run`에 있어 카드는 그대로 선다 */
+  digest: InboxDigest | undefined
+  content: InboxContent
   showCategory: boolean
   /** 소속(`workspace · repo`). null이면 머리에서 뺀다 */
   source: string | null
   actions: ItemActions
 }) {
   const category = inboxCategory(run)
+  const original = content === 'original' || !digest?.summary
   const issueIds = run.contextItems.filter((c) => c.type === 'issue').map((c) => c.id)
   return (
     <li className="inbox-item">
@@ -67,10 +130,19 @@ function InboxItem({ run, showCategory, source, actions }: {
         {showCategory && <span className={`status status-${run.status}`}>{CATEGORY_LABELS[category]}</span>}
         {/* 전역 목록이라 어느 workspace 것인지가 없으면 맥락이 사라진다. */}
         {source !== null && <span className="inbox-ws">{source}</span>}
+        {digest && digest.turns > 1 && <span className="inbox-turns">{digest.turns}턴</span>}
         <span className="inbox-when">{when(run.endedAt)}</span>
       </div>
-      <div className="inbox-prompt">{label(run)}</div>
+      {/* 제목이 이 지시에서 온 것이면 바로 아래 줄과 같은 글이다. 요약은 지시를 대신하므로 그때는 늘 제목이 선다 (FR-2) */}
+      {digest && (!original || digest.title !== titleOf(run)) && <div className="inbox-title">{digest.title}</div>}
+      {original && (
+        <>
+          <div className="inbox-prompt">{label(run)}</div>
+          {run.resultText && run.resultText !== run.errorMessage && <LastAnswer run={run} text={run.resultText} />}
+        </>
+      )}
       {run.errorMessage && <div className="inbox-error">{run.errorMessage}</div>}
+      {content === 'ai' && digest && <Summary digest={digest} />}
       <div className="inbox-actions">
         {shows(category, 'open') && (
           <button type="button" onClick={() => actions.onOpenConversation(run)}>
@@ -93,6 +165,9 @@ function InboxItem({ run, showCategory, source, actions }: {
         )}
         {shows(category, 'archive') && (
           <button type="button" onClick={() => actions.onReview(run, 'archived')}>보관</button>
+        )}
+        {content === 'ai' && digest?.summarizable && (
+          <SummarizeButton digest={digest} onSummarize={() => actions.onSummarize([digest.conversationId])} />
         )}
       </div>
     </li>
@@ -140,9 +215,11 @@ function InboxGroup({ groupKey, label, name, title, count, needsAnswer, level, c
 }
 
 export function InboxPanel({
-  items, workspaces, reposByWorkspace, homeWorkspaceId, error, onReview, onOpenConversation, onRestart, onCloseIssue, onMakeIssue
+  items, digests, workspaces, reposByWorkspace, homeWorkspaceId, error,
+  onReview, onOpenConversation, onRestart, onCloseIssue, onMakeIssue, onSummarize
 }: {
   items: Run[]
+  digests: InboxDigests
   workspaces: Workspace[]
   /**
    * workspace id → 그 workspace의 repo (FR-16). App이 인박스가 열려 있을 때 workspace마다 읽어 내린다 — **필수다**:
@@ -159,7 +236,11 @@ export function InboxPanel({
   // 보기·정렬·접힘은 보기 취향이라 이 장비에 남는다 (FR-3·14). 인박스는 화면을 옮길 때마다 다시 마운트되므로 저장소에서 연다.
   const [view, setView] = useState<InboxView>(readInboxView)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(readInboxCollapsed)
-  const actions: ItemActions = { onReview, onOpenConversation, onRestart, onCloseIssue, onMakeIssue }
+  const actions: ItemActions = { onReview, onOpenConversation, onRestart, onCloseIssue, onMakeIssue, onSummarize }
+  const pendingSummaries = items
+    .map((run) => digests.get(conversationIdOf(run)))
+    .filter((d) => d !== undefined && wantsSummary(d))
+    .map((d) => d!.conversationId)
 
   function changeView(next: InboxView) {
     setView(next)
@@ -183,6 +264,8 @@ export function InboxPanel({
           <InboxItem
             key={run.id}
             run={run}
+            digest={digests.get(conversationIdOf(run))}
+            content={view.content}
             showCategory={show.category}
             source={show.source ? source(run) : null}
             actions={actions}
@@ -254,6 +337,29 @@ export function InboxPanel({
               </button>
             ))}
           </div>
+          <div className="inbox-mode" role="group" aria-label="카드 내용">
+            {CONTENT_LABELS.map(([content, text]) => (
+              <button
+                key={content}
+                type="button"
+                className="inbox-mode-button"
+                aria-pressed={view.content === content}
+                onClick={() => changeView({ ...view, content })}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+          {view.content === 'ai' && pendingSummaries.length > 0 && (
+            <button
+              type="button"
+              className="inbox-summarize-all"
+              title="요약이 없거나 그 뒤로 턴이 더 있는 대화를 요약합니다 — 대화마다 모델을 한 번 부릅니다"
+              onClick={() => onSummarize(pendingSummaries)}
+            >
+              모두 요약 ({pendingSummaries.length}건)
+            </button>
+          )}
           <button
             type="button"
             className="inbox-order"
