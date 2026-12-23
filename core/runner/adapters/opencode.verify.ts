@@ -70,6 +70,19 @@ const NOT_APPLIED =
   'OpenCode에 권한 설정이 걸리지 않았습니다 — 우리가 넘긴 권한(OPENCODE_PERMISSION)이 해결된 설정에 없습니다. ' +
   '이 CLI가 그 통로를 읽지 않는 버전일 수 있습니다. 권한 없이 도는 것을 막기 위해 실행하지 않습니다.'
 
+/** 1.x로 알고 물었는데 2.x의 모양(설정 출처의 배열)으로 답했다 — 방언을 잘못 짚은 것이다 */
+const ANSWERED_AS_V2 =
+  'OpenCode에 권한 설정이 걸리지 않았습니다 — 이 실행 파일을 1.x로 알고 권한(OPENCODE_PERMISSION)을 넘겼는데 2.x 방식으로 답했습니다. ' +
+  '2.x는 그 통로를 읽지 않습니다. 권한 없이 도는 것을 막기 위해 실행하지 않습니다.'
+
+/**
+ * 권한이 **통째로** 안 걸린 실패인가 — 방언(버전)을 잘못 짚었을 때의 모양이다. 부르는 쪽이 이때만 버전 사정을 덧붙인다.
+ * `ask`가 남았거나 일부 키만 다른 것은 설정의 문제라 버전과 무관하다.
+ */
+export function isWhollyUnapplied(result: PreflightResult): boolean {
+  return !result.ok && (result.reason === NOT_APPLIED || result.reason === ANSWERED_AS_V2)
+}
+
 /**
  * `opencode debug config`(1.x)의 출력에서 **우리가 보낸 키·값이 전부 그대로 있는지** 본다.
  *
@@ -89,6 +102,7 @@ export function judgeV1Config(
   } catch {
     return { ok: false, reason: 'OpenCode 설정을 확인하지 못했습니다. 출력을 읽을 수 없습니다.' }
   }
+  if (Array.isArray(parsed)) return { ok: false, reason: ANSWERED_AS_V2 }
   const permission = record(record(parsed)?.['permission'])
   if (!permission) return { ok: false, reason: NOT_APPLIED }
 

@@ -103,6 +103,49 @@ describe('opencodeAdapter.verifyRunnable — 1.x (긍정 확인, opencode-v2 spe
     expect(result.reason).toContain('걸리지 않았습니다')
   })
 
+  describe('권한이 통째로 안 걸렸을 때는 버전 사정을 같이 말한다', () => {
+    const V2_OUTPUT = JSON.stringify([{ type: 'document', path: 'C:\\x\\opencode.jsonc', info: {} }])
+    const fail = (raw: string, version: string | null) =>
+      opencodeAdapter.verifyRunnable(input, vi.fn(async () => raw), undefined, async () => version)
+
+    it('2.x 방식으로 답했으면 그렇게 말한다', async () => {
+      const result = await fail(V2_OUTPUT, null)
+      expect(result.reason).toContain('2.x 방식으로 답했습니다')
+    })
+
+    it('버전을 못 읽었으면 그것이 1.x로 취급한 까닭이라고 말한다', async () => {
+      const result = await fail(V2_OUTPUT, null)
+      expect(result.reason).toContain('버전을 읽지 못해 1.x로 취급했습니다')
+      expect(result.reason).toContain('다시 실행')
+    })
+
+    it('첫 줄이 버전 모양이 아니면 그 줄을 보여 준다 — 길면 자른다', async () => {
+      const result = await fail(V2_OUTPUT, `my-fork build 7 ${'x'.repeat(200)}\n둘째 줄`)
+      expect(result.reason).toContain('my-fork build 7')
+      expect(result.reason).not.toContain('둘째 줄')
+      expect(result.reason).not.toContain('x'.repeat(100))
+    })
+
+    it('지금은 2.x로 읽히면 처음에 못 읽은 것이라고 말한다', async () => {
+      const result = await fail(V2_OUTPUT, 'opencode v2.3.2\n')
+      expect(result.reason).toContain('2.3.2')
+      expect(result.reason).toContain('다시 실행')
+    })
+
+    it('1.x로 읽혔으면 그 버전을 말한다', async () => {
+      const result = await fail(JSON.stringify({}), '1.18.30')
+      expect(result.reason).toContain('읽은 버전은 1.18.30')
+    })
+
+    it('다른 실패(ask·일부 키)에는 버전을 묻지 않는다', async () => {
+      const read = vi.fn(async () => '1.18.30')
+      await opencodeAdapter.verifyRunnable(input, probeReturning({ ...SENT, bash: 'ask' }), undefined, read)
+      await opencodeAdapter.verifyRunnable(input, probeReturning({ ...SENT, bash: 'allow' }), undefined, read)
+      await opencodeAdapter.verifyRunnable(input, probeReturning(SENT), undefined, read)
+      expect(read).not.toHaveBeenCalled()
+    })
+  })
+
   it('보낸 값과 다른 키가 있으면 거부하고 그 키를 말한다', async () => {
     const result = await opencodeAdapter.verifyRunnable(input, probeReturning({ ...SENT, bash: 'allow' }))
     expect(result.ok).toBe(false)

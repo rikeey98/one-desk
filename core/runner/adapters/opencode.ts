@@ -11,7 +11,7 @@ import { userProcessEnv } from '../userEnv'
 import { HOST_ENV } from '../../wsl/env'
 import { withLoopbackBypass } from './common'
 import {
-  createOpencodeV2Verifier, judgeV1Config, UNVERIFIABLE_NOTE, type OpencodeV2Verifier
+  createOpencodeV2Verifier, isWhollyUnapplied, judgeV1Config, UNVERIFIABLE_NOTE, type OpencodeV2Verifier
 } from './opencode.verify'
 import type { Permission } from '@shared/models'
 import { createAcpSession, type AcpCodec } from '../session/acpSession'
@@ -93,6 +93,30 @@ export function parseOpencodeVersion(
   const m = /^(?:opencode\s+)?v?((\d+)\.(\d+)\.(\d+))\b/i.exec(first)
   if (!m) return null
   return { version: m[1]!, major: Number(m[2]), minor: Number(m[3]), patch: Number(m[4]) }
+}
+
+/** 오류 문구에 싣는 `--version` 첫 줄의 상한 — 엉뚱한 실행 파일이 찍은 긴 줄이 문구를 덮지 않게 */
+const VERSION_LINE_MAX = 80
+
+/**
+ * 권한이 통째로 안 걸렸을 때 덧붙이는 **버전 사정**. 그 실패는 대개 방언을 잘못 짚은 것이고, 방언은 `--version`으로 정한다 —
+ * 못 읽으면 1.x로 취급한다(`UNREAD`). 그 사실이 문구에 없으면 사용자는 왜 1.x 방식으로 물었는지 알 길이 없다.
+ * `output`은 **지금 다시 읽은** 것이다(실행 파일 확인 때의 것이 아니다) — 그때 못 읽고 지금 읽히면 그렇게 말한다.
+ */
+export function versionNote(output: string | null): string {
+  if (output === null) {
+    return '`--version`이 5초 안에 답하지 않았거나 실패해 버전을 읽지 못해 1.x로 취급했습니다. 일시적인 것이면 다시 실행하면 됩니다.'
+  }
+  const parsed = parseOpencodeVersion(output)
+  if (!parsed) {
+    const first = output.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== '') ?? ''
+    const shown = first.length > VERSION_LINE_MAX ? `${first.slice(0, VERSION_LINE_MAX)}…` : first
+    return `\`--version\`의 첫 줄이 버전 모양이 아니라 버전을 읽지 못해 1.x로 취급했습니다: "${shown}"`
+  }
+  if (parsed.major !== 1) {
+    return `지금은 버전이 ${parsed.version}로 읽힙니다 — 실행 파일을 확인할 때는 읽지 못해 1.x로 취급했습니다. 다시 실행하세요.`
+  }
+  return `읽은 버전은 ${parsed.version}입니다.`
 }
 
 /** `min`보다 낮은가 — major·minor·patch를 차례로 비교한다 */
@@ -387,7 +411,8 @@ export const opencodeAdapter = {
   async verifyRunnable(
     input: VerifyRunnableInput,
     probe: ConfigProbe = defaultProbe,
-    v2: OpencodeV2Verifier = defaultV2Verifier
+    v2: OpencodeV2Verifier = defaultV2Verifier,
+    readVer: VersionReader = readVersion
   ): Promise<PreflightResult> {
     if (input.dialect === null) return { ok: false, reason: NO_DIALECT }
     // 실제로 실행에 쓸 환경변수를 그대로 실어야 검사가 의미를 갖는다 — 세션의 명령(`opencodeAcpCommand`)과 같은 함수다.
@@ -408,7 +433,11 @@ export const opencodeAdapter = {
     }
     // **긍정 확인이다** (opencode-v2 spec §2-2·FR-9) — ask가 없는 것만으로는 통과하지 않는다. 버전을 못 읽어 2.x가 이 갈래로
     // 오면 출력이 배열이라 여기서 막힌다.
-    return judgeV1Config(raw, sent, input.cwd)
+    const judged = judgeV1Config(raw, sent, input.cwd)
+    if (!isWhollyUnapplied(judged)) return judged
+    // 방언을 잘못 짚은 모양이다 — 왜 1.x로 알았는지를 같이 말한다. 실패한 길에서만 한 번 더 띄운다.
+    const version = await readVer(input.executable).catch(() => null)
+    return { ok: false, reason: `${judged.reason} ${versionNote(version)}` }
   },
 
   /**
