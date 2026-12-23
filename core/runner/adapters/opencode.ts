@@ -84,13 +84,17 @@ const VERSION_TIMEOUT_MS = 5_000
  * `--version` 출력의 **첫 줄**에서 버전을 읽는다. 1.x는 `1.18.30`만 찍는다(실측) —
  * 앞에 `opencode `나 `v`가 붙는 변형까지만 받아 준다. 첫 줄이 버전이 아니면 null이다:
  * 오류 문구나 도움말 뒤쪽의 숫자를 버전으로 오인하면 멀쩡한 설치본을 막는다.
+ *
+ * **포크의 배포판도 읽는다** — 사내 판은 `opencode-onprem v2.3.0-onprem-v0.1.2`를 찍는다(실제 출력). 이름은 `opencode`로
+ * 시작하는 한 낱말까지 받고(아무 낱말이나 받으면 `error 2.0.18`이 버전이 된다), 버전 뒤의 꼬리는 버린다 — 지원 범위와 방언은
+ * 포크가 올라탄 원본 버전으로 정한다. 못 읽으면 2.x가 1.x 방식으로 떠 실행 직전 확인에 막힌다.
  */
 export function parseOpencodeVersion(
   output: string
 ): { version: string; major: number; minor: number; patch: number } | null {
   const first = output.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== '')
   if (!first) return null
-  const m = /^(?:opencode\s+)?v?((\d+)\.(\d+)\.(\d+))\b/i.exec(first)
+  const m = /^(?:opencode[\w.-]*\s+)?v?((\d+)\.(\d+)\.(\d+))\b/i.exec(first)
   if (!m) return null
   return { version: m[1]!, major: Number(m[2]), minor: Number(m[3]), patch: Number(m[4]) }
 }

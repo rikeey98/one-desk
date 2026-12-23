@@ -38,7 +38,10 @@ describe('parseOpencodeVersion', () => {
     ['2.0.18', 2],
     ['opencode 2.0.18\n', 2],
     ['v1.18.27', 1],
-    ['\n  1.18.27  \n', 1]
+    ['\n  1.18.27  \n', 1],
+    // 사내 포크의 배포판 — 이름이 다르고 버전 뒤에 꼬리가 붙는다 (실제 출력)
+    ['opencode-onprem v2.3.0-onprem-v0.1.2\n', 2],
+    ['opencode_enterprise 2.3.2', 2]
   ])('%j에서 major %d를 읽는다', (output, major) => {
     expect(parseOpencodeVersion(output)?.major).toBe(major)
   })
@@ -47,9 +50,17 @@ describe('parseOpencodeVersion', () => {
     [''],
     ['error: unknown option --version'],
     ['{"type":"step_start","timestamp":1727000000000}'],
-    ['사용법: opencode [명령]']
+    ['사용법: opencode [명령]'],
+    // opencode로 시작하는 이름만 받는다 — 아무 낱말이나 받으면 오류 문구 속 숫자를 버전으로 읽는다
+    ['error 2.0.18'],
+    ['claude 2.1.330'],
+    ['opencode failed at 2.0.18']
   ])('버전으로 읽을 수 없는 출력 %j는 null이다', (output) => {
     expect(parseOpencodeVersion(output)).toBeNull()
+  })
+
+  it('포크의 꼬리는 버전에 넣지 않는다 — 비교는 원본 버전으로 한다', () => {
+    expect(parseOpencodeVersion('opencode-onprem v2.3.0-onprem-v0.1.2')).toEqual({ version: '2.3.0', major: 2, minor: 3, patch: 0 })
   })
 
   it('첫 줄만 본다 — 뒤 줄의 숫자를 버전으로 오인하지 않는다', () => {
