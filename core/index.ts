@@ -42,6 +42,13 @@ import { createDrawingRepository } from './db/repositories/drawing'
 import { createRunRepository } from './db/repositories/run'
 import { createProposalRepository } from './db/repositories/proposal'
 import { createProposalService } from './proposals/service'
+import { createDelegationRepository } from './db/repositories/delegation'
+import { createWorktreeRepository } from './db/repositories/worktree'
+import { createWorktreeService } from './worktrees/service'
+import { runSetup, setupEnv } from './worktrees/setup'
+import { guardDelegated } from './delegations/guard'
+import { createDelegationService } from './delegations/service'
+import { createDispatcher } from './delegations/dispatcher'
 import { createRunManager } from './runner/manager'
 import { createExecutionService } from './execution'
 import { claudeCodeAdapter } from './runner/adapters/claudeCode'
@@ -55,7 +62,7 @@ import { createConfigFiles } from './app/configFiles'
 import { listDistros } from './wsl/distros'
 import { folderStartOf } from './wsl/folderStart'
 import { isWslUnc, parseWslPath } from '@shared/wslPath'
-import { pathKey } from '@shared/repoPath'
+import { pathKey, repoOfCwd } from '@shared/repoPath'
 import { killGroup, killGroupSync, killSession, killSessionSync } from './wsl/kill'
 import { LAUNCHER_FILE } from './wsl/launch'
 import type { AgentDefaults } from './runner/agentPath'
@@ -68,9 +75,9 @@ import { createRunQueue } from './runner/queue'
 import { createMcpHost } from './mcp/host'
 import {
   notifyingIssues, notifyingMemos, notifyingAssets, notifyingRepos, notifyingWorkspaces,
-  announcingAssignedConversations, notifyingProposals, notifyingDrawings, notifyingSchedules, type Notify
+  announcingAssignedConversations, notifyingProposals, notifyingDrawings, notifyingSchedules, notifyingDelegations, type Notify
 } from './changes'
-import { lockHomeCreate, lockHomeWorkspace, type IsHome } from './homeGuard'
+import { HOME_LOCKED, lockHomeCreate, lockHomeWorkspace, type IsHome } from './homeGuard'
 import { createScheduleRepository } from './db/repositories/schedule'
 import { createScheduler } from './schedules/scheduler'
 import { presentContext, validateScheduleInput } from './schedules/input'
@@ -81,6 +88,7 @@ import type { RunEvent } from '@shared/events'
 import type {
   AcceptIssueProposal, AgentKind, AgentPaths, Drawing, InboxCounts, InboxDigest, Issue, ItemChange, Proposal, McpStatus, PlanUsage, QueueSnapshot, Repo, Run,
   Schedule, ScheduleFire, ScheduleFireView, ScheduleInput, SchedulePreview, ScheduleView,
+  DelegationModel, DelegationPolicy, DelegationPolicyInput, DelegationView, EndDelegationInput, EndDelegationResult, WorktreeChanges,
   CliTestInput, TerminalCreateInput, TerminalData, TerminalExit, TerminalOpenInput, TerminalTabInput, TerminalTabRef,
   TerminalShellSetting, Workspace
 } from '@shared/models'
@@ -190,15 +198,22 @@ export function createCore(opts: CoreOptions) {
   mkdirSync(homeCwd, { recursive: true })
   const workspaces = lockHomeWorkspace(notifyingWorkspaces(workspaceRows, notify), isHome)
   const runs = createRunRepository(db)
+  // 맡긴 이슈 (docs/sdlc/delegated-issues/). 감싼 것을 디스패처·가드가 받고, 닫기 흐름은 맨 저장소로 쓴다(FR-23).
+  // **MCP deps에는 넘기지 않는다** — workspace를 넘는 목록이고 agent가 스스로 맡기거나 거두면 안 된다(NFR-4).
+  const delegationRows = createDelegationRepository(db)
+  const delegations = notifyingDelegations(delegationRows, notify)
+  const worktreeRows = createWorktreeRepository(db)
   // 할당된 대화의 이슈 이름·삭제를 대화 화면이 곧바로 따라간다 (docs/sdlc/conversation-issue/ FR-26).
   // 알림이 던져도 쓰기는 이미 끝났다 — notify와 같이 삼킨다.
-  const issues = lockHomeCreate(announcingAssignedConversations(
+  // **맡긴 이슈의 가드가 그 위에 한 번 씌워진다** (delegated-issues FR-8) — IPC 표면과 MCP deps가 같은 것을 받아야 agent의
+  // `update_issue`도 시작한 맡김의 이슈를 완료로 못 바꾼다.
+  const issues = lockHomeCreate(guardDelegated(announcingAssignedConversations(
     notifyingIssues(createIssueRepository(db), notify),
     runs,
     (run) => {
       try { emitter.emit(RUN_UPDATE, run) } catch (err) { onError('대화 갱신 알림 실패', err) }
     }
-  ), 'create', isHome)
+  ), { delegations, worktrees: worktreeRows }), 'create', isHome)
   const memos = lockHomeCreate(notifyingMemos(createMemoRepository(db), notify), 'create', isHome)
   // repo의 그림 (docs/sdlc/drawings/ FR-4·FR-6). IPC 표면만 받는다 — MCP deps에는 넘기지 않는다: agent는 그림을 못 본다(intent 결정 4)
   const drawings = notifyingDrawings(createDrawingRepository(db), notify)
@@ -291,7 +306,8 @@ export function createCore(opts: CoreOptions) {
    * repo의 `agentEnv`. 실행 서비스의 `envOfCwd`와 같은 판정이다(둘 다 `envOfRepo`). 등록된 repo가 아니면 host.
    */
   const envOfCwd = (workspaceId: string, cwd: string): ProcessEnvSpec => {
-    const found = repos.list(workspaceId).find((r) => r.path === cwd)
+    // 화면·실행 서비스와 같은 `repoOfCwd`다 — 맡긴 이슈의 worktree도 그 repo의 환경이다 (delegated-issues FR-10)
+    const found = repoOfCwd(cwd, repos.list(workspaceId))
     return found ? envOfRepo(found) : HOST_ENV
   }
 
@@ -459,8 +475,14 @@ export function createCore(opts: CoreOptions) {
 
   const queue = createRunQueue({
     limit: settings.concurrencyLimit(),
-    onChange: (snapshot) => emitter.emit(QUEUE_UPDATE, snapshot)
+    onChange: (snapshot) => {
+      emitter.emit(QUEUE_UPDATE, snapshot)
+      // 슬롯이 비었을 수 있다 — 기다리던 맡김을 꺼낸다 (delegated-issues FR-24)
+      kickDispatcher()
+    }
   })
+  /** 디스패처는 실행 서비스 뒤에 만들어진다 — 그 전의 큐 변화는 아무것도 하지 않는다 */
+  let kickDispatcher: () => void = () => {}
 
   let planUsage: PlanUsage | null = null
   // 돌고 있는 턴의 지금 도는 도구·마지막 텍스트 — 홈이 묻는다(docs/sdlc/home/ §6-1). **메모리뿐이다** — planUsage와 같은 모양.
@@ -484,10 +506,13 @@ export function createCore(opts: CoreOptions) {
     sessionIdleMs: () => settings.sessionIdleMinutes() * 60_000
   })
 
-  /** 그 경로를 작업 디렉토리로 떠 있는 agent 프로세스를 내린다 — repo를 지웠거나 경로·실행 환경을 바꿨다 (agent-sessions FR-9의 4) */
-  const retireSessionsAt = (path: string): void => {
-    const key = pathKey(path)
-    manager.retireCwd((cwd) => pathKey(cwd) === key)
+  /**
+   * 그 repo의 폴더를 작업 디렉토리로 떠 있는 agent 프로세스를 내린다 — repo를 지웠거나 경로·실행 환경을 바꿨다 (agent-sessions FR-9의 4).
+   * **그 repo에서 가른 worktree에서 도는 것도 같이다** (delegated-issues FR-10) — 넘기는 행은 바꾸기 **전**의 것이다.
+   */
+  const retireSessionsOf = (target: Pick<Repo, 'path' | 'worktreePaths'>): void => {
+    const keys = new Set([target.path, ...target.worktreePaths].map(pathKey))
+    manager.retireCwd((cwd) => keys.has(pathKey(cwd)))
   }
 
   /**
@@ -564,6 +589,11 @@ export function createCore(opts: CoreOptions) {
       emitter.emit(RUN_UPDATE, run)
       // 종료·취소·확인 표시가 전부 이 경로를 지난다.
       emitInbox()
+      // 맡긴 이슈의 단계는 그 대화의 턴에서 파생한다 (delegated-issues FR-4) — 턴이 바뀌면 맡김도 바뀐 것이다. run push는 앱 창에만
+      // 가므로 바뀜 알림으로 낸다: 패널 창의 이슈 상세도 띠를 다시 읽는다. 사람이 이어 보낸 턴도 같은 대화라 같이 알린다.
+      try {
+        if (delegationRows.ofConversation(run.rootRunId ?? run.id)) notify({ workspaceId: run.workspaceId, kind: 'delegation' })
+      } catch (err) { onError('맡김 갱신 알림 실패', err) }
       // 끝난 run이면 그 workspace를 다시 훑는다. agent가 실행 중에 만든 skill 파일이
       // 새로고침 없이 목록에 뜬다. 확인함/보관 같은 후속 갱신으로는 돌지 않는다.
       if (run.endedAt !== null) {
@@ -571,6 +601,11 @@ export function createCore(opts: CoreOptions) {
         dropRun(live, run.id)
         // 정기 실행이 낸 run이면 연속 실패를 판정한다 (scheduled-runs FR-20). 던져도 run의 알림은 계속한다
         try { scheduler.onRunFinished(run) } catch (err) { onError('정기 실행의 결과 판정 실패', err) }
+        // 맡긴 이슈의 첫 턴이면 연속 실패를 판정하고, 빈 슬롯으로 다음 맡김을 꺼낸다 (delegated-issues FR-24·31)
+        try {
+          dispatcher.onRunFinished(run)
+          dispatcher.kick()
+        } catch (err) { onError('맡긴 이슈의 결과 판정 실패', err) }
         void assetService.scanWorkspace(run.workspaceId)
           .catch((err: unknown) => onError('run 후 asset 재스캔 실패', err))
       }
@@ -592,6 +627,80 @@ export function createCore(opts: CoreOptions) {
     onError
   })
   scheduler.start()
+
+  /**
+   * 맡긴 이슈 (docs/sdlc/delegated-issues/). worktree는 git을 한 자리(`core/git/run.ts`)로 부르고, 닫기 흐름은 맨 저장소로 쓴 뒤
+   * 한 번 알린다. **디스패처는 `runs.reapStale()`과 스케줄러 뒤에 만든다** (FR-30) — 앞이면 지난 실행의 running 행을 "도는 턴"으로
+   * 세어 꺼내지 않는다. 만들기 직전에 준비 도중 꺼진 맡김을 기다림으로 되돌린다(`ensure`가 멱등이라 다시 돌아도 된다).
+   */
+  const worktreeService = createWorktreeService({
+    worktrees: worktreeRows,
+    now: () => Date.now(),
+    // `Repo.worktreePaths`가 바뀌었다 — 렌더러가 repo 목록을 다시 읽어야 그 대화가 `기타`에서 올라온다 (FR-7)
+    onOpened: (workspaceId) => notify({ workspaceId, kind: 'repo' })
+  })
+  const delegationService = createDelegationService({
+    db,
+    delegations: delegationRows,
+    worktrees: worktreeRows,
+    issues: createIssueRepository(db),
+    repos,
+    runs,
+    git: worktreeService,
+    envOfRepo,
+    retireAndWait: (conversationId) => manager.retireAndWait(conversationId),
+    hasModel: () => settings.delegationModel() !== null,
+    queueLimit: () => queue.snapshot().limit,
+    notify,
+    onEnded: ({ conversationId }) => {
+      if (conversationId !== null) {
+        try { emitter.emit(RUN_UPDATE, runs.get(conversationId)) } catch (err) { onError('대화 갱신 알림 실패', err) }
+      }
+      emitInbox()
+    },
+    now: () => Date.now(),
+    platform: process.platform
+  })
+  delegations.requeuePreparing(Date.now())
+  const dispatcher = createDispatcher({
+    delegations,
+    issues,
+    repos,
+    runs,
+    git: worktreeService,
+    runSetup: (command, target) => runSetup(command, { cwd: target.worktreePath, env: setupEnv(process.env, target) }),
+    execution,
+    queue,
+    model: () => settings.delegationModel(),
+    now: () => Date.now(),
+    platform: process.platform,
+    ...(opts.scheduleTickMs !== undefined ? { tickMs: opts.scheduleTickMs } : {}),
+    onError
+  })
+  kickDispatcher = () => dispatcher.kick()
+  dispatcher.start()
+
+  /** 살아 있는 worktree의 주인은 지울 수 없다 (FR-21). 준비 중인 맡김이 있으면 그 worktree가 곧 생긴다 — 같이 막는다 */
+  function assertNoLiveWorktrees(workspaceId: string, count: number, message: (n: number) => string): void {
+    if (delegations.list(workspaceId).some((d) => d.stage === 'preparing')) {
+      throw new Error('맡긴 이슈를 준비하는 중입니다. 잠시 뒤에 다시 해 주세요')
+    }
+    if (count > 0) throw new Error(message(count))
+  }
+  const repoWorktreesMessage = (n: number) => `이 repo에 맡긴 이슈의 worktree가 ${n}개 있습니다 — 먼저 닫거나 거두세요`
+
+  /** 폴더를 VS Code **새 창**으로 연다. CLI를 못 찾으면 URL을 돌려준다 — 여는 것은 electron의 `shell`이다 */
+  async function openFolderInEditor(path: string): Promise<{ fallbackUrl: string | null }> {
+    const exe = await findVscodeExecutable()
+    if (!exe) return { fallbackUrl: vscodeFolderUrl(path) }
+
+    // detached + unref: VS Code가 앱보다 오래 살아야 하고, 앱이 그 프로세스를
+    // 기다리지 않아야 한다. stdio를 열어두면 파이프가 차면서 VS Code가 멈춘다.
+    const child = spawn(exe, newWindowArgs(path), { detached: true, stdio: 'ignore' })
+    child.on('error', (err) => onError('VS Code를 띄우지 못했습니다', err))
+    child.unref()
+    return { fallbackUrl: null }
+  }
 
   /** 정기 실행 + 화면이 보일 것 (FR-24) */
   function scheduleView(s: Schedule): ScheduleView {
@@ -655,7 +764,8 @@ export function createCore(opts: CoreOptions) {
       runs: (workspaceId) => runs.list(workspaceId),
       inbox: () => runs.inbox(),
       live: (runId) => live.get(runId) ?? null,
-      queue: () => queue.snapshot()
+      queue: () => queue.snapshot(),
+      delegations: () => delegationService.list(null)
     }
   }
 
@@ -683,6 +793,8 @@ export function createCore(opts: CoreOptions) {
        * run 행도 cascade로 사라지므로, 지울 로그 폴더의 id를 먼저 받아 둔다.
        */
       remove(id: string) {
+        assertNoLiveWorktrees(id, worktreeRows.liveCountOfWorkspace(id),
+          (n) => `맡긴 이슈 ${n}건의 worktree가 남아 있습니다 — 먼저 닫거나 거두세요`)
         const owned = repos.list(id)
         const ownedRuns = runs.list(id)
         const runIds = ownedRuns.map((run) => run.id)
@@ -815,11 +927,12 @@ export function createCore(opts: CoreOptions) {
       remove(id: string) {
         let removed: Repo | null = null
         try { removed = repos.get(id) } catch (err) { if (!(err instanceof NotFoundError)) throw err }
+        if (removed) assertNoLiveWorktrees(removed.workspaceId, worktreeRows.liveCountOfRepo(id), repoWorktreesMessage)
         const workspaceId = removed?.workspaceId ?? null
         const result = repos.remove(id)
         terminal.killRepo(id)
         // 그 폴더에서 떠 있는 agent 프로세스도 내린다 — 남으면 지운 repo의 폴더를 붙잡는다 (agent-sessions FR-9의 4)
-        if (removed) retireSessionsAt(removed.path)
+        if (removed) retireSessionsOf(removed)
         // 그 repo를 쓰던 정기 실행을 끈다 — 지우지 않는다 (scheduled-runs FR-21). 외래키가 repo_id를 null로 만들었다
         if (workspaceId !== null) schedules.disableMissingRepo(workspaceId)
         return result
@@ -837,17 +950,8 @@ export function createCore(opts: CoreOptions) {
        * 버튼이 고장난 것처럼 보인다. 기존 창에 열리더라도 열리는 편이 낫다.
        * 그 URL을 여는 것은 electron의 `shell`이라 여기서 하지 않고 돌려준다.
        */
-      async openInEditor(id: string): Promise<{ fallbackUrl: string | null }> {
-        const { path } = repos.get(id)
-        const exe = await findVscodeExecutable()
-        if (!exe) return { fallbackUrl: vscodeFolderUrl(path) }
-
-        // detached + unref: VS Code가 앱보다 오래 살아야 하고, 앱이 그 프로세스를
-        // 기다리지 않아야 한다. stdio를 열어두면 파이프가 차면서 VS Code가 멈춘다.
-        const child = spawn(exe, newWindowArgs(path), { detached: true, stdio: 'ignore' })
-        child.on('error', (err) => onError('VS Code를 띄우지 못했습니다', err))
-        child.unref()
-        return { fallbackUrl: null }
+      openInEditor(id: string): Promise<{ fallbackUrl: string | null }> {
+        return openFolderInEditor(repos.get(id).path)
       },
       async create(input: Parameters<typeof repos.create>[0]) {
         assertWslRepo(input.agentEnv, input.path)
@@ -877,6 +981,10 @@ export function createCore(opts: CoreOptions) {
        */
       async update(input: UpdateRepoInput) {
         const before = repos.get(input.id)
+        // WSL로 바꾸면 그 worktree에서 돌던 대화가 다른 환경으로 뜬다 — 맡긴 이슈는 host repo만이다 (delegated-issues FR-21)
+        if (input.agentEnv === 'wsl' && before.agentEnv !== 'wsl') {
+          assertNoLiveWorktrees(before.workspaceId, worktreeRows.liveCountOfRepo(before.id), repoWorktreesMessage)
+        }
         // 존재 검사는 경로를 **바꿀 때**다 — 같은 경로를 다시 보내는 저장(실행 환경만 바꾸는 것)이 드라이브를 뺀 날 막히면 안 된다.
         if (input.path !== undefined && input.path.trim() !== before.path) assertRepoPath(input.path.trim())
         assertWslRepo(input.agentEnv ?? before.agentEnv, (input.path ?? before.path).trim())
@@ -889,10 +997,18 @@ export function createCore(opts: CoreOptions) {
         }
         // 옛 경로·옛 환경에서 떠 있는 agent 프로세스를 내린다 — 다음 턴은 새 자리에서 새로 뜬다 (agent-sessions FR-9의 4).
         // 서명(cwd·실행 환경)이 달라 어차피 다시 뜨지만, 그 대화에 다음 턴이 없으면 옛 폴더를 유지 시간만큼 붙잡는다
-        if (updated.agentEnv !== before.agentEnv || updated.path !== before.path) retireSessionsAt(before.path)
+        if (updated.agentEnv !== before.agentEnv || updated.path !== before.path) retireSessionsOf(before)
         if (updated.path !== before.path) {
           // 옛 경로에서 계속 돌면 칸의 repo와 셸의 디렉토리가 갈린다 (terminal-spec FR-10)
           terminal.killRepo(updated.id)
+          // worktree의 `.git`이 옛 repo 폴더를 가리킨다 — 옮긴 repo에서 고친다. 폴더는 만든 자리에 남는다 (delegated-issues FR-22)
+          if (worktreeRows.liveCountOfRepo(updated.id) > 0) {
+            try {
+              if (!await worktreeService.repair(updated)) onError('worktree를 고치지 못했습니다', new Error(updated.path))
+            } catch (err) {
+              onError('worktree를 고치지 못했습니다', err)
+            }
+          }
           // 등록 때와 같은 이유로 기다린다. 실패가 갱신을 무르지는 않는다.
           try {
             await assetService.scanRepo(updated.workspaceId, updated.id)
@@ -983,6 +1099,50 @@ export function createCore(opts: CoreOptions) {
       async setGlobalRoots(roots: GlobalRoots) {
         const saved = settings.setGlobalRoots(roots)
         await assetService.scanAll()
+        return saved
+      },
+
+      /** 맡긴 이슈를 돌리는 모델 (delegated-issues FR-32). 정하면 기다리던 맡김이 곧바로 나간다 */
+      delegationModel: () => settings.delegationModel(),
+      setDelegationModel(value: DelegationModel | null): DelegationModel | null {
+        const saved = settings.setDelegationModel(value)
+        dispatcher.kick()
+        return saved
+      }
+    },
+
+    /**
+     * 맡긴 이슈 (docs/sdlc/delegated-issues/ FR-35). 렌더러는 **이슈 id만** 넘긴다 — 경로도 명령도 넘기지 못한다.
+     * 꺼내는 것은 디스패처이고 여기는 사람이 누른 것뿐이다. 넷(`create`·`retry`·`setPolicy`·자동 모델 저장)이 디스패처를 깨운다.
+     */
+    delegations: {
+      list: (workspaceId: string | null): DelegationView[] => delegationService.list(workspaceId),
+      async create(issueId: string): Promise<DelegationView> {
+        const view = await delegationService.create(issueId)
+        dispatcher.kick()
+        return view
+      },
+      end: (issueId: string, input: EndDelegationInput): Promise<EndDelegationResult> => delegationService.end(issueId, input),
+      retry(issueId: string): DelegationView {
+        const view = delegationService.retry(issueId)
+        dispatcher.kick()
+        return view
+      },
+      changes: (issueId: string): Promise<WorktreeChanges | null> => delegationService.changes(issueId),
+      /** 그 맡김의 worktree를 편집기로 연다 — `repos.openInEditor`와 같은 길 */
+      openInEditor(issueId: string): Promise<{ fallbackUrl: string | null }> {
+        const worktree = delegationService.worktreeOf(issueId)
+        if (!worktree) throw new Error('이 맡김에는 worktree가 없습니다')
+        return openFolderInEditor(worktree.path)
+      },
+      policy(workspaceId: string): DelegationPolicy {
+        return delegations.policy(workspaceId)
+      },
+      setPolicy(workspaceId: string, input: DelegationPolicyInput): DelegationPolicy {
+        if (isHome(workspaceId)) throw new Error(HOME_LOCKED)
+        // 없는 workspace면 외래키가 던진다
+        const saved = delegations.setPolicy(workspaceId, input, Date.now())
+        dispatcher.kick()
         return saved
       }
     },
@@ -1331,6 +1491,8 @@ export function createCore(opts: CoreOptions) {
     shutdown(): void {
       // 맨 먼저 — 종료 중에 새 run을 띄우지 않는다 (scheduled-runs FR-14)
       scheduler.stop()
+      // 새로 꺼내지 않고, 떠 있는 준비 명령을 돌아오기 전에 트리째 끝낸다 (delegated-issues FR-30)
+      dispatcher.stop()
       summaries.stop()
       manager.cancelAll()
       // 셸과 셸이 띄운 프로세스(dev 서버)도 트리째, 기다려서 끝낸다 (terminal-spec FR-9)

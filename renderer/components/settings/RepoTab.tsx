@@ -10,6 +10,8 @@ export interface RepoDraft {
   description: string
   /** claude 실행 환경 (docs/sdlc/wsl-support/ FR-5) */
   agentEnv: AgentEnv
+  /** 맡긴 이슈의 worktree를 만든 뒤 돌릴 명령 (docs/sdlc/delegated-issues/ FR-34). 빈 글은 "없음"이다 */
+  setupCommand: string
 }
 
 /**
@@ -98,6 +100,28 @@ export function RepoTab({ repos, drafts, errors, busyId, wsl, onChange, onSave, 
             {/* claude 실행 환경 (docs/sdlc/wsl-support/ FR-6). Windows에서만 — 다른 OS에서는 저장도 거부된다(FR-4). */}
             {wsl?.supported && (
               <AgentEnvField repo={r} draft={draft} distros={wsl.distros} onChange={(agentEnv) => onChange(r.id, { agentEnv })} />
+            )}
+            {/* worktree 준비 명령 (docs/sdlc/delegated-issues/ FR-34). WSL repo는 맡길 수 없어 칸이 없다 —
+                실행 환경을 WSL로 고치는 중이어도 마찬가지다(저장하면 쓸 일이 없는 값이다). */}
+            {r.agentEnv !== 'wsl' && draft.agentEnv !== 'wsl' && (
+              <>
+                <label className="settings-field">
+                  worktree 준비 명령
+                  <input
+                    aria-label={`${r.name} worktree 준비 명령`}
+                    className="path-text"
+                    value={draft.setupCommand}
+                    placeholder="예: pnpm install --frozen-lockfile"
+                    onChange={(e) => onChange(r.id, { setupCommand: e.target.value })}
+                  />
+                </label>
+                <p className="settings-hint">
+                  맡긴 이슈의 worktree를 새로 만든 직후, 그 폴더에서 셸로 한 번 돌립니다. worktree에는 node_modules 같은
+                  무시된 파일이 없어, 의존성을 깔아야 테스트가 도는 repo에서 씁니다. 실패하면 그 맡김은 막힘이 됩니다.
+                  명령은 <span className="path-text">ONE_DESK_REPO_PATH</span> · <span className="path-text">ONE_DESK_WORKTREE_PATH</span> ·{' '}
+                  <span className="path-text">ONE_DESK_ISSUE_ID</span>를 환경 변수로 받습니다.
+                </p>
+              </>
             )}
             <button
               type="button"

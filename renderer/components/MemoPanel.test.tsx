@@ -64,7 +64,7 @@ describe('MemoPanel 목록 줄', () => {
   it('제목 아래에 본문 미리보기와 repo·날짜가 선다 — 본문이 없으면 미리보기 줄이 없다', async () => {
     const repos: Repo[] = [{
       id: 'r1', workspaceId: 'ws', name: 'api', path: '/tmp/r1',
-      description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0
+      description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0
     }]
     const at = new Date(new Date().getFullYear(), 10, 24).getTime()
     renderPanel([

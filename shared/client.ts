@@ -22,6 +22,9 @@ import type {
 } from './models'
 import type { Proposal, AcceptIssueProposal } from './models'
 import type {
+  DelegationModel, DelegationPolicy, DelegationPolicyInput, DelegationView, EndDelegationInput, EndDelegationResult, WorktreeChanges
+} from './models'
+import type {
   Drawing, DrawingSummary, DrawingListQuery, CreateDrawingInput, SaveSceneInput, SaveSceneResult
 } from './models'
 import type { RunEvent } from './events'
@@ -180,6 +183,27 @@ export interface OneDeskClient {
     /** 다음 세 시각 또는 저장할 때와 같은 오류(FR-9). 렌더러는 계산하지 않는다 */
     preview(trigger: ScheduleTrigger, timeZone: string): Promise<SchedulePreview>
   }
+  /**
+   * 맡긴 이슈 (`docs/sdlc/delegated-issues/` FR-35). **이슈 id만 넘긴다** — 경로도 명령도 넘기지 못한다. 꺼내서 돌리는 것은 앱이고
+   * 여기는 사람이 누른 것뿐이다. MCP에는 없다.
+   */
+  delegations: {
+    /** workspace의 맡김, 맡긴 순. null이면 전부(홈 · 인박스) */
+    list(workspaceId: string | null): Promise<DelegationView[]>
+    /** 맡길 수 없으면 까닭을 던진다 — 화면은 미리 막지 않고 그 글을 보인다 */
+    create(issueId: string): Promise<DelegationView>
+    /** 닫기(`complete`)와 거두기. 커밋 안 한 변경이 있으면 쓰지 않고 `dirty`를 돌려준다 — `changes`를 정해 다시 부른다 */
+    end(issueId: string, input: EndDelegationInput): Promise<EndDelegationResult>
+    /** 시작하기 전에 막힌 것만 — 시작한 뒤의 실패는 그 대화의 다시 보내기다 */
+    retry(issueId: string): Promise<DelegationView>
+    /** base 대비 worktree의 변경. worktree가 없으면 null */
+    changes(issueId: string): Promise<WorktreeChanges | null>
+    /** 그 맡김의 worktree를 편집기 새 창으로 */
+    openInEditor(issueId: string): Promise<void>
+    policy(workspaceId: string): Promise<DelegationPolicy>
+    /** 둘을 전부 받는다 — 부분 갱신 없음 */
+    setPolicy(workspaceId: string, input: DelegationPolicyInput): Promise<DelegationPolicy>
+  }
   assets: {
     list(query: ListAssetQuery): Promise<Asset[]>
     createAuthored(input: CreateAuthoredAssetInput): Promise<Asset>
@@ -245,6 +269,10 @@ export interface OneDeskClient {
     summaryModel(): Promise<string>
     /** 비우면 기본값으로 돌아간다. 저장된 값을 돌려준다 */
     setSummaryModel(model: string): Promise<string>
+    /** 맡긴 이슈를 돌리는 모델 (docs/sdlc/delegated-issues/ FR-32). 정하지 않았으면 null — 그동안 아무것도 꺼내지 않는다 */
+    delegationModel(): Promise<DelegationModel | null>
+    /** 셋을 한 번에 받는다. 모델이 비면 던진다. null이면 지운다 */
+    setDelegationModel(value: DelegationModel | null): Promise<DelegationModel | null>
     /** WSL 안의 claude 경로 (docs/sdlc/wsl-support/ FR-12) — Linux 경로, null이면 WSL의 PATH에서 찾는다 */
     wslClaudePath(): Promise<string | null>
     setWslClaudePath(path: string | null): Promise<string | null>

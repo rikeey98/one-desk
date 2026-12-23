@@ -25,8 +25,19 @@ export function pathKey(path: string): string {
 
 /**
  * 작업 디렉토리 경로와 같은 등록 repo — 없으면 null. **경로로 repo를 찾는 자리는 이것 하나다.**
+ *
+ * 맡긴 이슈의 worktree 경로도 그 repo다 (`docs/sdlc/delegated-issues/` spec FR-9) — 치운 worktree의 경로까지. 등록된 경로가 먼저다:
+ * worktree 폴더를 따로 repo로 등록해 두었으면 그 등록이 이긴다.
  */
-export function repoOfCwd<R extends Pick<Repo, 'path'>>(cwd: string, repos: readonly R[]): R | null {
+export function repoOfCwd<R extends Pick<Repo, 'path' | 'worktreePaths'>>(cwd: string, repos: readonly R[]): R | null {
   const key = pathKey(cwd)
-  return repos.find((r) => pathKey(r.path) === key) ?? null
+  return repos.find((r) => pathKey(r.path) === key)
+    ?? repos.find((r) => r.worktreePaths.some((p) => pathKey(p) === key))
+    ?? null
+}
+
+/** 그 경로가 repo 폴더가 아니라 그 repo의 worktree인가 — 코드 칸·터미널이 "칸은 repo 폴더를 보입니다"를 말한다 (spec FR-43) */
+export function isWorktreeCwd(cwd: string, repo: Pick<Repo, 'path' | 'worktreePaths'>): boolean {
+  const key = pathKey(cwd)
+  return pathKey(repo.path) !== key && repo.worktreePaths.some((p) => pathKey(p) === key)
 }

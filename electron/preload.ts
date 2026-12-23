@@ -4,7 +4,7 @@ import type { OneDeskClient, Unsubscribe } from '@shared/client'
 import type { Workspace, Repo, Issue, Memo, Run, QueueSnapshot, InboxCounts, InboxDigest, McpStatus, PlanUsage, ItemChange, IssueUpdateResult, MemoUpdateResult, Asset, AssetUpdateResult, GlobalRoots, AgentPaths, CommandListResult, AgentStatuses, AgentProbes, AgentModelChoices, AppInfo, ConfigFile, AssetBody, FileSearchResult, ReportData, HomeSummary, FileTreeResult, FileOpenResult, FileSaveResult, FileProbeResult, TerminalSession, TerminalTab, TerminalShellOption, TerminalData, TerminalExit, TerminalShellSetting, WslDistros } from '@shared/models'
 import type { RunEvent } from '@shared/events'
 import type { IntegrationProgress } from '@shared/models'
-import type { HomeConversationPlace, Proposal, Drawing, DrawingSummary, SaveSceneResult, ScheduleFireView, SchedulePreview, ScheduleView } from '@shared/models'
+import type { HomeConversationPlace, Proposal, Drawing, DrawingSummary, SaveSceneResult, ScheduleFireView, SchedulePreview, ScheduleView, DelegationModel, DelegationPolicy, DelegationView, EndDelegationResult, WorktreeChanges } from '@shared/models'
 
 /**
  * ipcRenderer.invoke가 실패하면 Electron이 오류를
@@ -92,6 +92,16 @@ const client: OneDeskClient = {
     fires: (id) => call<ScheduleFireView[]>(CHANNELS.schedulesFires, id),
     preview: (trigger, timeZone) => call<SchedulePreview>(CHANNELS.schedulesPreview, trigger, timeZone)
   },
+  delegations: {
+    list: (workspaceId) => call<DelegationView[]>(CHANNELS.delegationsList, workspaceId),
+    create: (issueId) => call<DelegationView>(CHANNELS.delegationsCreate, issueId),
+    end: (issueId, input) => call<EndDelegationResult>(CHANNELS.delegationsEnd, issueId, input),
+    retry: (issueId) => call<DelegationView>(CHANNELS.delegationsRetry, issueId),
+    changes: (issueId) => call<WorktreeChanges | null>(CHANNELS.delegationsChanges, issueId),
+    openInEditor: (issueId) => call<void>(CHANNELS.delegationsOpenInEditor, issueId),
+    policy: (workspaceId) => call<DelegationPolicy>(CHANNELS.delegationsPolicy, workspaceId),
+    setPolicy: (workspaceId, input) => call<DelegationPolicy>(CHANNELS.delegationsSetPolicy, workspaceId, input)
+  },
   assets: {
     list: (query) => call<Asset[]>(CHANNELS.assetsList, query),
     createAuthored: (input) => call<Asset>(CHANNELS.assetsCreateAuthored, input),
@@ -126,7 +136,9 @@ const client: OneDeskClient = {
     sessionIdleMinutes: () => call<number>(CHANNELS.settingsGetSessionIdleMinutes),
     setSessionIdleMinutes: (minutes) => call<number>(CHANNELS.settingsSetSessionIdleMinutes, minutes),
     summaryModel: () => call<string>(CHANNELS.settingsGetSummaryModel),
-    setSummaryModel: (model) => call<string>(CHANNELS.settingsSetSummaryModel, model)
+    setSummaryModel: (model) => call<string>(CHANNELS.settingsSetSummaryModel, model),
+    delegationModel: () => call<DelegationModel | null>(CHANNELS.settingsGetDelegationModel),
+    setDelegationModel: (value) => call<DelegationModel | null>(CHANNELS.settingsSetDelegationModel, value)
   },
   wsl: {
     listDistros: () => call<WslDistros>(CHANNELS.wslListDistros)

@@ -1,13 +1,20 @@
 import { eq } from 'drizzle-orm'
 import type { Database } from '../open'
 import { appSetting } from '../schema'
-import { DEFAULT_SUMMARY_MODEL, SESSION_IDLE_MAX_MINUTES, type AgentPaths } from '@shared/models'
+import { DEFAULT_SUMMARY_MODEL, SESSION_IDLE_MAX_MINUTES, type AgentKind, type AgentPaths, type DelegationModel } from '@shared/models'
 
 /** 동시 실행 상한을 담는 키 */
 export const CONCURRENCY_LIMIT_KEY = 'run.concurrencyLimit'
 
 /** 설계 §6이 정한 기본 상한 */
 export const DEFAULT_CONCURRENCY_LIMIT = 3
+
+/** 맡긴 이슈를 돌리는 모델 — 셋을 한 번에 읽고 쓴다 (`docs/sdlc/delegated-issues/` spec FR-32) */
+export const DELEGATION_AGENT_KEY = 'delegation.agent'
+export const DELEGATION_MODEL_KEY = 'delegation.model'
+export const DELEGATION_EFFORT_KEY = 'delegation.effort'
+
+const AGENT_KINDS: readonly AgentKind[] = ['claude-code', 'opencode']
 
 /** 1 이상의 정수만 상한으로 받는다. */
 function isValidLimit(n: number): boolean {
@@ -214,6 +221,39 @@ export function createSettingRepository(db: Database, homeDir: string) {
       db.insert(appSetting).values({ key: TERMINAL_SHELL_KEY, value })
         .onConflictDoUpdate({ target: appSetting.key, set: { value } }).run()
       return this.terminalShell()
+    },
+
+    /**
+     * 맡긴 이슈를 돌리는 모델 (delegated-issues FR-32). 정하지 않았으면 null이고 그동안 아무것도 꺼내지 않는다.
+     * agent나 모델 가운데 하나라도 비었거나 망가졌으면 null이다 — 반쯤 읽은 값으로 유료 기본 모델이 도는 일이 없게.
+     */
+    delegationModel(): DelegationModel | null {
+      const agentKind = readPath(DELEGATION_AGENT_KEY)
+      const model = readPath(DELEGATION_MODEL_KEY)
+      if (model === null || !AGENT_KINDS.includes(agentKind as AgentKind)) return null
+      return { agentKind: agentKind as AgentKind, model, effort: readPath(DELEGATION_EFFORT_KEY) }
+    },
+
+    /**
+     * 셋을 함께 받는다 — 부분 갱신을 받지 않는다. null이면 지운다(자동 꺼내기가 멈춘다).
+     * **모델은 비울 수 없다** — "CLI의 기본 모델"로 맡기면 유료 모델이 사람이 보지 않는 동안 돈다.
+     */
+    setDelegationModel(value: DelegationModel | null): DelegationModel | null {
+      if (value !== null) {
+        if (!AGENT_KINDS.includes(value.agentKind)) throw new Error(`알 수 없는 agent입니다: ${String(value.agentKind)}`)
+        if (value.model.trim() === '') throw new Error('맡긴 이슈에 쓸 모델을 정해야 합니다')
+      }
+      db.transaction((tx) => {
+        for (const [key, raw] of [
+          [DELEGATION_AGENT_KEY, value?.agentKind ?? ''], [DELEGATION_MODEL_KEY, value?.model ?? ''],
+          [DELEGATION_EFFORT_KEY, value?.effort ?? '']
+        ] as const) {
+          const v = raw.trim()
+          tx.insert(appSetting).values({ key, value: v })
+            .onConflictDoUpdate({ target: appSetting.key, set: { value: v } }).run()
+        }
+      })
+      return this.delegationModel()
     }
   }
 }

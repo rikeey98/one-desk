@@ -52,6 +52,8 @@ export function useHome(active: boolean) {
   useItemChanged(active ? null : undefined, 'issue', refresh)
   useItemChanged(active ? null : undefined, 'workspace', refresh)
   useItemChanged(active ? null : undefined, 'repo', refresh)
+  // 맡긴 일의 수와 확인 대기·막힘 줄 (delegated-issues FR-41) — 그 대화의 턴이 바뀔 때도 core가 이 알림을 낸다
+  useItemChanged(active ? null : undefined, 'delegation', refresh)
 
   const hasRunning = (summary?.running.length ?? 0) > 0
   useEffect(() => {
@@ -85,6 +87,8 @@ export function useHomeCount(): number {
   }, [client, refresh])
 
   useItemChanged(null, 'issue', refresh)
+  // 확인 대기·막힌 맡김도 할 일 줄이다 — 배지 = 할 일 줄 수 (delegated-issues FR-41)
+  useItemChanged(null, 'delegation', refresh)
 
   return count
 }

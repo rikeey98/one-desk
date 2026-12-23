@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, eq, inArray } from 'drizzle-orm'
 import type { Database } from './db/open'
-import { issue, memo, repo, asset } from './db/schema'
+import { issue, memo, asset } from './db/schema'
 import { assemblePrompt, type AssetForPrompt } from './context/assemble'
 import { readAssetBody } from './assets/body'
 import type { FileService, ResolvedMentions } from './files/service'
@@ -17,6 +17,8 @@ import type { RunEventInit } from '@shared/events'
 import type { IntegrationProgress } from '@shared/models'
 import { issueToCarry, soleIssueOf } from '@shared/conversationIssue'
 import { envOfRepo, HOST_ENV, type ProcessEnvSpec } from './wsl/env'
+import { createRepoRepository } from './db/repositories/repo'
+import { repoOfCwd } from '@shared/repoPath'
 import { shouldProposeIssue } from './proposals/guide'
 import { proposalStateOf } from './db/repositories/proposal'
 
@@ -31,6 +33,11 @@ export interface InternalRunOptions {
   title?: string
   /** 정기 실행이 낸 턴 — 이슈화 안내를 붙이지 않는다 */
   fromSchedule?: boolean
+  /**
+   * 맡긴 이슈의 첫 턴 (`docs/sdlc/delegated-issues/` FR-27) — 끝나면 프로세스를 내린다. 사람이 보지 않는 턴 여럿이 놀며 메모리와
+   * worktree 폴더를 쥐고 있으면 안 된다. **IPC의 `runs.start`는 이 인자를 받지 않는다.**
+   */
+  fromDelegation?: boolean
 }
 
 /** 맥락에 그 이슈를 더한다 — 이미 있으면 그대로다(같은 항목이 run_context_item에 두 줄 생기면 안 된다, FR-11). */
@@ -41,7 +48,7 @@ function withIssue(context: ContextItemRef[], issueId: string | null): ContextIt
 }
 
 /** 실행 서비스가 manager에서 쓰는 부분. 로그를 지우는 것은 workspace 삭제의 일이다 */
-export type ExecutionManager = Omit<RunManager, 'removeLogs' | 'liveSessions' | 'retire' | 'retireCwd'>
+export type ExecutionManager = Omit<RunManager, 'removeLogs' | 'liveSessions' | 'retire' | 'retireAndWait' | 'retireCwd'>
 
 export interface ExecutionOptions {
   db: Database
@@ -434,10 +441,13 @@ export function createExecutionService(opts: ExecutionOptions) {
     })
   }
 
-  /** 작업 디렉토리와 경로가 같은 그 workspace의 repo. 등록된 경로가 아니면 null */
+  /**
+   * 작업 디렉토리의 repo — 그 workspace에 등록된 경로이거나 그 repo에서 가른 worktree다. 어느 쪽도 아니면 null.
+   * **화면·홈 요약과 같은 `repoOfCwd`다** (`docs/sdlc/delegated-issues/` spec FR-10) — 정확 일치로 따로 적으면 worktree에서 도는 턴만
+   * host 환경으로 뜨고 `@`가 아무것도 싣지 못한다.
+   */
   function cwdRepoOf(spec: Pick<LaunchSpec, 'workspaceId' | 'cwd'>) {
-    return opts.db.select().from(repo)
-      .where(and(eq(repo.workspaceId, spec.workspaceId), eq(repo.path, spec.cwd))).get() ?? null
+    return repoOfCwd(spec.cwd, createRepoRepository(opts.db).list(spec.workspaceId))
   }
 
   /**
@@ -455,7 +465,9 @@ export function createExecutionService(opts: ExecutionOptions) {
    */
   async function resolveFileMentions(spec: LaunchSpec): Promise<ResolvedMentions> {
     if (!opts.files) return { files: [], resolvedStarts: [] }
-    return opts.files.resolveMentions(cwdRepoOf(spec), spec.userPrompt)
+    // 목록과 파일은 **그 턴의 작업 디렉토리**에서 읽는다 — 맡긴 이슈의 턴이면 worktree다 (delegated-issues FR-11)
+    const found = cwdRepoOf(spec)
+    return opts.files.resolveMentions(found ? { repo: found, root: spec.cwd } : null, spec.userPrompt)
   }
 
   function isHomeWorkspace(workspaceId: string): boolean {
@@ -633,7 +645,7 @@ export function createExecutionService(opts: ExecutionOptions) {
       title: internal.title ?? null,
       progress: internal.progress,
       agentPath: internal.agentPath?.trim() || null,
-      retireAfterTurn: internal.fromSchedule ?? false
+      retireAfterTurn: (internal.fromSchedule ?? false) || (internal.fromDelegation ?? false)
     })
   }
 
@@ -775,8 +787,9 @@ function collectContext(db: Database, input: { workspaceId: string; context: Con
   const memoIds = ids('memo')
   const assetIds = ids('asset')
 
-  const repos = repoIds.length === 0 ? [] : db.select().from(repo)
-    .where(and(eq(repo.workspaceId, input.workspaceId), inArray(repo.id, repoIds))).all()
+  // 저장소를 거친다 — `Repo`에는 행에 없는 것(worktree 경로)이 붙는다
+  const wantedRepos = new Set(repoIds)
+  const repos = repoIds.length === 0 ? [] : createRepoRepository(db).list(input.workspaceId).filter((r) => wantedRepos.has(r.id))
   const issueRows = issueIds.length === 0 ? [] : db.select().from(issue)
     .where(and(eq(issue.workspaceId, input.workspaceId), inArray(issue.id, issueIds))).all()
   const memoRows = memoIds.length === 0 ? [] : db.select().from(memo)

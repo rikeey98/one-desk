@@ -128,6 +128,13 @@ describe('범위 (FR-8·FR-9)', () => {
 })
 
 describe('읽기 (FR-9·FR-10)', () => {
+  it('list_repos의 키는 여덟과 workspaceName뿐이다 — 준비 명령과 worktree 경로는 나가지 않는다 (delegated-issues NFR-2)', async () => {
+    const { text } = await call(f.homeId, 'list_repos', { workspaceId: f.wsA })
+    expect(Object.keys(JSON.parse(text)[0]).sort()).toEqual(
+      ['agentEnv', 'createdAt', 'description', 'id', 'name', 'path', 'sortOrder', 'workspaceId', 'workspaceName']
+    )
+  })
+
   it('list_workspaces는 홈을 뺀 workspace와 repo 수를 준다', async () => {
     const out = await rows('list_workspaces')
     expect(out).toEqual([

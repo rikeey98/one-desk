@@ -7,7 +7,7 @@ const NO_WSL: WslDistros = { supported: false, distros: [], defaultDistro: null,
 const UNC = '\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\api'
 
 function repo(over: Partial<Repo>): Repo {
-  return { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0, ...over }
+  return { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0, ...over }
 }
 
 describe('registerEnvOf — 등록 폼의 실행 환경 (docs/sdlc/wsl-repo-setup/ FR-3·4·5)', () => {

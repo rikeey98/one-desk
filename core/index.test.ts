@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { createAdapters, createCore, type Core } from './index'
@@ -2644,3 +2644,269 @@ describe('createCore — agent 프로세스의 수명', () => {
     })
   }, 30_000)
 })
+
+describe('맡긴 이슈 (docs/sdlc/delegated-issues/)', () => {
+  /** 가짜 CLI가 두 플랫폼에서 실제로 돌아 성공한다 — 런처가 없으면 Windows에서 spawn조차 안 된다 */
+  async function withFakeAgent(fn: () => Promise<void>): Promise<void> {
+    const keys = ['ONE_DESK_AGENT_PATH', 'ONE_DESK_AGENT_LAUNCHER'] as const
+    const previous = keys.map((key) => process.env[key])
+    process.env['ONE_DESK_AGENT_PATH'] = FAKE_AGENT
+    process.env['ONE_DESK_AGENT_LAUNCHER'] = process.execPath
+    try {
+      await fn()
+    } finally {
+      keys.forEach((key, i) => {
+        if (previous[i] === undefined) delete process.env[key]
+        else process.env[key] = previous[i]
+      })
+    }
+  }
+
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+
+  /** workspace + git repo(한 겹 안쪽 — worktree가 dataDir 안에 생겨 같이 지워진다) + 맡길 수 있는 이슈 */
+  async function seed(core: Core, dataDir: string, name = 'repo') {
+    const path = join(dataDir, 'work', name)
+    mkdirSync(path, { recursive: true })
+    git(path, 'init', '-q')
+    git(path, 'config', 'user.name', 't')
+    git(path, 'config', 'user.email', 't@t')
+    writeFileSync(join(path, 'a.txt'), 'one\n')
+    git(path, 'add', '.')
+    git(path, 'commit', '-qm', 'init')
+    const workspaceId = core.workspaces.create({ name: `ws-${name}` }).id
+    const repo = await core.repos.create({ workspaceId, name, path })
+    const issue = core.issues.create({ workspaceId, title: '로그인 고치기', body: '할 일', repoIds: [repo.id] })
+    return { workspaceId, repo, issue }
+  }
+  const FREE = { agentKind: 'claude-code' as const, model: 'free-model', effort: null }
+  const phaseOf = (core: Core, issueId: string) => core.delegations.list(null).find((d) => d.issueId === issueId)?.phase
+
+  it('맡기면 꺼내서 worktree에서 자동 모델로 돌리고, 확인하고 닫으면 치우고 이슈를 완료한다', async () => {
+    await withFakeAgent(async () => {
+      const dataDir = makeDataDir()
+      const core = open(dataDir)
+      const { workspaceId, repo, issue } = await seed(core, dataDir)
+      const kinds: string[] = []
+      /** 맡김 바뀜 알림이 온 순간의 단계 — 턴이 끝나 확인 대기가 된 것도 알림으로 와야 패널 창의 띠가 따라간다 */
+      const phasesOnNotify: Array<string | undefined> = []
+      core.onItemChanged((c) => {
+        if (c.workspaceId !== workspaceId) return
+        kinds.push(c.kind)
+        if (c.kind === 'delegation') phasesOnNotify.push(phaseOf(core, issue.id))
+      })
+      core.settings.setDelegationModel(FREE)
+      core.delegations.setPolicy(workspaceId, { enabled: true, permission: 'edit' })
+
+      const created = await core.delegations.create(issue.id)
+      expect(created.phase).toBe('queued')
+
+      await vi.waitFor(() => expect(phaseOf(core, issue.id)).toBe('review'), { timeout: 20_000 })
+      const view = core.delegations.list(workspaceId)[0]!
+      const worktreePath = view.worktree!.path
+      expect(worktreePath).toBe(join(dataDir, 'work', '.one-desk-worktrees', 'repo', issue.id.slice(0, 8)))
+      const run = core.runs.get(view.conversationId!)
+      expect(run).toMatchObject({ cwd: worktreePath, model: 'free-model', permission: 'edit', status: 'succeeded' })
+      expect(run.issue?.id).toBe(issue.id)
+      expect(run.timeoutMs).toBe(60 * 60_000)
+      expect(run.userPrompt).toContain(`브랜치 \`one-desk/${issue.id.slice(0, 8)}\``)
+      expect(core.issues.get(issue.id).status).toBe('doing')
+      // 그 경로는 그 repo의 것이다 — 렌더러가 repo 목록으로 대화의 repo를 찾는다
+      expect(core.repos.get(repo.id).worktreePaths).toEqual([worktreePath])
+      expect(kinds).toEqual(expect.arrayContaining(['delegation', 'repo', 'issue']))
+      expect(phasesOnNotify).toEqual(expect.arrayContaining(['queued', 'running', 'review']))
+      // 홈이 확인 대기를 할 일로 세운다 — core가 요약에 맡김을 넘긴다
+      const summary = core.home.summary({ now: Date.now(), dayStart: 0 })
+      expect(summary.delegations).toMatchObject({ review: 1, queued: 0 })
+      expect(summary.todos).toContainEqual(expect.objectContaining({ kind: 'review', issueId: issue.id, title: '로그인 고치기' }))
+      expect(core.home.count({ now: Date.now() })).toBe(summary.todos.length)
+
+      // agent가 고친 것 — 커밋 안 한 변경이 있으면 한 번 되묻는다
+      writeFileSync(join(worktreePath, 'fix.txt'), 'fixed\n')
+      expect(await core.delegations.changes(issue.id)).toMatchObject({ files: 1, dirty: true })
+      expect(await core.delegations.end(issue.id, { complete: true })).toMatchObject({ ok: false, reason: 'dirty' })
+      expect(existsSync(worktreePath)).toBe(true)
+
+      // 첫 턴이 끝나며 프로세스가 내려갔으므로(fromDelegation) Windows에서도 폴더가 지워진다
+      const before = kinds.filter((k) => k === 'issue').length
+      const ended = await core.delegations.end(issue.id, { complete: true, changes: 'commit' })
+      expect(ended).toEqual({ ok: true, leftover: null })
+      // 이슈의 바뀜은 닫기가 끝난 뒤 **한 번** 알린다 — 닫기는 맨 저장소로 쓴다(감싼 것이면 트랜잭션 안에서 한 번 더 알린다)
+      expect(kinds.filter((k) => k === 'issue').length - before).toBe(1)
+      expect(existsSync(worktreePath)).toBe(false)
+      expect(core.delegations.list(null)).toEqual([])
+      expect(core.issues.get(issue.id).status).toBe('done')
+      expect(core.runs.get(run.id).closedAt).not.toBeNull()
+      expect(git(repo.path, 'log', '-1', '--format=%s', `one-desk/${issue.id.slice(0, 8)}`)).toBe(`로그인 고치기 (one-desk ${issue.id.slice(0, 8)})`)
+      // 치운 뒤에도 그 경로는 그 repo의 기록이다 — 끝낸 대화가 `기타`로 떨어지지 않는다
+      expect(core.repos.get(repo.id).worktreePaths).toEqual([worktreePath])
+    })
+  }, 60_000)
+
+  it('자동 꺼내기가 꺼져 있거나 자동 모델이 없으면 기다리고, 정하는 순간 나간다', async () => {
+    await withFakeAgent(async () => {
+      const dataDir = makeDataDir()
+      const core = open(dataDir)
+      const { workspaceId, issue } = await seed(core, dataDir)
+      await core.delegations.create(issue.id)
+      await new Promise((r) => setTimeout(r, 200))
+      expect(phaseOf(core, issue.id)).toBe('queued')
+
+      // 정책만 켜면 아직이다 — 모델이 없다
+      core.delegations.setPolicy(workspaceId, { enabled: true, permission: 'edit' })
+      await new Promise((r) => setTimeout(r, 200))
+      expect(phaseOf(core, issue.id)).toBe('queued')
+
+      core.settings.setDelegationModel(FREE)
+      await vi.waitFor(() => expect(phaseOf(core, issue.id)).not.toBe('queued'))
+      await vi.waitFor(() => expect(phaseOf(core, issue.id)).toBe('review'), { timeout: 20_000 })
+      await core.delegations.end(issue.id, { complete: false })
+    })
+  }, 60_000)
+
+  it('정책을 켜는 저장이 기다리던 맡김을 깨운다', async () => {
+    await withFakeAgent(async () => {
+      const dataDir = makeDataDir()
+      const core = open(dataDir)
+      const { workspaceId, issue } = await seed(core, dataDir)
+      core.settings.setDelegationModel(FREE)
+      await core.delegations.create(issue.id)
+      await new Promise((r) => setTimeout(r, 200))
+      expect(phaseOf(core, issue.id)).toBe('queued')
+
+      core.delegations.setPolicy(workspaceId, { enabled: true, permission: 'edit' })
+
+      await vi.waitFor(() => expect(phaseOf(core, issue.id)).toBe('review'), { timeout: 20_000 })
+      await core.delegations.end(issue.id, { complete: false })
+    })
+  }, 60_000)
+
+  it('끝난 턴이 빈 슬롯으로 다음 맡김을 꺼낸다 — 상한 2면 한 번에 하나씩이다', async () => {
+    await withFakeAgent(async () => {
+      const dataDir = makeDataDir()
+      const core = open(dataDir)
+      core.queue.setLimit(2)
+      const { workspaceId, repo, issue } = await seed(core, dataDir)
+      const second = core.issues.create({ workspaceId, title: '둘째', body: '할 일', repoIds: [repo.id] })
+      core.settings.setDelegationModel(FREE)
+      core.delegations.setPolicy(workspaceId, { enabled: true, permission: 'edit' })
+      await core.delegations.create(issue.id)
+      await core.delegations.create(second.id)
+
+      await vi.waitFor(() => {
+        expect(phaseOf(core, issue.id)).toBe('review')
+        expect(phaseOf(core, second.id)).toBe('review')
+      }, { timeout: 30_000 })
+      await core.delegations.end(issue.id, { complete: false })
+      await core.delegations.end(second.id, { complete: false })
+    })
+  }, 60_000)
+
+  it('살아 있는 worktree의 주인은 지울 수 없다 — repo · workspace · 이슈 · WSL로 바꾸기 (FR-21)', async () => {
+    await withFakeAgent(async () => {
+      const dataDir = makeDataDir()
+      const core = open(dataDir)
+      const { workspaceId, repo, issue } = await seed(core, dataDir)
+      core.settings.setDelegationModel(FREE)
+      core.delegations.setPolicy(workspaceId, { enabled: true, permission: 'edit' })
+      await core.delegations.create(issue.id)
+      await vi.waitFor(() => expect(phaseOf(core, issue.id)).toBe('review'), { timeout: 20_000 })
+
+      expect(() => core.repos.remove(repo.id)).toThrow('이 repo에 맡긴 이슈의 worktree가 1개 있습니다 — 먼저 닫거나 거두세요')
+      expect(() => core.workspaces.remove(workspaceId)).toThrow('맡긴 이슈 1건의 worktree가 남아 있습니다 — 먼저 닫거나 거두세요')
+      expect(() => core.issues.remove(issue.id)).toThrow('맡긴 이슈입니다 — 먼저 맡김을 거두세요')
+      await expect(core.repos.update({ id: repo.id, agentEnv: 'wsl', path: '\\\\wsl$\\Ubuntu\\home\\me\\api' }))
+        .rejects.toThrow('이 repo에 맡긴 이슈의 worktree가 1개 있습니다')
+      // 사람도 agent도 이 길로는 닫지 못한다 — IPC 표면과 MCP deps가 같은 저장소다
+      expect(() => core.issues.update({ id: issue.id, status: 'done' })).toThrow('맡긴 이슈는 확인하고 닫기로 닫습니다')
+      expect(core.repos.list(workspaceId)).toHaveLength(1)
+      expect(core.issues.get(issue.id).status).toBe('doing')
+
+      // 거두면 전부 풀린다
+      await core.delegations.end(issue.id, { complete: false })
+      core.issues.remove(issue.id)
+      core.repos.remove(repo.id)
+      core.workspaces.remove(workspaceId)
+    })
+  }, 60_000)
+
+  it('repo 경로를 바꾸면 worktree의 git을 옮긴 repo에서 고친다 (FR-22)', async () => {
+    await withFakeAgent(async () => {
+      const dataDir = makeDataDir()
+      const core = open(dataDir)
+      const { workspaceId, repo, issue } = await seed(core, dataDir)
+      core.settings.setDelegationModel(FREE)
+      core.delegations.setPolicy(workspaceId, { enabled: true, permission: 'edit' })
+      await core.delegations.create(issue.id)
+      await vi.waitFor(() => expect(phaseOf(core, issue.id)).toBe('review'), { timeout: 20_000 })
+      const worktreePath = core.delegations.list(null)[0]!.worktree!.path
+
+      const moved = join(dataDir, 'work', 'repo-moved')
+      await vi.waitFor(() => { execFileSync('git', ['--version']); renameFolder(repo.path, moved) }, { timeout: 15_000, interval: 200 })
+      await core.repos.update({ id: repo.id, path: moved })
+
+      expect(git(worktreePath, 'status', '--porcelain')).toBe('')
+      expect(await core.delegations.changes(issue.id)).toMatchObject({ files: 0, dirty: false })
+      await core.delegations.end(issue.id, { complete: false })
+      expect(existsSync(worktreePath)).toBe(false)
+    })
+  }, 60_000)
+
+  it('지난 실행이 준비 도중 꺼졌으면 부팅이 기다림으로 되돌린다 (FR-30)', async () => {
+    const dataDir = makeDataDir()
+    const core = open(dataDir)
+    const { issue } = await seed(core, dataDir)
+    await core.delegations.create(issue.id)
+    close(core)
+    const { default: Database } = await import('better-sqlite3')
+    const db = new Database(join(dataDir, 'one-desk.db'))
+    db.prepare("UPDATE delegation SET stage = 'preparing'").run()
+    db.close()
+
+    const again = open(dataDir)
+
+    expect(phaseOf(again, issue.id)).toBe('queued')
+  })
+
+  it('홈 workspace의 정책은 바꿀 수 없다', () => {
+    const core = open(makeDataDir())
+    const home = core.workspaces.home().workspace
+    expect(() => core.delegations.setPolicy(home.id, { enabled: true, permission: 'edit' })).toThrow('홈 workspace는 바꿀 수 없습니다')
+  })
+
+  it('맡길 수 없는 이슈는 까닭을 던진다 — 화면이 그 글을 보인다', async () => {
+    const dataDir = makeDataDir()
+    const core = open(dataDir)
+    const { workspaceId } = await seed(core, dataDir)
+    const untagged = core.issues.create({ workspaceId, title: 'x', body: '본문' })
+    await expect(core.delegations.create(untagged.id)).rejects.toThrow('repo 태그가 정확히 하나여야 합니다 (지금 0개)')
+  })
+
+  it('맡김과 worktree는 MCP deps에 없다 — agent가 스스로 맡기거나 거두지 못한다 (NFR-4)', () => {
+    const deps = readFileSync(resolve(__dirname, 'index.ts'), 'utf8').match(/createMcpHost\(\{\s*deps: \{([^}]*)\}/)
+    expect(deps).not.toBeNull()
+    expect(deps![1]).not.toMatch(/delegat|worktree/i)
+  })
+
+  it('종료가 디스패처를 맨 먼저 멈춘다 — 끈 뒤의 타이머가 닫힌 DB를 읽지 않는다 (FR-30)', async () => {
+    const dataDir = makeDataDir()
+    const errors: string[] = []
+    const core = createCore({
+      dataDir, migrationsDir: MIGRATIONS_DIR, homeDir: join(dataDir, 'home'), spawnPty: fakeSpawnPty, platform: 'win32',
+      scheduleTickMs: 30, onError: (message) => { errors.push(message) }
+    })
+    cores.push(core)
+    await new Promise((r) => setTimeout(r, 100))
+
+    close(core)
+    await new Promise((r) => setTimeout(r, 150))
+
+    expect(errors.filter((m) => m.includes('맡긴 이슈'))).toEqual([])
+  })
+})
+
+function renameFolder(from: string, to: string): void {
+  // Windows는 방금 끝난 프로세스가 폴더를 놓기까지 잠깐 걸린다 — 부르는 쪽이 다시 해 본다
+  renameSync(from, to)
+}

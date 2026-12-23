@@ -15,7 +15,7 @@ import type { ContextChip } from '../context'
 import type { PendingIssue } from '../cwdRule'
 
 const repos: Repo[] = [
-  { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 }
+  { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
 ]
 
 function makeWorkspace(
@@ -234,7 +234,7 @@ describe('RunPanel', () => {
     const start = vi.fn().mockResolvedValue({ id: 'run-1' } as Run)
     const client = makeClient({ start })
     const other: Repo[] = [
-      { id: 'r2', workspaceId: 'w2', name: 'web', path: '/tmp/web', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 }
+      { id: 'r2', workspaceId: 'w2', name: 'web', path: '/tmp/web', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
     ]
 
     const { rerender } = render(panel(client, repos, [], vi.fn()))
@@ -264,7 +264,7 @@ describe('RunPanel', () => {
     const start = vi.fn().mockResolvedValue({ id: 'run-1' } as Run)
     const two: Repo[] = [
       ...repos,
-      { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 }
+      { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
     ]
     renderPanel(makeClient({ start }), two, [], vi.fn(), { draftCwd: '/tmp/web' })
 
@@ -278,7 +278,7 @@ describe('RunPanel', () => {
   describe('사이드바에서 고른 repo', () => {
     const two: Repo[] = [
       ...repos,
-      { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', createdAt: 0 }
+      { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
     ]
 
     it('새 대화의 작업 디렉토리가 된다 — 첫 repo가 아니라', async () => {
@@ -1540,7 +1540,7 @@ describe('RunPanel — ↑로 이전 지시 불러오기 (docs/sdlc/prompt-histo
 describe('RunPanel — @ 파일 참조 (docs/sdlc/input-triggers/)', () => {
   const twoRepos: Repo[] = [
     ...repos,
-    { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', createdAt: 0 }
+    { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
   ]
   /** 작업 디렉토리가 둘째 repo인 opencode 대화 — 첫 repo로 떨어지면 잡히게 */
   function webConversation(prompts: string[] = ['첫 지시']): Conversation {
@@ -1633,7 +1633,7 @@ describe('RunPanel — @ 파일 참조 (docs/sdlc/input-triggers/)', () => {
 describe('작업 디렉토리 알리기 (docs/sdlc/code-editor/ FR-6)', () => {
   const two: Repo[] = [
     ...repos,
-    { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', createdAt: 0 }
+    { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
   ]
 
   it('폴백 · 사이드바 선택 · 알약 변경 어느 길로 바뀌든 도크에 알린다', async () => {
@@ -1660,7 +1660,7 @@ describe('작업 디렉토리 알리기 (docs/sdlc/code-editor/ FR-6)', () => {
 describe('RunPanel — 이슈를 따라가는 새 대화의 작업 디렉토리 (docs/sdlc/issue-flow/ FR-1·2·4)', () => {
   const two: Repo[] = [
     ...repos,
-    { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', createdAt: 0 }
+    { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
   ]
   const WEB_ISSUE = { id: 'i1', title: '웹 버그', repoIds: ['r2'] }
   const WEB_CHIP: ContextChip = { type: 'issue', id: 'i1', label: '웹 버그', repoIds: ['r2'] }
@@ -1800,7 +1800,7 @@ describe('RunPanel — WSL repo에서는 OpenCode를 고를 수 없다 (docs/sdl
   const WSL_PATH = '\\\\wsl$\\Ubuntu\\home\\me\\api'
   const mixed: Repo[] = [
     ...repos,
-    { id: 'r-wsl', workspaceId: 'w1', name: 'wsl', path: WSL_PATH, description: null, sortOrder: 1, agentEnv: 'wsl', createdAt: 0 }
+    { id: 'r-wsl', workspaceId: 'w1', name: 'wsl', path: WSL_PATH, description: null, sortOrder: 1, agentEnv: 'wsl', setupCommand: null, worktreePaths: [], createdAt: 0 }
   ]
 
   it('작업 디렉토리가 WSL repo면 OpenCode 옵션이 비활성이고 이유가 title이다', async () => {

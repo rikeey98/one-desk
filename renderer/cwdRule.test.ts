@@ -4,7 +4,7 @@ import type { ContextChip } from './context'
 import type { Repo } from '@shared/models'
 
 function repo(id: string): Repo {
-  return { id, workspaceId: 'w1', name: id, path: `/tmp/${id}`, description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 }
+  return { id, workspaceId: 'w1', name: id, path: `/tmp/${id}`, description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
 }
 
 const API = repo('api')

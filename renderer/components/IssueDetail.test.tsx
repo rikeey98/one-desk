@@ -5,6 +5,7 @@ import { ClientProvider } from '../client/ClientProvider'
 import { IssueDetail } from './IssueDetail'
 import type { Issue, Repo } from '@shared/models'
 import type { OneDeskClient } from '@shared/client'
+import { WORKTREE, fakeDelegations, makeChanges, makeDelegation } from './delegation.testkit'
 
 function makeIssue(over: Partial<Issue> = {}): Issue {
   return {
@@ -17,15 +18,16 @@ function makeIssue(over: Partial<Issue> = {}): Issue {
 function makeRepo(id: string, name: string): Repo {
   return {
     id, workspaceId: 'w1', name, path: `/tmp/${id}`,
-    description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0
+    description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0
   }
 }
 
 const REPOS = [makeRepo('r1', 'api'), makeRepo('r2', 'web')]
 
 /** updateIfUnchanged와 update만 가진 최소 클라이언트. 나머지는 부르지 않는다. */
-function makeClient(over: Partial<OneDeskClient['issues']> = {}): OneDeskClient {
+function makeClient(over: Partial<OneDeskClient['issues']> = {}, delegations: Partial<OneDeskClient['delegations']> = {}): OneDeskClient {
   return {
+    delegations: fakeDelegations(delegations),
     issues: {
       list: vi.fn(), create: vi.fn(),
       update: vi.fn(async (i) => makeIssue({ ...i, updatedAt: 200 })),
@@ -41,7 +43,7 @@ function makeClient(over: Partial<OneDeskClient['issues']> = {}): OneDeskClient 
 
 function renderDetail(client: OneDeskClient, issue = makeIssue(), over = {}) {
   const props = {
-    issue, repos: [] as Repo[],
+    issue, repos: [] as Repo[], delegation: null,
     onChanged: vi.fn(), onDeleted: vi.fn(), onRequestClose: vi.fn(), ...over
   }
   render(
@@ -563,10 +565,168 @@ describe('IssueDetail 본문 읽기 (docs/sdlc/item-windows/ FR-20)', () => {
   it('본문이 있으면 마크다운으로 읽힌다 — 상세가 BodyField를 쓴다', () => {
     render(
       <ClientProvider client={makeClient()}>
-        <IssueDetail issue={makeIssue({ body: '## 재현\n\n**로그인**' })} repos={[]} onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={vi.fn()} />
+        <IssueDetail issue={makeIssue({ body: '## 재현\n\n**로그인**' })} repos={[]} delegation={null} onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={vi.fn()} />
       </ClientProvider>
     )
     expect(screen.getByRole('heading', { name: '재현' })).toBeInTheDocument()
     expect(screen.getByText('로그인').tagName).toBe('STRONG')
+  })
+})
+
+describe('IssueDetail 맡기기 (docs/sdlc/delegated-issues/ FR-36)', () => {
+  it('맡기지 않은 이슈에는 속성 줄 끝에 이 이슈 맡기기가 서고 띠가 없다', () => {
+    renderDetail(makeClient())
+    expect(screen.getByRole('button', { name: '이 이슈 맡기기' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '맡김' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '맡김 거두기' })).toBeNull()
+  })
+
+  it('맡기면 이슈 id만 넘긴다', async () => {
+    const client = makeClient()
+    renderDetail(client)
+    await userEvent.click(screen.getByRole('button', { name: '이 이슈 맡기기' }))
+    await waitFor(() => expect(client.delegations.create).toHaveBeenCalledWith('i1'))
+  })
+
+  it('치던 본문을 먼저 저장하고 맡긴다 — core는 저장된 본문으로 맡길 수 있는지 본다', async () => {
+    // 저장이 **끝난 뒤에** 맡긴다 — 포커스가 옮겨 가며 저장이 시작되는 것만으로는 모자란다(그 저장이 core에 닿기 전에 맡기면
+    // core는 빈 본문을 본다)
+    let finishSave!: () => void
+    const client = makeClient({
+      updateIfUnchanged: vi.fn((i) => new Promise<{ ok: true; issue: Issue }>((resolve) => {
+        finishSave = () => resolve({ ok: true, issue: makeIssue({ ...i, updatedAt: 200 }) })
+      }))
+    })
+    renderDetail(client, makeIssue({ body: '' }))
+    await userEvent.type(screen.getByRole('textbox', { name: '본문' }), '무엇을 고칠지')
+    await userEvent.click(screen.getByRole('button', { name: '이 이슈 맡기기' }))
+    await waitFor(() => expect(client.issues.updateIfUnchanged).toHaveBeenCalledWith(expect.objectContaining({ body: '무엇을 고칠지' })))
+    await act(async () => { await Promise.resolve() })
+    expect(client.delegations.create).not.toHaveBeenCalled()
+    await act(async () => { finishSave() })
+    await waitFor(() => expect(client.delegations.create).toHaveBeenCalledWith('i1'))
+  })
+
+  it('맡길 수 없으면 core가 말한 까닭을 그대로 보인다', async () => {
+    const client = makeClient({}, { create: vi.fn(async () => { throw new Error('repo 태그가 하나여야 합니다') }) })
+    renderDetail(client)
+    await userEvent.click(screen.getByRole('button', { name: '이 이슈 맡기기' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('repo 태그가 하나여야 합니다')
+  })
+
+  it('맡긴 이슈에는 띠가 서고 맡기기 자리가 거두기가 된다', () => {
+    renderDetail(makeClient(), makeIssue(), { delegation: makeDelegation() })
+    expect(screen.getByRole('group', { name: '맡김' })).toHaveTextContent('기다림')
+    expect(screen.getByRole('button', { name: '맡김 거두기' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '이 이슈 맡기기' })).toBeNull()
+  })
+
+  it('거두면 완료로 치지 않고 끝낸다', async () => {
+    const client = makeClient()
+    const { onChanged } = renderDetail(client, makeIssue(), { delegation: makeDelegation() })
+    await userEvent.click(screen.getByRole('button', { name: '맡김 거두기' }))
+    expect(client.delegations.end).toHaveBeenCalledWith('i1', { complete: false })
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+  })
+
+  it('거두는데 커밋 안 한 변경이 있으면 띠에서 되묻는다 — 거두기의 말로', async () => {
+    const end = vi.fn()
+      .mockResolvedValueOnce({ ok: false, reason: 'dirty', changes: makeChanges({ dirty: true }) })
+      .mockResolvedValue({ ok: true, leftover: null })
+    const client = makeClient({}, { end })
+    renderDetail(client, makeIssue(), { delegation: makeDelegation({ phase: 'review', conversationId: 'c1', worktree: WORKTREE }) })
+    await userEvent.click(screen.getByRole('button', { name: '맡김 거두기' }))
+    expect(await screen.findByRole('button', { name: '변경 버리고 거두기' })).toBeInTheDocument()
+    // 되묻는 동안 거두기 단추는 잠긴다 — 두 번 눌러 답을 건너뛰지 못한다
+    expect(screen.getByRole('button', { name: '맡김 거두기' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: '커밋하고 거두기' }))
+    expect(end).toHaveBeenLastCalledWith('i1', { complete: false, changes: 'commit' })
+  })
+
+  it('닫은 뒤 빈 폴더가 남았으면 그 경로를 말한다 — 닫기는 성공이다', async () => {
+    const client = makeClient({}, { end: vi.fn(async () => ({ ok: true as const, leftover: 'D:/w/.one-desk-worktrees/api/1a2b3c4d' })) })
+    renderDetail(client, makeIssue(), { delegation: makeDelegation() })
+    await userEvent.click(screen.getByRole('button', { name: '맡김 거두기' }))
+    expect(await screen.findByText(/빈 폴더가 남았습니다/)).toHaveTextContent('D:/w/.one-desk-worktrees/api/1a2b3c4d')
+  })
+
+  it('맡긴 대화 보기는 그 대화 id로 부른다 — 통로가 없으면(패널 창) 단추가 없다', async () => {
+    const onOpenDelegated = vi.fn()
+    const running = makeDelegation({ phase: 'running', conversationId: 'c1', worktree: WORKTREE })
+    const { unmount } = render(
+      <ClientProvider client={makeClient()}>
+        <IssueDetail issue={makeIssue()} repos={[]} delegation={running} onOpenDelegated={onOpenDelegated}
+          onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={vi.fn()} />
+      </ClientProvider>
+    )
+    await userEvent.click(screen.getByRole('button', { name: '맡긴 대화 보기' }))
+    expect(onOpenDelegated).toHaveBeenCalledWith('c1')
+    unmount()
+    renderDetail(makeClient(), makeIssue(), { delegation: running })
+    expect(screen.queryByRole('button', { name: '맡긴 대화 보기' })).toBeNull()
+  })
+
+  it('거부된 상태 쓰기는 칸을 되돌린다 — 맡긴 이슈는 이 칸으로 완료하지 못한다', async () => {
+    const client = makeClient({ updateIfUnchanged: vi.fn(async () => { throw new Error('맡긴 이슈는 확인하고 닫기로 닫습니다') }) })
+    renderDetail(client, makeIssue({ status: 'doing' }), { delegation: makeDelegation({ phase: 'review', conversationId: 'c1', worktree: WORKTREE }) })
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '상태' }), 'done')
+    expect(await screen.findByText('맡긴 이슈는 확인하고 닫기로 닫습니다')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '상태' })).toHaveValue('doing')
+  })
+
+  describe('앱이 고친 것을 받아들인다', () => {
+    function rerenderable(client: OneDeskClient, issue: Issue, delegation: ReturnType<typeof makeDelegation> | null) {
+      const view = (d: typeof delegation) => (
+        <ClientProvider client={client}>
+          <IssueDetail issue={issue} repos={[]} delegation={d} onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={vi.fn()} />
+        </ClientProvider>
+      )
+      const { rerender } = render(view(delegation))
+      return (next: typeof delegation) => rerender(view(next))
+    }
+
+    it('맡김의 단계가 바뀌면 다시 읽어 상태 칸과 기대값을 맞춘다 — 다음 저장이 유령 충돌이 되지 않는다', async () => {
+      const client = makeClient({
+        // 디스패처가 꺼내며 진행 중으로 바꿨다
+        list: vi.fn(async () => [makeIssue({ status: 'doing', updatedAt: 150 })])
+      })
+      const show = rerenderable(client, makeIssue(), makeDelegation())
+      expect(screen.getByRole('combobox', { name: '상태' })).toHaveValue('open')
+      show(makeDelegation({ phase: 'running', conversationId: 'c1', worktree: WORKTREE }))
+      await waitFor(() => expect(screen.getByRole('combobox', { name: '상태' })).toHaveValue('doing'))
+
+      // 이제 사람이 축을 고친다 — 기대값은 앱이 쓴 뒤의 것이어야 한다
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: '상태' }), 'open')
+      await waitFor(() => expect(client.issues.updateIfUnchanged).toHaveBeenCalledWith(
+        expect.objectContaining({ expectedUpdatedAt: 150 })
+      ))
+    })
+
+    it('치고 있는 글이 있으면 받아들이지 않는다 — 그때는 충돌 배너가 판단을 맡는다', async () => {
+      const list = vi.fn(async () => [makeIssue({ status: 'doing', body: '앱이 본 본문', updatedAt: 150 })])
+      const client = makeClient({ list, updateIfUnchanged: vi.fn(() => new Promise<never>(() => {})) })
+      const show = rerenderable(client, makeIssue({ body: '' }), makeDelegation())
+      await userEvent.type(screen.getByRole('textbox', { name: '본문' }), '치는 중')
+      show(makeDelegation({ phase: 'running', conversationId: 'c1', worktree: WORKTREE }))
+      await act(async () => { await Promise.resolve() })
+      expect(list).not.toHaveBeenCalled()
+      expect(screen.getByRole('textbox', { name: '본문' })).toHaveValue('치는 중')
+      expect(screen.getByRole('combobox', { name: '상태' })).toHaveValue('open')
+    })
+
+    it('단계가 그대로면 다시 읽지 않는다', async () => {
+      const list = vi.fn(async () => [makeIssue({ status: 'doing', updatedAt: 150 })])
+      const show = rerenderable(makeClient({ list }), makeIssue(), makeDelegation())
+      show(makeDelegation())
+      await act(async () => { await Promise.resolve() })
+      expect(list).not.toHaveBeenCalled()
+    })
+
+    it('확인하고 닫으면 완료가 된 이슈를 받아들인다', async () => {
+      const client = makeClient({ list: vi.fn(async () => [makeIssue({ status: 'done', updatedAt: 300, closedAt: 300 })]) })
+      renderDetail(client, makeIssue({ status: 'doing' }), { delegation: makeDelegation({ phase: 'review', conversationId: 'c1', worktree: WORKTREE }) })
+      await userEvent.click(screen.getByRole('button', { name: '확인하고 닫기' }))
+      await waitFor(() => expect(screen.getByRole('combobox', { name: '상태' })).toHaveValue('done'))
+    })
   })
 })

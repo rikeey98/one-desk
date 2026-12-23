@@ -6,7 +6,7 @@ import type { IssueBanner } from '../proposal'
 import type { IssueProposal, Repo } from '@shared/models'
 
 const repos: Repo[] = [
-  { id: 'r1', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 }
+  { id: 'r1', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
 ]
 
 function proposal(over: Partial<IssueProposal> = {}): IssueProposal {

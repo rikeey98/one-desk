@@ -10,6 +10,7 @@ import { createIssueRepository } from './db/repositories/issue'
 import { createRunRepository, type RunRepository } from './db/repositories/run'
 import { createProposalRepository } from './db/repositories/proposal'
 import { createAssetRepository } from './db/repositories/asset'
+import { createWorktreeRepository } from './db/repositories/worktree'
 import { createRunManager, type RunManager, type RunOutcome, type StartSpec } from './runner/manager'
 import { createRunQueue } from './runner/queue'
 import { claudeCodeAdapter } from './runner/adapters/claudeCode'
@@ -1846,6 +1847,8 @@ function createPerRunManager() {
   const launchers = new Map<string, Awaited<ReturnType<StartSpec['provision']['prepare']>>['launcher']>()
   // manager.start()에 넘어온 대화 id (agent-sessions FR-1) — 턴 id가 넘어가면 턴마다 프로세스를 새로 띄운다
   const conversations = new Map<string, string>()
+  // 턴이 끝나면 프로세스를 내리는가 — 정기 실행·맡긴 이슈의 턴만 참이다
+  const retires = new Map<string, boolean>()
   // manager.cancel()이 불린 run. 실제 manager처럼 프로세스를 죽이지는 않는다 —
   // 끝나는 순간은 테스트가 finish()로 정한다.
   const cancelRequests: string[] = []
@@ -1858,6 +1861,7 @@ function createPerRunManager() {
       resumeSessionIds.set(spec.runId, spec.resumeSessionId)
       envs.set(spec.runId, spec.env)
       conversations.set(spec.runId, spec.conversationId)
+      retires.set(spec.runId, spec.retireAfterTurn)
       // 끝내는 손잡이는 곧바로 건다 — 테스트가 start 직후에 finish()를 부른다
       const outcome = new Promise<RunOutcome>((r) => settlers.set(spec.runId, r))
       return provisioned(spec, (prepared) => {
@@ -1877,6 +1881,7 @@ function createPerRunManager() {
     envFor: (runId: string) => envs.get(runId),
     launcherFor: (runId: string) => launchers.get(runId),
     conversationFor: (runId: string) => conversations.get(runId),
+    retiresAfterTurn: (runId: string) => retires.get(runId),
     cancelRequests,
     finish(runId: string, sessionId: string | null = null, status: RunOutcome['status'] = 'succeeded') {
       const settle = settlers.get(runId)
@@ -1971,6 +1976,26 @@ describe('실행 환경 배선 (docs/sdlc/wsl-support/ FR-8·FR-15)', () => {
     await vi.waitFor(() => expect(fake.started(run.id)).toBe(true))
     expect(fake.envFor(run.id)).toEqual({ kind: 'wsl', distro: 'Ubuntu' })
     expect(ctx2.runs.get(run.id).cwd).toBe(WSL_PATH)
+    fake.finish(run.id)
+    rmSync(ctx2.logDir, { recursive: true, force: true })
+  })
+
+  it('그 repo에서 가른 worktree를 작업 디렉토리로 한 run도 그 repo의 실행 환경으로 뜬다 (delegated-issues FR-10)', async () => {
+    const fake = createPerRunManager()
+    const ctx2 = setup({ manager: fake.manager, wsl: launcherStub })
+    const repo = createRepoRepository(ctx2.db).create({ workspaceId: ctx2.workspaceId, name: 'wsl', path: WSL_PATH, agentEnv: 'wsl' })
+    // 등록된 경로가 아니다 — 정확 일치로 찾으면 host로 떨어진다
+    const worktreePath = WSL_PATH + '-worktree'
+    createWorktreeRepository(ctx2.db).open({
+      workspaceId: ctx2.workspaceId, repoId: repo.id, issueId: 'issue-1', path: worktreePath, branch: 'one-desk/issue-1', baseCommit: 'abc'
+    }, 1)
+    const run = await ctx2.service.start({
+      workspaceId: ctx2.workspaceId, agentKind: 'claude-code', cwd: worktreePath,
+      permission: 'edit', userPrompt: 'x', context: []
+    })
+    await vi.waitFor(() => expect(fake.started(run.id)).toBe(true))
+    expect(fake.envFor(run.id)).toEqual({ kind: 'wsl', distro: 'Ubuntu' })
+    expect(ctx2.runs.get(run.id).cwd).toBe(worktreePath)
     fake.finish(run.id)
     rmSync(ctx2.logDir, { recursive: true, force: true })
   })
@@ -2159,6 +2184,37 @@ describe('@ 파일 참조 (docs/sdlc/input-triggers/)', () => {
     }
   })
 
+  it('worktree에서 도는 턴의 @는 repo 폴더가 아니라 worktree의 파일을 싣는다 (delegated-issues FR-11)', async () => {
+    const t = withGitRepo({ 'notes/a.txt': 'REPO 폴더의 옛 내용' })
+    const worktreePath = `${t.dir}-worktree`
+    try {
+      const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd })
+      git(t.dir, 'add', '.')
+      git(t.dir, 'commit', '-qm', 'init')
+      git(t.dir, 'worktree', 'add', '-q', '-b', 'one-desk/x', worktreePath)
+      writeFileSync(resolve(worktreePath, 'notes/a.txt'), 'WORKTREE의 새 내용')
+      writeFileSync(resolve(worktreePath, 'notes/only-here.txt'), 'worktree에만 있다')
+      createWorktreeRepository(t.ctx.db).open({
+        workspaceId: t.ctx.workspaceId, repoId: t.repoId, issueId: 'issue-1', path: worktreePath, branch: 'one-desk/x', baseCommit: 'abc'
+      }, 1)
+
+      const run = await t.ctx.service.start({
+        workspaceId: t.ctx.workspaceId, agentKind: 'claude-code', cwd: worktreePath,
+        permission: 'edit', userPrompt: '@notes/a.txt 와 @notes/only-here.txt', context: []
+      })
+      const saved = t.ctx.runs.get(run.id)
+
+      expect(saved.assembledPrompt).toContain('<file repo="notes-repo" path="notes/a.txt">WORKTREE의 새 내용</file>')
+      expect(saved.assembledPrompt).not.toContain('REPO 폴더의 옛 내용')
+      expect(saved.assembledPrompt).toContain('<file repo="notes-repo" path="notes/only-here.txt">worktree에만 있다</file>')
+      // file 맥락의 id는 worktree가 아니라 그 repo의 것이다
+      expect(saved.contextItems).toContainEqual({ type: 'file', id: `${t.repoId}:notes/a.txt`, label: 'notes/a.txt' })
+    } finally {
+      await t.cleanup()
+      await vi.waitFor(() => rmSync(worktreePath, { recursive: true, force: true }), { timeout: 15_000, interval: 100 })
+    }
+  })
+
   it('지시문의 @경로를 읽어 <files>에 싣고, file 맥락을 기록하며, 저장된 지시는 원문이다 (FR-8·FR-12·FR-15)', async () => {
     const t = withGitRepo({ 'notes/a.txt': 'PELICAN 문장' })
     try {
@@ -2332,6 +2388,37 @@ describe('이슈화 제안 안내 (docs/sdlc/agent-proposals/ FR-14·15)', () =>
     // 사람이 그 대화에 직접 이어 보낸 턴은 평소대로다
     const human = await resumeOf(ctx2, run.id)
     expect(guided(ctx2, human.id)).toBe(true)
+  })
+})
+
+describe('턴이 끝나면 프로세스를 내리는 턴 (agent-sessions FR-9의 5 · delegated-issues FR-27)', () => {
+  it('맡긴 이슈의 첫 턴과 정기 실행의 턴만 내린다 — 사람이 보낸 턴과 그 대화에 이어 보낸 턴은 놀며 남는다', async () => {
+    const fake = createPerRunManager()
+    const ctx4 = setup({ manager: fake.manager })
+    const begin = async (internal?: Parameters<typeof ctx4.service.start>[1]) => {
+      const run = await ctx4.service.start({
+        workspaceId: ctx4.workspaceId, agentKind: 'claude-code', cwd: process.cwd(), permission: 'edit', userPrompt: 'x', context: []
+      }, internal)
+      await vi.waitFor(() => expect(fake.started(run.id)).toBe(true))
+      return run
+    }
+
+    const human = await begin()
+    const delegated = await begin({ fromDelegation: true })
+    const scheduled = await begin({ fromSchedule: true })
+    expect(fake.retiresAfterTurn(human.id)).toBe(false)
+    expect(fake.retiresAfterTurn(delegated.id)).toBe(true)
+    expect(fake.retiresAfterTurn(scheduled.id)).toBe(true)
+
+    // 되돌려 보내기 — 사람이 맡긴 대화에 이어 보낸 턴은 평범한 턴이다
+    fake.finish(delegated.id, 'sess-1')
+    await vi.waitFor(() => expect(ctx4.runs.get(delegated.id).endedAt).toBeTypeOf('number'))
+    const followUp = await ctx4.service.resume({ conversationId: delegated.id, permission: 'edit', userPrompt: '다시', context: [] })
+    await vi.waitFor(() => expect(fake.started(followUp.id)).toBe(true))
+    expect(fake.retiresAfterTurn(followUp.id)).toBe(false)
+
+    for (const id of [human.id, scheduled.id, followUp.id]) fake.finish(id)
+    rmSync(ctx4.logDir, { recursive: true, force: true })
   })
 })
 

@@ -214,6 +214,23 @@ export function createSessionPool<M>(opts: SessionPoolOptions) {
     if (entry) retireOne(entry)
   }
 
+  /**
+   * 그 대화의 프로세스를 내리고 **끝난 뒤에** 풀린다 (`docs/sdlc/delegated-issues/` spec FR-20). 맡긴 이슈의 worktree를 치우기 전에
+   * 부른다 — Windows에서는 프로세스가 폴더를 쥔 채 지우면 실패하면서도 내용이 사라진다. 정리해서 내리고, `RETIRE_WAIT_MS` 안에 안
+   * 끝나면 강제로 끝낸 뒤 풀린다(`retireEntry`의 상한). 프로세스가 없으면 곧바로, 이미 내리는 중이면 그것을 기다린다.
+   *
+   * **도는 턴이나 띄우는 중인 프로세스가 있으면 던진다** — `retire`처럼 "턴이 끝날 때"로 미루면 부르는 쪽이 끝난 줄 알고 폴더를
+   * 지운다. 부르는 쪽이 먼저 턴을 멈춰야 한다.
+   */
+  async function retireAndWait(conversationId: string): Promise<void> {
+    const entry = entries.get(conversationId)
+    if (entry) {
+      if (entry.state !== 'idle') throw new Error(`아직 턴이 도는 대화입니다: ${conversationId}`)
+      retireEntry(entry, 'graceful')
+    }
+    await retiring.get(conversationId)
+  }
+
   /** 조건에 맞는 프로세스를 내린다 — workspace·repo를 지웠거나 경로·실행 환경을 바꿨을 때 */
   function retireWhere(pred: (info: PoolEntryInfo<M>) => boolean): void {
     for (const entry of [...entries.values()]) {
@@ -244,7 +261,7 @@ export function createSessionPool<M>(opts: SessionPoolOptions) {
     return { busy, idle }
   }
 
-  return { acquire, retire, retireWhere, disposeAll, count }
+  return { acquire, retire, retireAndWait, retireWhere, disposeAll, count }
 }
 
 export type SessionPool<M> = ReturnType<typeof createSessionPool<M>>

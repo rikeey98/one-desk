@@ -5,7 +5,7 @@ import { MCP_SERVER_NAME } from './configFile'
 import { summarizeConversations, conversationDetail } from './conversations'
 import { issueTouchedIn, memoTouchedIn } from '../period/range'
 import {
-  reply, issueSummary, memoSummary, issueOut, memoOut, RANGE, readRange, ISSUE_STATUS, type McpHostDeps
+  reply, issueSummary, memoSummary, issueOut, memoOut, repoOut, RANGE, readRange, ISSUE_STATUS, type McpHostDeps
 } from './tools'
 import type { Workspace } from '@shared/models'
 
@@ -57,7 +57,7 @@ export function buildAllServer(deps: McpHostDeps): McpServer {
     description: '모든 workspace에 등록된 repo 목록 — 항목마다 workspaceId·workspaceName',
     inputSchema: { workspaceId: WORKSPACE_ID }
   }, async ({ workspaceId }) => reply(() =>
-    targets(workspaceId).flatMap((w) => deps.repos.list(w.id).map((r) => ({ ...r, workspaceName: w.name })))
+    targets(workspaceId).flatMap((w) => deps.repos.list(w.id).map((r) => ({ ...repoOut(r), workspaceName: w.name })))
   ))
 
   server.registerTool('list_issues', {

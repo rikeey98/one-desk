@@ -142,7 +142,7 @@ export function foldByIssue(conversations: Conversation[]): ConversationListEntr
 }
 
 /** 뿌리 행 — `groupConversations`처럼 id로 찾는다 */
-function rootOf(conv: Conversation): Run {
+export function rootOf(conv: Conversation): Run {
   return conv.runs.find((r) => r.id === conv.id) ?? conv.runs[0]!
 }
 

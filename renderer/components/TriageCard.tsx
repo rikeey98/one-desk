@@ -27,13 +27,19 @@ export function TriageCard({ issue, repos, position, total, onDone, onSkip }: {
   /** 1부터 센다 */
   position: number
   total: number
-  onDone: (pick: TriagePick) => void
+  /**
+   * `delegate`가 참이면 정리한 뒤 이 이슈를 맡긴다 (`docs/sdlc/delegated-issues/` FR-40). 맡길 수 없으면 부르는 쪽이 그 까닭을
+   * 보이고 넘어가지 않는다 — 축은 이미 저장됐다.
+   */
+  onDone: (pick: TriagePick, options: { delegate: boolean }) => void
   onSkip: () => void
 }) {
   const [source, setSource] = useState<IssueSource | null>(issue.source)
   const [kind, setKind] = useState<IssueKind | null>(issue.kind)
   const [priority, setPriority] = useState<IssuePriority | null>(issue.priority)
   const [repoIds, setRepoIds] = useState<string[]>(issue.repoIds)
+  // 카드마다 끈 채로 시작한다 — 켠 것이 다음 이슈로 따라가면 읽지 않은 이슈를 맡기게 된다
+  const [delegate, setDelegate] = useState(false)
 
   // **repoIds는 이 조건에 넣지 않는다.** 설계 §4가 repo 태그를 선택으로 둔 것은
   // 태그 없음이 곧 "workspace 공통"이기 때문이다 — 요구하면 공통 이슈를 훑을 수 없다.
@@ -58,8 +64,17 @@ export function TriageCard({ issue, repos, position, total, onDone, onSkip }: {
         <button type="button" onClick={onSkip}>건너뛰기</button>
         <button
           type="button"
+          className={delegate ? 'triage-pick triage-picked' : 'triage-pick'}
+          aria-pressed={delegate}
+          title="다음을 누르면 정리한 뒤 이 이슈를 앱에 맡깁니다"
+          onClick={() => setDelegate((on) => !on)}
+        >
+          정리하고 맡기기
+        </button>
+        <button
+          type="button"
           disabled={!complete}
-          onClick={() => { if (complete) onDone({ source, kind, priority, repoIds }) }}
+          onClick={() => { if (complete) onDone({ source, kind, priority, repoIds }, { delegate }) }}
         >
           다음
         </button>

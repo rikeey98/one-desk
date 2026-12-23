@@ -15,7 +15,8 @@ function wrap(client: OneDeskClient) {
 function summaryOf(over: Partial<HomeSummary> = {}): HomeSummary {
   return {
     running: [], queued: 0, slots: { used: 0, limit: 2 }, todos: [], timeline: [], workspaces: [], doneToday: [],
-    setup: { workspace: true, repo: true, firstRun: true }, ...over
+    setup: { workspace: true, repo: true, firstRun: true },
+    delegations: { queued: 0, preparing: 0, running: 0, needsAnswer: 0, review: 0, blocked: 0, notes: [] }, ...over
   }
 }
 
@@ -132,5 +133,23 @@ describe('useHomeCount', () => {
     act(() => fire.item?.({ kind: 'issue', workspaceId: 'any', id: 'i' } as ItemChange))
     await waitFor(() => expect(result.current).toBe(6))
     expect(client.home.summary).not.toHaveBeenCalled()
+  })
+})
+
+describe('맡긴 이슈의 바뀜 (docs/sdlc/delegated-issues/ FR-41)', () => {
+  it('맡김이 바뀌면 요약을 다시 읽는다 — 맡긴 일의 수와 확인 대기 줄이 그것으로 바뀐다', async () => {
+    const { client, fire } = makeClient()
+    renderHook(() => useHome(true), { wrapper: wrap(client) })
+    await waitFor(() => expect(client.home.summary).toHaveBeenCalledTimes(1))
+    act(() => fire.item?.({ kind: 'delegation', workspaceId: 'other', id: 'i' } as ItemChange))
+    await waitFor(() => expect(client.home.summary).toHaveBeenCalledTimes(2))
+  })
+
+  it('배지도 다시 센다 — 확인 대기·막힌 맡김은 할 일 줄이다', async () => {
+    const { client, fire } = makeClient()
+    renderHook(() => useHomeCount(), { wrapper: wrap(client) })
+    await waitFor(() => expect(client.home.count).toHaveBeenCalledTimes(1))
+    act(() => fire.item?.({ kind: 'delegation', workspaceId: 'other', id: 'i' } as ItemChange))
+    await waitFor(() => expect(client.home.count).toHaveBeenCalledTimes(2))
   })
 })

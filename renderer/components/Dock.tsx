@@ -18,7 +18,7 @@ import { FilePane, type OpenRequest } from './code/FilePane'
 import { TerminalPane } from './code/TerminalPane'
 import { DrawingPane } from './drawing/DrawingPane'
 import { CodePaneContext, useCodePaneSlot, useTitleBarSlot, type CodePaneOpener } from './code/CodePaneContext'
-import { paneTarget } from '../code/target'
+import { paneTarget, worktreeNoteOf } from '../code/target'
 import {
   clampPaneWidth, PANE_STEP_PX, readPaneKind, readPaneWidth, resetPaneWidth, writePaneKind, writePaneWidth,
   type PaneKind
@@ -570,7 +570,11 @@ export function Dock({
   // 코드 칸의 대상 repo (FR-6) — 보는 대화의 뿌리 cwd, 새 대화면 입력부의 작업 디렉토리
   const target = paneTarget(shownConversation, newCwd, repos)
   const targetRepo = target.repo
-  const opener = useMemo<CodePaneOpener | null>(() => (targetRepo
+  // 이 대화가 그 repo의 worktree에서 도는가 (delegated-issues FR-43) — 칸은 repo 폴더를 보이므로 그렇다고 말하고,
+  // 대화록의 `코드 칸에서 열기`는 숨긴다(agent가 고친 것은 worktree의 파일이라 칸이 여는 것은 다른 파일이다).
+  const worktreeNote = worktreeNoteOf(shownConversation, targetRepo)
+  const inWorktree = worktreeNote !== null
+  const opener = useMemo<CodePaneOpener | null>(() => (targetRepo && !inWorktree
     ? {
       repoPath: targetRepo.path,
       open: (path, line) => {
@@ -578,7 +582,7 @@ export function Dock({
         setOpenRequest({ path, line, nonce: ++openNonce.current })
       }
     }
-    : null), [targetRepo])
+    : null), [targetRepo, inWorktree])
   // 코드 칸 버튼 줄 (FR-1) — 앱 제목 줄의 오른쪽 끝, OS 창 단추 바로 왼쪽에 포털로 선다(2026-10-10). 아이콘뿐이라 이름은
   // aria-label이 주고 `title`이 풍선으로 말한다. 대상이 없으면 비활성이고 `title`이 이유를 말한다 — `disabled`가 아니라
   // `aria-disabled`다(비활성 버튼에는 title 풍선이 뜨지 않아 이유가 보이지 않는다).
@@ -803,6 +807,23 @@ export function Dock({
             onKeyDown={onResizerKey}
           />
           <div className="code-box" style={paneWidth !== null ? { width: paneWidth } : undefined}>
+            {worktreeNote && (
+              <div className="code-worktree-note" role="note">
+                <span>이 대화는 worktree에서 돕니다. 칸은 repo 폴더를 보입니다.</span>
+                {worktreeNote.issueId !== null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      client.delegations.openInEditor(worktreeNote.issueId!).catch((err: unknown) => {
+                        setActionError(err instanceof Error ? err.message : String(err))
+                      })
+                    }}
+                  >
+                    worktree 열기
+                  </button>
+                )}
+              </div>
+            )}
             {targetRepo && paneKind === 'files' && (
               <FilePane
                 workspaceId={workspaceId}

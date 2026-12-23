@@ -3,8 +3,8 @@ import { conversationTitle } from '@shared/conversationTitle'
 import { isStale, isUntriaged } from '@shared/issueRules'
 import { repoOfCwd } from '@shared/repoPath'
 import type {
-  HomeDoneIssue, HomeRepo, HomeRepoState, HomeRunning, HomeSetup, HomeSummary, HomeSummaryInput, HomeTimelineRow, HomeTodo,
-  HomeWorkspace, Issue, QueueSnapshot, Repo, Run, Workspace
+  DelegationView, HomeDelegations, HomeDoneIssue, HomeRepo, HomeRepoState, HomeRunning, HomeSetup, HomeSummary, HomeSummaryInput,
+  HomeTimelineRow, HomeTodo, HomeWorkspace, Issue, QueueSnapshot, Repo, Run, Workspace
 } from '@shared/models'
 import { groupTurns, conversationSpan } from '../period/conversations'
 import type { LiveSnapshot } from './live'
@@ -36,6 +36,11 @@ export interface HomeSources {
   /** 돌고 있는 턴의 메모리 스냅샷(`live.ts`) — 없으면 null */
   live(runId: string): LiveSnapshot | null
   queue(): QueueSnapshot
+  /**
+   * 모든 workspace의 맡김, 맡긴 순 (`docs/sdlc/delegated-issues/` FR-41). **필수다** — 선택이면 core의 한 줄을 빠뜨려도 조용히
+   * 컴파일되고 확인을 기다리는 맡김이 홈의 할 일에서 사라진다.
+   */
+  delegations(): DelegationView[]
 }
 
 /** 질문·실패 이유 앞부분의 길이 (spec §3) */
@@ -128,6 +133,40 @@ function issueTodos(data: readonly WorkspaceData[], now: number): HomeTodo[] {
   return [...untriaged, ...stale]
 }
 
+/**
+ * 사람의 손이 필요한 맡김인가 — 확인 대기와, **시작하기 전에** 막힌 것 (delegated-issues FR-41). 그 대화의 실패(`run`)와 답변
+ * 필요는 대화의 할 일 줄이 이미 센다 — 여기서 또 세면 같은 대화가 두 줄이다. 요약과 배지가 이 한 함수를 쓴다.
+ */
+function delegationTodoKind(view: DelegationView): 'review' | 'delegation-blocked' | null {
+  if (view.phase === 'review') return 'review'
+  if (view.phase === 'blocked' && view.blocked !== null && view.blocked.kind !== 'run') return 'delegation-blocked'
+  return null
+}
+
+/** 할 일이 세는 맡김 — 지금 있는 workspace의 것만, 확인 대기가 먼저(안정 분할) */
+function delegationTodoViews(views: readonly DelegationView[], workspaceIds: ReadonlySet<string>) {
+  const counted = views.flatMap((view) => {
+    const kind = workspaceIds.has(view.workspaceId) ? delegationTodoKind(view) : null
+    return kind ? [{ view, kind }] : []
+  })
+  return [...counted.filter((c) => c.kind === 'review'), ...counted.filter((c) => c.kind !== 'review')]
+}
+
+/** 맡긴 일의 수와, 기다리는 것이 돌지 않는 까닭 (FR-41) */
+function delegationCounts(views: readonly DelegationView[], nameOf: ReadonlyMap<string, string>): HomeDelegations {
+  const count = (phase: DelegationView['phase']) => views.filter((v) => v.phase === phase).length
+  const notes: string[] = []
+  for (const view of views) {
+    if (view.idle === null) continue
+    const note = view.idle.scope === 'app' ? view.idle.reason : `${nameOf.get(view.workspaceId) ?? ''}: ${view.idle.reason}`
+    if (!notes.includes(note)) notes.push(note)
+  }
+  return {
+    queued: count('queued'), preparing: count('preparing'), running: count('running'), needsAnswer: count('needs-answer'),
+    review: count('review'), blocked: count('blocked'), notes
+  }
+}
+
 /** repo 줄의 상태 — 가장 급한 것 (FR-6) */
 function repoStateOf(convs: readonly Conv[]): HomeRepoState {
   if (convs.some((c) => c.active?.status === 'running')) return 'running'
@@ -191,6 +230,18 @@ export function buildHomeSummary(src: HomeSources, input: HomeSummaryInput): Hom
       at: run.endedAt
     }
   })
+  // 맡긴 이슈 — 확인 대기와 시작 전에 막힌 것. 이슈가 그 사이 지워졌으면 제목이 빈다(줄은 남긴다 — 배지와 줄 수가 같아야 한다)
+  const delegations = src.delegations().filter((v) => workspaces.some((w) => w.id === v.workspaceId))
+  const nameOf = new Map(workspaces.map((w) => [w.id, w.name]))
+  const issueTitle = new Map(data.flatMap((d) => d.issues.map((i) => [i.id, i.title] as const)))
+  todos.push(...delegationTodoViews(delegations, new Set(nameOf.keys())).map(({ view, kind }): HomeTodo => ({
+    kind,
+    workspaceId: view.workspaceId,
+    workspaceName: nameOf.get(view.workspaceId) ?? '',
+    issueId: view.issueId,
+    title: issueTitle.get(view.issueId) ?? '',
+    detail: kind === 'delegation-blocked' && view.blocked ? clip(view.blocked.message, DETAIL_CHARS) : null
+  })))
   todos.push(...issueTodos(data, now))
 
   // 오늘 타임라인 — 오늘과 겹치는 대화의 막대를 오늘로 클립한다
@@ -243,7 +294,8 @@ export function buildHomeSummary(src: HomeSources, input: HomeSummaryInput): Hom
 
   return {
     running, queued, slots: { used: queue.running, limit: queue.limit },
-    todos, timeline, workspaces: homeWorkspaces, doneToday, setup
+    todos, timeline, workspaces: homeWorkspaces, doneToday, setup,
+    delegations: delegationCounts(delegations, nameOf)
   }
 }
 
@@ -251,9 +303,13 @@ export function buildHomeSummary(src: HomeSources, input: HomeSummaryInput): Hom
  * 홈 배지 — `todos.length`와 같은 수(FR-4·FR-17). 요약 전체를 만들지 않고 인박스와 이슈만 읽는다 — workspace 화면에 있을
  * 때도 매 이슈 변경마다 모든 workspace의 run을 긁지 않기 위해서다. 집합은 `buildHomeSummary`의 할 일과 같은 함수에서 나온다.
  */
-export function homeCount(src: Pick<HomeSources, 'workspaces' | 'home' | 'issues' | 'inbox'>, input: Pick<HomeSummaryInput, 'now'>): number {
+export function homeCount(
+  src: Pick<HomeSources, 'workspaces' | 'home' | 'issues' | 'inbox' | 'delegations'>, input: Pick<HomeSummaryInput, 'now'>
+): number {
   const workspaces = src.workspaces()
   const wsIds = badgeWorkspaceIds(workspaces, src.home())
   const data = workspaces.map((workspace) => ({ workspace, repos: [], issues: src.issues(workspace.id), convs: [] }))
-  return badgeRuns(src.inbox(), wsIds).length + issueTodos(data, input.now).length
+  return badgeRuns(src.inbox(), wsIds).length
+    + delegationTodoViews(src.delegations(), new Set(workspaces.map((w) => w.id))).length
+    + issueTodos(data, input.now).length
 }

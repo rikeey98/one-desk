@@ -3,7 +3,7 @@ import { groupConfigFiles } from './configFiles'
 import type { ConfigFile, Repo } from '@shared/models'
 
 function repo(id: string, name: string, path: string, over: Partial<Repo> = {}): Repo {
-  return { id, workspaceId: 'w1', name, path, description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0, ...over }
+  return { id, workspaceId: 'w1', name, path, description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0, ...over }
 }
 
 const api = repo('r1', 'api', '/w/api')

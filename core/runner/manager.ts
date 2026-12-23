@@ -514,6 +514,11 @@ export function createRunManager(opts: RunManagerOptions) {
     pool.retire(conversationId)
   }
 
+  /** 그 대화의 프로세스를 내리고 끝난 뒤에 풀린다 — worktree를 치우기 전에 (delegated-issues FR-20). 도는 턴이 있으면 던진다 */
+  function retireAndWait(conversationId: string): Promise<void> {
+    return pool.retireAndWait(conversationId)
+  }
+
   /** 작업 디렉토리가 조건에 맞는 프로세스를 내린다 — 그 repo를 지웠거나 경로·실행 환경을 바꿨다 (FR-9의 4) */
   function retireCwd(matches: (cwd: string) => boolean): void {
     pool.retireWhere((info) => matches(info.meta.cwd))
@@ -524,7 +529,7 @@ export function createRunManager(opts: RunManagerOptions) {
     return pool.count()
   }
 
-  return { start, cancel, cancelAll, retire, retireCwd, isRunning, liveSessions, logPathFor, rawLogPathFor, removeLogs }
+  return { start, cancel, cancelAll, retire, retireAndWait, retireCwd, isRunning, liveSessions, logPathFor, rawLogPathFor, removeLogs }
 }
 
 export type RunManager = ReturnType<typeof createRunManager>

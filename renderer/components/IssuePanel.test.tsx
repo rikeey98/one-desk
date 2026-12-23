@@ -6,6 +6,7 @@ import { ClientProvider } from '../client/ClientProvider'
 import { IssuePanel } from './IssuePanel'
 import type { Issue, Repo, Run } from '@shared/models'
 import type { OneDeskClient } from '@shared/client'
+import { fakeDelegations, makeDelegation } from './delegation.testkit'
 
 const NOW = Date.now()
 
@@ -174,7 +175,7 @@ describe('IssuePanel 그룹', () => {
   it('줄은 두 줄이다 — 제목 아래 흐린 줄에 상태·축·repo가 서고, 줄 앞에 상태 표시가 있다', async () => {
     const repos: Repo[] = [{
       id: 'r1', workspaceId: 'ws', name: 'api', path: '/tmp/r1',
-      description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0
+      description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0
     }]
     renderPanel([
       makeIssue({ id: 'a', title: 'A', status: 'doing', kind: 'bug', source: 'customer', repoIds: ['r1'], priority: 'urgent' }),
@@ -430,7 +431,7 @@ describe('IssuePanel 훑기', () => {
 describe('IssuePanel repo 배선', () => {
   const REPOS: Repo[] = [{
     id: 'r1', workspaceId: 'ws', name: 'api', path: '/tmp/r1',
-    description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0
+    description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0
   }]
 
   it('훑기 카드에 workspace의 repo가 내려간다', async () => {
@@ -563,5 +564,105 @@ describe('홈의 훑기 — startTriage (docs/sdlc/home/ FR-9)', () => {
     await screen.findByRole('button', { name: '훑기' })
     expect(consumed).not.toHaveBeenCalled()
     expect(opened).toEqual([])
+  })
+})
+
+describe('IssuePanel 맡긴 이슈 (docs/sdlc/delegated-issues/ FR-36·38·40)', () => {
+  function renderWith(issues: Issue[], delegations: Partial<OneDeskClient['delegations']>, over: { openId?: string | null } = {}) {
+    const update = vi.fn(async (i: { id: string }) => makeIssue({ id: i.id }))
+    const fake = fakeDelegations(delegations)
+    const opened: string[] = []
+    const client = {
+      issues: {
+        list: vi.fn(async () => [...issues]), create: vi.fn(), update, markSeen: vi.fn(async () => {}), remove: vi.fn(),
+        updateIfUnchanged: vi.fn()
+      },
+      delegations: fake,
+      events: { onRunUpdate: () => () => {}, onItemChanged: () => () => {} }
+    } as unknown as OneDeskClient
+
+    function Harness() {
+      const [openId, setOpenId] = useState<string | null>(over.openId ?? null)
+      return (
+        <IssuePanel
+          workspaceId="ws" repoId={null} repos={[]} context={{ keys: new Set(), onToggle: () => {} }}
+          mode={openId ? { kind: 'expanded' } : { kind: 'normal' }}
+          openId={openId}
+          onOpen={(id) => { opened.push(id); setOpenId((cur) => (cur === id ? null : id)) }}
+        />
+      )
+    }
+    render(<ClientProvider client={client}><Harness /></ClientProvider>)
+    return { update, delegations: fake, opened }
+  }
+
+  it('맡긴 이슈의 줄에 맡김 표식이 서고 단계는 설명으로 간다', async () => {
+    const { delegations } = renderWith(
+      [makeIssue({ id: 'a', title: '맡긴 것' }), makeIssue({ id: 'b', title: '안 맡긴 것' })],
+      { list: vi.fn(async () => [makeDelegation({ issueId: 'a', workspaceId: 'ws', phase: 'review' })]) }
+    )
+    const chip = await screen.findByText('맡김')
+    expect(delegations.list).toHaveBeenCalledWith('ws')
+    expect(chip.closest('li')).toHaveTextContent('맡긴 것')
+    expect(chip).toHaveAttribute('aria-description', '확인 대기')
+    expect(chip).toHaveAttribute('title', '확인 대기')
+    expect(screen.getAllByText('맡김')).toHaveLength(1)
+  })
+
+  it('열린 맡긴 이슈의 상세에 띠가 선다 — 패널이 그 이슈의 맡김을 내린다', async () => {
+    renderWith(
+      [makeIssue({ id: 'a', title: '맡긴 것', body: '본문' })],
+      { list: vi.fn(async () => [makeDelegation({ issueId: 'a', workspaceId: 'ws' })]) },
+      { openId: 'a' }
+    )
+    expect(await screen.findByRole('group', { name: '맡김' })).toHaveTextContent('기다림')
+    expect(screen.getByRole('button', { name: '맡김 거두기' })).toBeInTheDocument()
+  })
+
+  const UNTRIAGED = (id: string, title: string) => makeIssue({ id, title, triagedAt: null })
+  async function pickAxes() {
+    await userEvent.click(screen.getByRole('button', { name: '회의' }))
+    await userEvent.click(screen.getByRole('button', { name: '기능' }))
+    await userEvent.click(screen.getByRole('button', { name: '이번주' }))
+  }
+
+  it('훑기에서 정리하고 맡기기를 켜면 축을 저장한 뒤 그 이슈를 맡기고 다음으로 간다', async () => {
+    const order: string[] = []
+    const { update, delegations, opened } = renderWith(
+      [UNTRIAGED('a', '첫째'), UNTRIAGED('b', '둘째')],
+      { create: vi.fn(async (issueId: string) => { order.push(`create:${issueId}`); return makeDelegation({ issueId }) }) }
+    )
+    update.mockImplementation(async (i: { id: string }) => { order.push(`save:${i.id}`); return makeIssue({ id: i.id }) })
+    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    await pickAxes()
+    await userEvent.click(screen.getByRole('button', { name: '정리하고 맡기기' }))
+    await userEvent.click(screen.getByRole('button', { name: '다음' }))
+    await waitFor(() => expect(order).toEqual(['save:a', 'create:a']))
+    expect(delegations.create).toHaveBeenCalledWith('a')
+    await waitFor(() => expect(opened).toContain('b'))
+  })
+
+  it('켜지 않으면 맡기지 않는다', async () => {
+    const { update, delegations } = renderWith([UNTRIAGED('a', '첫째'), UNTRIAGED('b', '둘째')], {})
+    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    await pickAxes()
+    await userEvent.click(screen.getByRole('button', { name: '다음' }))
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(delegations.create).not.toHaveBeenCalled()
+  })
+
+  it('맡길 수 없으면 그 까닭을 보이고 넘어가지 않는다 — 축은 이미 저장됐다', async () => {
+    const { update, opened } = renderWith(
+      [UNTRIAGED('a', '첫째'), UNTRIAGED('b', '둘째')],
+      { create: vi.fn(async () => { throw new Error('본문이 비어 있습니다') }) }
+    )
+    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    await pickAxes()
+    await userEvent.click(screen.getByRole('button', { name: '정리하고 맡기기' }))
+    await userEvent.click(screen.getByRole('button', { name: '다음' }))
+    expect(await screen.findByText('본문이 비어 있습니다')).toBeInTheDocument()
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(opened).not.toContain('b')
+    expect(screen.getByRole('heading', { name: '첫째' })).toBeInTheDocument()
   })
 })

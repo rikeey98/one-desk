@@ -13,10 +13,12 @@
 // - `ONE_DESK_FAKE_CHILD=1` — 첫 턴에 자식 프로세스 하나를 콘솔·job 밖(detached)에 띄워 두고 답 끝에 ` child:<n>`을 붙인다
 //   (agent가 띄워 둔 dev 서버 흉내 — 앱을 끌 때 노는 프로세스의 자식까지 끝나는지 본다). 스스로는 그 자식을 끝내지 않는다.
 // - `ONE_DESK_FAKE_IGNORE_INTERRUPT=1` — `interrupt`에 성공이라고 답만 하고 멈추지 않는다(유예 뒤 강제 종료를 본다).
+// - `ONE_DESK_FAKE_WRITE=<상대 경로>` — 기본 시나리오에서 지시를 받으면 **작업 디렉토리에** 그 파일을 쓴다(내용은 그 디렉토리의
+//   경로). 맡긴 이슈가 repo 폴더가 아니라 worktree에서 도는지를 파일이 생긴 자리로 본다 (docs/sdlc/delegated-issues/ §7).
 // - `--scenario die` — 글을 낸 뒤 `result` 없이 종료 코드 3으로 죽는다(턴 도중 죽은 프로세스).
 import { spawn } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 const scenario = process.argv[process.argv.indexOf('--scenario') + 1] ?? 'success'
 
@@ -279,6 +281,12 @@ if (scenario === 'hang') {
   const parsedDelay = Number(process.env.ONE_DESK_FAKE_DELAY_MS ?? 0)
   const delayMs = Number.isFinite(parsedDelay) ? parsedDelay : 0
   emit({ type: 'assistant', message: { content: [{ type: 'text', text: '작업 중' }] } })
+  // agent가 파일을 고친 흉내 — 세션 모드(run)에서만. probe·인증 확인이 repo에 파일을 남기면 안 된다
+  if (SESSION && process.env.ONE_DESK_FAKE_WRITE) {
+    const target = join(process.cwd(), process.env.ONE_DESK_FAKE_WRITE)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, `${process.cwd()}\n`)
+  }
   later(() => {
     emit({
       type: 'result', subtype: 'success', is_error: false,

@@ -16,10 +16,12 @@ export function whenLabel(at: number | null, now: number): string {
  * 다시 읽을 때 줄이 빠진다 — 낙관적으로 미리 지우지 않는다(실패하면 거짓이 된다).
  *
  * 버튼 이름: `답하기` · `다시 보내기` · `대화 열기` · `훑기` · `방치 이슈 보기`(`보기`는 `마크다운으로 보기` 등과 부딪힌다 — NFR-3).
+ * 맡긴 이슈의 둘(`확인하기` · `이슈 열기`)은 그 workspace의 그 이슈 상세를 연다 — 닫는 것은 상세의 띠다 (delegated-issues FR-41).
  */
 export function HomeTodos({
-  todos, now, onReply, onResend, onOpenConversation, onTriage, onOpenIssues
+  todos, now, onReply, onResend, onOpenConversation, onTriage, onOpenIssues, onOpenIssue
 }: {
+  onOpenIssue: (workspaceId: string, issueId: string) => void
   todos: HomeTodo[]
   now: number
   onReply: (workspaceId: string, conversationId: string) => void
@@ -38,7 +40,7 @@ export function HomeTodos({
         ? <p className="home-empty">할 일 없음 — 답을 기다리는 대화도, 정리할 이슈도 없습니다</p>
         : (
           <ul className="home-rows" aria-label="오늘 할 일">
-            {todos.map((t) => <TodoRow key={keyOf(t)} todo={t} now={now} onReply={onReply} onResend={onResend} onOpenConversation={onOpenConversation} onTriage={onTriage} onOpenIssues={onOpenIssues} />)}
+            {todos.map((t) => <TodoRow key={keyOf(t)} todo={t} now={now} onReply={onReply} onResend={onResend} onOpenConversation={onOpenConversation} onTriage={onTriage} onOpenIssues={onOpenIssues} onOpenIssue={onOpenIssue} />)}
           </ul>
         )}
     </section>
@@ -46,12 +48,14 @@ export function HomeTodos({
 }
 
 function keyOf(t: HomeTodo): string {
-  return 'runId' in t ? `${t.kind}:${t.conversationId}` : `${t.kind}:${t.workspaceId}`
+  if ('runId' in t) return `${t.kind}:${t.conversationId}`
+  return 'issueId' in t ? `${t.kind}:${t.issueId}` : `${t.kind}:${t.workspaceId}`
 }
 
 function TodoRow({
-  todo, now, onReply, onResend, onOpenConversation, onTriage, onOpenIssues
+  todo, now, onReply, onResend, onOpenConversation, onTriage, onOpenIssues, onOpenIssue
 }: {
+  onOpenIssue: (workspaceId: string, issueId: string) => void
   todo: HomeTodo
   now: number
   onReply: (workspaceId: string, conversationId: string) => void
@@ -83,6 +87,28 @@ function TodoRow({
                 <button type="button" onClick={() => onOpenConversation(todo.workspaceId, todo.conversationId)}>대화 열기</button>
               </>
             )}
+        </div>
+      </li>
+    )
+  }
+  if ('issueId' in todo) {
+    const review = todo.kind === 'review'
+    const label = review ? '맡긴 이슈 · 확인 대기' : '맡긴 이슈 · 막힘'
+    return (
+      <li className={`home-row home-todo home-todo-${todo.kind}`}>
+        <span className={`status-dot ${review ? 'status-succeeded' : 'status-failed'}`} aria-label={label} title={label} />
+        <div className="home-row-body">
+          <div className="home-row-title">{todo.title}</div>
+          {todo.detail && <div className="home-row-sub">{todo.detail}</div>}
+          <div className="home-row-scope">
+            <span className="path-text">{todo.workspaceName}</span>
+            <span>{label}</span>
+          </div>
+        </div>
+        <div className="home-row-actions">
+          <button type="button" className={review ? 'home-primary' : undefined} onClick={() => onOpenIssue(todo.workspaceId, todo.issueId)}>
+            {review ? '확인하기' : '이슈 열기'}
+          </button>
         </div>
       </li>
     )

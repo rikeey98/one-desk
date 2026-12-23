@@ -693,6 +693,39 @@ workspace를 사이드바와 따로 고른다(App의 `settingsWorkspaceId`). **�
   진짜는 `ONE_DESK_REAL_CLI=1 pnpm test core/summaries/realCli`다. App·인박스를 그리는 테스트의 가짜 클라이언트에 `runs.inboxDigests`가,
   설정을 그리는 테스트에 `settings.summaryModel`이 있어야 한다.
 
+**이슈를 앱에 맡긴다 — 맡긴 이슈는 이슈마다 따로 만든 git worktree에서 저절로 돈다** (`docs/sdlc/delegated-issues/`, 2026-12-23). **첫 실행에
+마이그레이션 `0017`이 돈다** — 테이블 셋(`delegation` · `worktree` · `delegation_policy`)과 `repo.setup_command` 하나(백필 없음). 이슈 상세의
+`이 이슈 맡기기`(훑기 카드는 `정리하고 맡기기`)가 그 이슈에 표식을 찍으면, 앱이 workspace를 넘어 차례로 꺼내 **repo 옆의
+`.one-desk-worktrees/<repo 폴더>/<짧은 id>`**(브랜치 `one-desk/<짧은 id>`)에서 설정의 **자동 모델**로 한 턴을 돌린다. 사람은 인박스와 홈에서
+결과를 보고 `확인하고 닫기`로 닫는다 — 닫으면 worktree 폴더가 사라지고 **브랜치와 커밋만 남는다**(합치는 것은 사람이 한다). 사람이 보내는
+대화는 예전 그대로 repo 폴더에서 돈다: worktree는 맡긴 이슈만 쓴다(사용자 결정).
+
+- **단계는 저장한 것과 파생한 것의 두 겹이다.** 행의 `stage`는 넷(`queued` · `preparing` · `started` · `blocked`)이고 화면의 단계 여섯(`기다림` ·
+  `준비 중` · `도는 중` · `답변 필요` · `확인 대기` · `막힘`)은 순수 함수 `phaseOf`(`shared/delegation.ts`)가 그 대화의 턴에서 뽑는다. **시작한
+  맡김의 단계를 행에 적지 말 것** — 사람이 그 대화에 턴을 이으면 단계가 따라 바뀌어야 하고, 적어 두면 둘이 갈린다. 이름 표는
+  `renderer/delegationPhase.ts` 하나다.
+- **꺼내는 것은 core의 디스패처다**(`core/delegations/dispatcher.ts`) — agent가 아니라 평범한 코드이고 판정은 순수 함수 둘이다: `hasRoom`(`상한 −
+  도는 것 − 기다리는 것 − 준비 중 > 1` — **사람 몫 하나는 늘 남긴다**, 그래서 상한 1에서는 돌지 않는다)과 `pickNext`(도는 것이 적은 workspace
+  → 급함 → 맡긴 순). 계기는 맡기기 · 설정 저장 · 턴의 끝 · 큐 변화 · 30초 타이머이고, 사람의 실행과 **같은 `execution.start`**를 탄다(내부 인자
+  `fromDelegation` — 그 턴이 끝나면 프로세스를 내린다). **한 맡김은 한 번만 시작한다** — 그 뒤의 다시 보내기 · 답하기는 사람이 그 대화에서 한다.
+- **맡길 수 있는가는 `checkEligible` 한 자리**(`core/delegations/eligibility.ts`)이고 화면은 미리 막지 않고 core가 던진 까닭을 보인다: 완료된
+  이슈 · 빈 본문 · repo 태그가 하나가 아님 · WSL repo · git이 아님 · 커밋이 없음 · 드라이브 뿌리의 repo.
+- **닫기의 순서가 곧 규칙이다**(`core/delegations/service.ts`의 `end`) — 그 대화의 프로세스를 내리고 **끝나기를 기다린 뒤**(`manager.retireAndWait`)
+  → 변경을 세고 → 커밋 안 한 변경이 있으면 쓰지 않고 `dirty`를 돌려 사람에게 되묻고(`커밋하고` · `변경 버리고`) → worktree를 치우고 → 한
+  트랜잭션(worktree `removed_at` · 맡김 삭제 · 닫기면 이슈 `완료` · 대화 끝내기). 거두기(`맡김 거두기`)는 이슈를 완료로 치지 않는 같은 길이다.
+  **worktree 행은 지우지 않는다** — 그 대화의 `cwd`가 영영 그 경로이고 `repoOfCwd`가 그것으로 대화의 repo를 찾는다(`Repo.worktreePaths`).
+- **자동 모델은 앱 전체에 하나다**(설정 앱 탭 `맡긴 이슈 — 자동 모델`, `app_setting`의 `delegation.agent` · `model` · `effort`). **모델은 비울 수
+  없다** — CLI의 기본 모델로 조용히 돌지 않게 하려는 것이다. 정하지 않으면 맡긴 이슈는 기다리기만 하고 띠와 홈이 까닭을 말한다. workspace마다
+  켜고 끄는 것과 권한(`편집 허용` · `전체 허용` — 읽기 전용은 없다)은 실행 탭의 `맡긴 이슈 — 이 workspace`, repo마다의 `worktree 준비 명령`
+  (worktree에는 `node_modules` 같은 무시된 파일이 없다)은 repo 탭이다. **연속 3번 실패하면 그 workspace의 자동 꺼내기를 끈다.**
+- **MCP에는 없다** — `delegations` · `worktrees`를 MCP `deps`에 넘기지 않는다(`index.test`가 소스를 읽어 지킨다). agent는 맡기지도 닫지도 못하고,
+  `update_issue`로 시작한 맡김의 이슈를 완료로 바꾸면 도구 오류다(`core/delegations/guard.ts`).
+- 화면: 이슈 상세의 제목 아래와 인박스 카드의 단추 줄 위에 **같은 띠**(`DelegationStrip`)가 서고, 목록 줄에 `맡김` 표식, 홈에 `맡긴 일` 한 줄과
+  할 일 둘(`확인하기` · `이슈 열기`)이 선다. 그 대화를 보는 동안 코드 칸은 `이 대화는 worktree에서 돕니다. 칸은 repo 폴더를 보입니다.`를 말한다.
+- `e2e/delegation.e2e.ts`가 진짜 git 저장소로 본다(가짜 CLI의 `ONE_DESK_FAKE_WRITE=<상대 경로>` — 지시를 받은 작업 디렉토리에 파일을 쓴다).
+- **재지 않은 것**: 사내 모델이 두 턴을 동시에 받는가(동시 호출 한도), 진짜 claude · opencode 프로세스를 내린 직후의 `git worktree remove`
+  (가짜 CLI로는 Windows에서 통과한다).
+
 ## 환경변수 — Windows에서는 해결됐고, `Workspace.env`는 필요 없다
 
 한동안 "5단계 착수 전에 정할 것"으로 잡아두고 **평문 SQLite에 자격 증명을 넣을지**를 막힌 결정으로 남겼던 항목이다. 대상 환경을 실측해 보니 **배관 자체가 불필요했다.**
@@ -760,6 +793,47 @@ grep -rn "window.oneDesk" renderer/ | grep -v main.tsx  # 출력 없어야 함
 ## 밟으면 조용히 깨지는 것들
 
 전부 실제로 겪은 것들이다.
+
+**worktree를 치우기 전에 그 폴더를 쥔 프로세스가 끝났어야 한다 — `retireAndWait`의 `await`를 지우지 말 것** (`docs/sdlc/delegated-issues/` spec 0-1,
+Windows 실측). 프로세스가 작업 디렉토리를 쥔 채 `git worktree remove --force`를 부르면 **실패하면서 내용은 지운다**: 폴더는 빈 껍데기로 남고
+등록도 남아, 다음 `ensure`가 "이미 있다"로 그 빈 폴더에서 턴을 띄운다. 그래서 닫기는 `manager.retireAndWait`(노는 프로세스를 정리해서 내리고
+그 종료를 기다린다 — 도는 턴이 있으면 던진다)를 기다린 뒤에 git을 부르고, 기다리는 사이 사람이 턴을 보냈을 수 있어 **한 번 더** 도는 턴을
+본다. 그래도 남은 빈 폴더(백신 · 탐색기가 쥔 경우)는 닫기를 실패로 치지 않고 경로를 돌려준다(`leftover` — 상세가 `빈 폴더가 남았습니다`를
+말한다). 등록이 남으면 던지고 맡김은 그대로다. `service.test`의 "풀리기 전에는 git을 부르지 않는다"가 순서를 고정한다.
+
+**변경을 셀 때 worktree의 색인을 건드리지 않는다 — 임시 색인이다** (`core/worktrees/service.ts`의 `changes`). 추적 안 된 새 파일까지 세려면
+`git add -N`이 필요한데 그것은 색인을 고친다 — agent가 다음 턴에 보는 `git status`가 바뀐다. 그래서 색인을 임시 파일로 복사해
+`GIT_INDEX_FILE`로 가리킨 채 `add -N` → `diff --numstat <base>`를 한다. 같은 이유로 **git은 `core/git/run.ts`의 `runGit` 하나로만 띄운다**
+(`shell` 없이 인자 배열, 훅 · 페이저 · 프롬프트를 끈 환경) — 따로 띄우면 사람의 git 설정이 결과를 바꾼다. **사용자 값이 셸에 닿는 것은 준비 명령
+(`core/worktrees/setup.ts`) 한 자리다**: 사람이 repo 탭에 적은 한 줄이고, Windows의 `pnpm` · `npm`은 `.cmd`라 셸 없이는 뜨지 않는다. 그 출력의
+글자를 읽으려고 콘솔 코드 페이지를 묻는 `chcp`(`decode.ts`)도 셸로 뜨지만 고정된 글자다.
+
+**맡긴 이슈의 가드는 저장소를 만드는 자리에서 한 번 씌운다 — 그리고 닫기 자신은 맨 저장소로 쓴다** (`core/index.ts`, spec FR-8). 가드
+(`guardDelegated`)는 시작한 맡김의 이슈를 `완료`로 바꾸거나 지우는 쓰기를 던진다 — IPC 표면과 MCP `deps`가 같은 것을 받아야 agent의
+`update_issue`도 막힌다(바뀜 알림 · 홈 가드와 같은 규칙). 그런데 **`확인하고 닫기`가 이슈를 완료로 쓰는 것도 같은 쓰기다**: 맡김 서비스에
+감싼 저장소를 넘기면 닫기가 "트랜잭션 안에서 맡김을 먼저 지운다"는 쓰기 순서에 기대게 되고(순서가 바뀌면 제 가드에 막힌다), 되돌릴 수 있는
+쓰기를 트랜잭션 안에서 알린다(알림이 두 번 난다). 그래서 서비스는 `createIssueRepository(db)`를 직접 받고, 알림은 서비스가 끝난 뒤
+한 번 낸다(`agent-proposals`의 받기와 같은 모양 — `index.test`가 닫기의 이슈 알림이 한 번인지 본다). 시작하지 않은 맡김(기다림 · 막힘, worktree 없음)의 이슈를 완료하거나 지우면 가드가 막지
+않고 그 맡김을 같이 지운다 — 치울 것이 없다. 준비 중이거나 worktree가 남았으면 `먼저 맡김을 거두세요`다.
+
+**이슈 상세는 앱이 쓴 값을 받아들인다 — 치고 있는 글이 없을 때만이다** (`IssueDetail`의 `adoptAppWrite`). 상세는 열 때의 값을 state로 쥐고
+`expectedUpdatedAt`으로 낙관적 잠금을 한다. 디스패처가 꺼내며 이슈를 `진행 중`으로, 닫기가 `완료`로 쓰면 그 기대값만 낡아 **사람의 다음
+저장이 제 손으로 맡긴 일과 충돌한다**(유령 배너). 그래서 맡김의 단계가 바뀌거나 닫기가 끝나면 목록을 다시 읽어 받아들이되, 제목 · 본문에
+저장 안 된 글이 있거나 충돌 배너가 떠 있으면 손대지 않는다. **이것을 일반 규칙으로 넓히지 말 것** — agent나 다른 창이 고친 것은 사람이
+모르는 변경이라 배너가 맞고, `body.e2e`가 그 배너에 기댄다. 같은 자리에서 **거부된 상태 쓰기는 칸을 되돌린다**(맡긴 이슈를 상태 칸으로
+완료하려 하면 core가 던진다 — 칸이 저장되지 않은 값을 보이면 안 된다).
+
+**맡김의 바뀜 알림은 그 대화의 턴이 바뀔 때도 난다** (`core/index.ts`의 `onRunUpdate`). 단계가 턴에서 파생되므로 run push를 받지 못하는 패널
+창의 상세는 이 알림으로만 따라간다. 화면은 `useDelegations`(알림 `delegation`에 다시 읽는다)를 쓴다 — **App은 인박스가 열려 있을 때만**
+모든 workspace의 맡김을 읽는다(`useDelegations(null, view === 'inbox')`). 닫기 · 거두기의 흐름(되묻기 포함)은 `useDelegationEnd` 하나이고,
+상세에서는 `맡김 거두기` 단추와 띠가 **같은 것**을 쥔다 — 따로 쥐면 되묻기가 두 자리에 선다. `맡긴 대화 보기`는 `대화 열기`를 부분 문자열로
+품지 않게 지은 이름이다(이슈 상세의 `대화 열기` · 인박스 카드의 `대화 열기`와 한 화면에 선다). `worktree 열기`는 띠와 코드 칸 안내 두 곳에
+같은 이름으로 서므로 e2e는 자리로 좁혀 잡는다.
+
+**저장소가 드라이브 뿌리에 있으면 worktree를 둘 자리가 없다** — `.one-desk-worktrees`는 repo의 **부모 폴더**에 선다(repo 안에 두면 `git status`에
+뜨고 `git ls-files -co`가 훑는다). e2e와 단위 테스트의 git 저장소를 임시 폴더 **아래의** 하위 폴더로 만드는 이유이기도 하다 — 임시 폴더
+자체를 repo로 쓰면 worktree가 장비의 임시 폴더 뿌리에 남는다. repo 경로를 옮기면 `git worktree repair`가 따라가고(`core.repos.update`),
+살아 있는 worktree가 있는 repo · workspace는 지우지 못한다(`먼저 닫거나 거두세요`).
 
 **정기 실행이 낸 run의 판정은 "한 run은 한 번"이어야 한다 — `schedule_fire.judged_at`을 지우지 말 것** (`docs/sdlc/scheduled-runs/` FR-20
 개정). core의 `onRunUpdate`는 끝난 run의 **후속 갱신**(확인함·보관 — 인박스에서 대화를 열기만 해도 자동 확인된다)에도 `endedAt`이 있는
@@ -1542,6 +1616,7 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/model-picker/` | agent · 모델 · effort 풍선(Orca와 같은 모양) — spec. Orca에서 본 것(§0), claude `initialize`로 모델 목록을 얻는 실측(§2), 알약 하나와 풍선(FR-1~9), 목록의 출처와 열 때만 묻는 이유·계정 정보(FR-10~13), 도는 턴의 실제 모델(FR-14·15), 뒤집은 결정(§5), 우려(§6), 변이와 완료 증명(§7) |
 | `docs/sdlc/inbox-summary/` | 인박스의 원문 · AI 요약 — spec. 실측 시간과 값(§0), 카드(FR-1~6), 누를 때만·별도 실행·빈 폴더·자르고 이스케이프하는 규칙(FR-7~16), 버린 안(§3), OpenCode의 읽기 전용과 한계(§4) |
 | `docs/sdlc/integration-test/` | 설정의 연동 테스트 — spec. 실제 대화와 같은 `runs.start`(FR-1), 단계와 알림을 내는 자리(FR-3·4), 경고와 소요 시간(FR-5), 로그에 싣지 않는 것(FR-7), 뒤집을 수 있는 결정과 한계(§4) |
+| `docs/sdlc/delegated-issues/` | 맡긴 이슈와 이슈마다의 worktree — intent·spec·plan. git worktree 실측(spec 0-1 — 쥔 채 지우면 실패하면서 내용을 지운다, 임시 색인으로 세기), 저장한 단계 넷과 파생한 단계 여섯(§2·FR-35), 맡길 수 있는 조건(FR-6), 디스패처의 두 순수 함수와 한 번만 시작하기(FR-25~31), 닫기의 순서와 `dirty` 되묻기(FR-20~23), 가드와 MCP 제외(FR-8·NFR), 자동 모델·workspace 정책·준비 명령(FR-32~34), 띠의 단계별 표(§5), 우려(§6), 뒤집을 수 있는 결정(§8). plan에 0단계 실측·변이 표·완료 증명 |
 | `docs/backlog.md` | **백로그** — 설계를 바꾸지 않고 할 수 있는데 아직 손대지 않은 작업. 착수하면 `docs/sdlc/<기능>/`로 뗀다 |
 | `docs/ideas.md` | **아이디어 창고** — 하기로 정하지 않은 생각을 던져 두는 곳. 할 일이 아니다. 꺼내 쓰면 백로그나 `docs/sdlc/`로 옮기고 지운다 |
 | `docs/windows-setup.md` | **Windows 개발 환경 이관 가이드** — 빌드 도구(VS 2022 고정), 앱 데이터 옮기기와 경로 재지정(§4), Windows에서 다르게 도는 것(§5), git이 안 실어 나르는 것(§6) |

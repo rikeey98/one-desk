@@ -9,7 +9,7 @@ const NOW = Date.now()
 function makeRepo(id: string, name: string): Repo {
   return {
     id, workspaceId: 'ws', name, path: `/tmp/${id}`,
-    description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0
+    description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0
   }
 }
 
@@ -66,7 +66,7 @@ describe('TriageCard', () => {
     // repo를 안 찍었으므로 빈 배열이 함께 나간다 — "공통"을 뜻한다.
     expect(onDone).toHaveBeenCalledWith({
       source: 'customer', kind: 'bug', priority: 'urgent', repoIds: []
-    })
+    }, { delegate: false })
   })
 
   it('건너뛰기는 아무것도 저장하지 않는다', async () => {
@@ -118,7 +118,7 @@ describe('TriageCard', () => {
     await userEvent.click(next)
     expect(onDone).toHaveBeenCalledWith({
       source: 'meeting', kind: 'feature', priority: 'week', repoIds: []
-    })
+    }, { delegate: false })
   })
 
   it('찍은 repo가 저장할 값에 실려 나간다', async () => {
@@ -136,7 +136,7 @@ describe('TriageCard', () => {
 
     expect(onDone).toHaveBeenCalledWith({
       source: 'meeting', kind: 'feature', priority: 'week', repoIds: ['r1', 'r2']
-    })
+    }, { delegate: false })
   })
 
   it('이미 붙어 있던 repo를 떼면 뺀 채로 저장한다', async () => {
@@ -154,6 +154,37 @@ describe('TriageCard', () => {
 
     expect(onDone).toHaveBeenCalledWith({
       source: 'meeting', kind: 'feature', priority: 'week', repoIds: ['r1']
-    })
+    }, { delegate: false })
+  })
+
+  it('정리하고 맡기기를 켜고 다음을 누르면 맡기라고 넘긴다 (delegated-issues FR-40)', async () => {
+    const onDone = vi.fn()
+    render(
+      <TriageCard repos={[]} issue={makeIssue({ source: 'meeting', kind: 'feature', priority: 'week' })} position={1} total={1}
+        onDone={onDone} onSkip={vi.fn()} />
+    )
+    const toggle = screen.getByRole('button', { name: '정리하고 맡기기' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    // 켜는 것만으로는 아무것도 넘기지 않는다 — 넘기는 것은 다음이다
+    expect(onDone).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '다음' }))
+    expect(onDone).toHaveBeenCalledWith(
+      { source: 'meeting', kind: 'feature', priority: 'week', repoIds: [] }, { delegate: true }
+    )
+  })
+
+  it('다시 누르면 꺼진다', async () => {
+    const onDone = vi.fn()
+    render(
+      <TriageCard repos={[]} issue={makeIssue({ source: 'meeting', kind: 'feature', priority: 'week' })} position={1} total={1}
+        onDone={onDone} onSkip={vi.fn()} />
+    )
+    const toggle = screen.getByRole('button', { name: '정리하고 맡기기' })
+    await userEvent.click(toggle)
+    await userEvent.click(toggle)
+    await userEvent.click(screen.getByRole('button', { name: '다음' }))
+    expect(onDone.mock.calls[0]![1]).toEqual({ delegate: false })
   })
 })

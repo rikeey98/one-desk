@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { ClientProvider } from '../client/ClientProvider'
 import { SettingsPanel } from './SettingsPanel'
 import type { OneDeskClient } from '@shared/client'
+import { fakeDelegations, makePolicy } from './delegation.testkit'
 import type {
   AgentPaths, AgentProbes,
-  AgentStatuses, AppInfo, GlobalRoots, McpStatus, QueueSnapshot, Repo, UpdateRepoInput,
+  AgentStatuses, AppInfo, DelegationModel, GlobalRoots, McpStatus, QueueSnapshot, Repo, UpdateRepoInput,
   UpdateWorkspaceDefaultsInput, UpdateWorkspacePathsInput, Workspace, WslDistros
 } from '@shared/models'
 
@@ -31,7 +32,7 @@ function makeWorkspace(over: Partial<Workspace> = {}): Workspace {
 function makeRepo(over: Partial<Repo> = {}): Repo {
   return {
     id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null,
-    sortOrder: 0, agentEnv: 'host', createdAt: 0, ...over
+    sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0, ...over
   }
 }
 
@@ -47,7 +48,8 @@ function makeClient(
   workspacesOver: Record<string, unknown> = {},
   reposOver: Record<string, unknown> = {},
   appOver: Record<string, unknown> = {},
-  wslOver: Record<string, unknown> = {}
+  wslOver: Record<string, unknown> = {},
+  delegationsOver: Partial<OneDeskClient['delegations']> = {}
 ): OneDeskClient {
   return {
     app: {
@@ -81,6 +83,9 @@ function makeClient(
       }),
       summaryModel: vi.fn(async () => 'haiku'),
       setSummaryModel: vi.fn(async (model: string) => model.trim() || 'haiku'),
+      // 맡긴 이슈의 자동 모델 (delegated-issues FR-32) — 기본은 정하지 않은 상태
+      delegationModel: vi.fn(async () => null),
+      setDelegationModel: vi.fn(async (m: DelegationModel | null) => m),
       sessionIdleMinutes: vi.fn(async () => 10),
       setSessionIdleMinutes: vi.fn(async (n: number) => n),
       // WSL (docs/sdlc/wsl-support/) — 실제 저장소처럼 다듬고, 비우면 null·기본값
@@ -94,6 +99,7 @@ function makeClient(
       listDistros: vi.fn(async () => WSL_OK),
       ...wslOver
     },
+    delegations: fakeDelegations(delegationsOver),
     workspaces: {
       list: vi.fn().mockResolvedValue([]),
       // 실제 저장소처럼 빈 칸을 null로 돌려준다 — 그래야 "돌려받은 값으로 다시
@@ -847,7 +853,7 @@ describe('SettingsPanel — repo 탭', () => {
     expect(screen.getByLabelText('api 설명')).toHaveValue('백엔드')
   })
 
-  it('고쳐서 저장하면 넷(실행 환경 포함)을 보내고 목록을 다시 읽는다', async () => {
+  it('고쳐서 저장하면 다섯(실행 환경·준비 명령 포함)을 보내고 목록을 다시 읽는다', async () => {
     // spec FR-8. 저장 뒤 refreshRepos가 불려야 RepoStrip·실행 패널의 cwd 목록이 새 경로를 본다.
     const update = vi.fn(async (input: UpdateRepoInput) => makeRepo({ ...input } as Partial<Repo>))
     const refreshRepos = vi.fn(async () => {})
@@ -858,7 +864,7 @@ describe('SettingsPanel — repo 탭', () => {
     await userEvent.type(path, '/srv/api')
     await userEvent.click(screen.getByRole('button', { name: 'api 저장' }))
 
-    expect(update).toHaveBeenCalledWith({ id: 'r1', name: 'api', path: '/srv/api', description: null, agentEnv: 'host' })
+    expect(update).toHaveBeenCalledWith({ id: 'r1', name: 'api', path: '/srv/api', description: null, agentEnv: 'host', setupCommand: null })
     await waitFor(() => expect(refreshRepos).toHaveBeenCalled())
   })
 
@@ -929,7 +935,7 @@ describe('SettingsPanel — repo 탭의 claude 실행 환경 (docs/sdlc/wsl-supp
     expect(within(group).getByRole('radio', { name: 'Windows' })).toBeChecked()
     await userEvent.click(within(group).getByRole('radio', { name: 'WSL' }))
     await userEvent.click(screen.getByRole('button', { name: 'api 저장' }))
-    expect(update).toHaveBeenCalledWith({ id: 'r1', name: 'api', path: WSL_PATH, description: null, agentEnv: 'wsl' })
+    expect(update).toHaveBeenCalledWith({ id: 'r1', name: 'api', path: WSL_PATH, description: null, agentEnv: 'wsl', setupCommand: null })
   })
 
   // 판정은 workspace를 고를 때만 돌았다 — 방금 WSL로 바꾼 repo의 WSL 줄이 1분 넘게 "확인 중"이었다(2026-10-12 실측)
@@ -1422,5 +1428,181 @@ describe('저장 버튼은 바뀐 것이 있을 때만 산다 (docs/sdlc/ux-poli
     await screen.findByRole('button', { name: '기본값 저장' })
     await userEvent.selectOptions(screen.getByLabelText('Claude Code 기본 effort'), 'high')
     expect(screen.getByRole('button', { name: 'CLI 경로 저장' })).toBeDisabled()
+  })
+})
+
+describe('SettingsPanel — 맡긴 이슈 (docs/sdlc/delegated-issues/ FR-32~34)', () => {
+  describe('앱 탭의 자동 모델', () => {
+    async function openApp(client: OneDeskClient) {
+      renderPanel(client, { startInApp: true })
+      return within(await screen.findByRole('heading', { name: '맡긴 이슈 — 자동 모델' }).then((h) => h.parentElement!))
+    }
+
+    it('정하지 않았으면 칸이 비어 있고 저장은 잠겨 있다', async () => {
+      await openApp(makeClient())
+      expect(await screen.findByLabelText('자동 모델')).toHaveValue('')
+      expect(screen.getByLabelText('자동 agent')).toHaveValue('claude-code')
+      expect(screen.getByRole('button', { name: '자동 모델 저장' })).toBeDisabled()
+    })
+
+    it('저장된 자동 모델을 칸에 보인다', async () => {
+      await openApp(makeClient({ delegationModel: vi.fn(async () => ({ agentKind: 'opencode', model: 'corp/free', effort: 'high' })) }))
+      expect(await screen.findByLabelText('자동 모델')).toHaveValue('corp/free')
+      expect(screen.getByLabelText('자동 agent')).toHaveValue('opencode')
+      expect(screen.getByLabelText('자동 variant')).toHaveValue('high')
+      expect(screen.queryByLabelText('자동 effort')).toBeNull()
+    })
+
+    it('agent · 모델 · effort를 한 번에 저장한다 — 목록에 없는 모델 이름도 그대로', async () => {
+      const setDelegationModel = vi.fn(async (m: DelegationModel | null) => m)
+      await openApp(makeClient({ setDelegationModel }))
+      await userEvent.type(await screen.findByLabelText('자동 모델'), '  corp-free-1  ')
+      await userEvent.selectOptions(screen.getByLabelText('자동 effort'), 'low')
+      await userEvent.click(screen.getByRole('button', { name: '자동 모델 저장' }))
+      expect(setDelegationModel).toHaveBeenCalledWith({ agentKind: 'claude-code', model: 'corp-free-1', effort: 'low' })
+      await waitFor(() => expect(screen.getByLabelText('자동 모델')).toHaveValue('corp-free-1'))
+      expect(screen.getByRole('button', { name: '자동 모델 저장' })).toBeDisabled()
+    })
+
+    it('agent를 바꾸면 effort는 비운다 — 두 CLI의 값이 서로 뜻이 없다', async () => {
+      const setDelegationModel = vi.fn(async (m: DelegationModel | null) => m)
+      await openApp(makeClient({ delegationModel: vi.fn(async () => ({ agentKind: 'claude-code', model: 'haiku', effort: 'low' })), setDelegationModel }))
+      await userEvent.selectOptions(await screen.findByLabelText('자동 agent'), 'opencode')
+      expect(screen.getByLabelText('자동 variant')).toHaveValue('')
+      await userEvent.click(screen.getByRole('button', { name: '자동 모델 저장' }))
+      expect(setDelegationModel).toHaveBeenCalledWith({ agentKind: 'opencode', model: 'haiku', effort: null })
+    })
+
+    it('모델을 비우고 저장하면 지운다 — 그 전에 자동으로 돌지 않게 된다고 말한다', async () => {
+      const setDelegationModel = vi.fn(async (m: DelegationModel | null) => m)
+      await openApp(makeClient({ delegationModel: vi.fn(async () => ({ agentKind: 'claude-code', model: 'haiku', effort: null })), setDelegationModel }))
+      await userEvent.clear(await screen.findByLabelText('자동 모델'))
+      expect(screen.getByText('모델을 비우고 저장하면 맡긴 이슈가 더는 자동으로 돌지 않습니다.')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '자동 모델 저장' }))
+      expect(setDelegationModel).toHaveBeenCalledWith(null)
+    })
+
+    it('저장이 실패하면 까닭을 보이고 고치던 값이 남는다', async () => {
+      await openApp(makeClient({ setDelegationModel: vi.fn(async () => { throw new Error('알 수 없는 agent입니다') }) }))
+      await userEvent.type(await screen.findByLabelText('자동 모델'), 'x')
+      await userEvent.click(screen.getByRole('button', { name: '자동 모델 저장' }))
+      expect(await screen.findByText('알 수 없는 agent입니다')).toBeInTheDocument()
+      expect(screen.getByLabelText('자동 모델')).toHaveValue('x')
+    })
+
+    it('탭을 옮겼다 돌아와도 고치던 자동 모델이 남는다 (settings-screen FR-11)', async () => {
+      await openApp(makeClient())
+      await userEvent.type(await screen.findByLabelText('자동 모델'), 'corp-free')
+      await userEvent.click(screen.getByRole('tab', { name: '정보' }))
+      await userEvent.click(screen.getByRole('tab', { name: '앱' }))
+      expect(screen.getByLabelText('자동 모델')).toHaveValue('corp-free')
+    })
+  })
+
+  describe('실행 탭의 workspace 정책', () => {
+    const policyOf = (over = {}) => ({ policy: vi.fn(async (workspaceId: string) => makePolicy({ workspaceId, ...over })) })
+
+    it('그 workspace의 정책을 읽어 보인다 — 저장은 바꾼 것이 있을 때만 열린다', async () => {
+      const client = makeClient({}, {}, {}, {}, {}, policyOf({ enabled: false }))
+      renderPanel(client)
+      const check = await screen.findByRole('checkbox', { name: '맡긴 이슈 자동으로 꺼내기' })
+      expect(client.delegations.policy).toHaveBeenCalledWith('w1')
+      expect(check).not.toBeChecked()
+      expect(screen.getByLabelText('맡긴 이슈 권한')).toHaveValue('edit')
+      expect(screen.getByRole('button', { name: '맡긴 이슈 설정 저장' })).toBeDisabled()
+    })
+
+    it('권한은 편집 허용과 전체 허용뿐이다 — 읽기 전용으로는 맡길 수 없다', async () => {
+      renderPanel(makeClient())
+      const select = await screen.findByLabelText('맡긴 이슈 권한')
+      expect(within(select).getAllByRole('option').map((o) => o.getAttribute('value'))).toEqual(['edit', 'full'])
+    })
+
+    it('둘을 전부 보낸다 — 부분 갱신이 아니다', async () => {
+      const setPolicy = vi.fn(async (workspaceId: string, input) => makePolicy({ workspaceId, ...input }))
+      const client = makeClient({}, {}, {}, {}, {}, { ...policyOf({ enabled: false }), setPolicy })
+      renderPanel(client)
+      await userEvent.click(await screen.findByRole('checkbox', { name: '맡긴 이슈 자동으로 꺼내기' }))
+      await userEvent.click(screen.getByRole('button', { name: '맡긴 이슈 설정 저장' }))
+      expect(setPolicy).toHaveBeenCalledWith('w1', { enabled: true, permission: 'edit' })
+      await waitFor(() => expect(screen.getByRole('button', { name: '맡긴 이슈 설정 저장' })).toBeDisabled())
+      expect(screen.getByRole('checkbox', { name: '맡긴 이슈 자동으로 꺼내기' })).toBeChecked()
+    })
+
+    it('전체 허용으로 올릴 때는 경고하고 두 번 누르게 한다', async () => {
+      const setPolicy = vi.fn(async (workspaceId: string, input) => makePolicy({ workspaceId, ...input }))
+      renderPanel(makeClient({}, {}, {}, {}, {}, { setPolicy }))
+      await userEvent.selectOptions(await screen.findByLabelText('맡긴 이슈 권한'), 'full')
+      expect(screen.getByText(/worktree는 파일만 가릅니다/)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '맡긴 이슈 설정 저장' }))
+      expect(setPolicy).not.toHaveBeenCalled()
+      await userEvent.click(screen.getByRole('button', { name: '전체 허용으로 맡깁니다 — 한 번 더' }))
+      expect(setPolicy).toHaveBeenCalledWith('w1', { enabled: true, permission: 'full' })
+    })
+
+    it('이미 전체 허용이면 켜고 끄는 데 확인을 묻지 않는다', async () => {
+      const setPolicy = vi.fn(async (workspaceId: string, input) => makePolicy({ workspaceId, ...input }))
+      renderPanel(makeClient({}, {}, {}, {}, {}, { ...policyOf({ permission: 'full' }), setPolicy }))
+      await userEvent.click(await screen.findByRole('checkbox', { name: '맡긴 이슈 자동으로 꺼내기' }))
+      await userEvent.click(screen.getByRole('button', { name: '맡긴 이슈 설정 저장' }))
+      expect(setPolicy).toHaveBeenCalledWith('w1', { enabled: false, permission: 'full' })
+    })
+
+    it('연속 실패로 꺼졌으면 그렇게 말한다', async () => {
+      renderPanel(makeClient({}, {}, {}, {}, {}, policyOf({ enabled: false, disabledReason: 'failures' })))
+      expect(await screen.findByText(/연속으로 실패해 자동 꺼내기가 꺼졌습니다/)).toBeInTheDocument()
+    })
+
+    it('동시 실행 상한이 1이면 자동으로 돌지 않는다고 말한다', async () => {
+      renderPanel(makeClient(), { queue: { running: 0, limit: 1, waiting: 0 } })
+      expect(await screen.findByText(/동시 실행 상한이 1이라 자동으로 돌지 않습니다/)).toBeInTheDocument()
+    })
+
+    it('상한이 2 이상이면 그 말이 없다', async () => {
+      renderPanel(makeClient())
+      await screen.findByRole('checkbox', { name: '맡긴 이슈 자동으로 꺼내기' })
+      expect(screen.queryByText(/동시 실행 상한이 1이라/)).toBeNull()
+    })
+  })
+
+  describe('repo 탭의 worktree 준비 명령', () => {
+    it('저장된 명령을 보이고, 고치면 저장에 실린다', async () => {
+      const update = vi.fn(async (input: UpdateRepoInput) => makeRepo({ ...input } as Partial<Repo>))
+      renderPanel(makeClient({}, {}, { update }), { repos: [makeRepo({ setupCommand: 'pnpm install' })] })
+      await userEvent.click(screen.getByRole('tab', { name: 'repo' }))
+      const field = await screen.findByLabelText('api worktree 준비 명령')
+      expect(field).toHaveValue('pnpm install')
+      await userEvent.clear(field)
+      await userEvent.type(field, '  npm ci  ')
+      await userEvent.click(screen.getByRole('button', { name: 'api 저장' }))
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1', setupCommand: 'npm ci' }))
+    })
+
+    it('비우면 null로 보낸다', async () => {
+      const update = vi.fn(async (input: UpdateRepoInput) => makeRepo({ ...input } as Partial<Repo>))
+      renderPanel(makeClient({}, {}, { update }), { repos: [makeRepo({ setupCommand: 'pnpm install' })] })
+      await userEvent.click(screen.getByRole('tab', { name: 'repo' }))
+      await userEvent.clear(await screen.findByLabelText('api worktree 준비 명령'))
+      await userEvent.click(screen.getByRole('button', { name: 'api 저장' }))
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({ setupCommand: null }))
+    })
+
+    it('WSL repo에는 칸이 없다 — 맡길 수 없는 repo다', async () => {
+      renderPanel(makeClient(), {
+        repos: [makeRepo({ id: 'r1', name: 'web' }), makeRepo({ id: 'r2', name: 'api', path: '\\\\wsl$\\Ubuntu\\home\\me\\api', agentEnv: 'wsl' })]
+      })
+      await userEvent.click(screen.getByRole('tab', { name: 'repo' }))
+      expect(await screen.findByLabelText('web worktree 준비 명령')).toBeInTheDocument()
+      expect(screen.queryByLabelText('api worktree 준비 명령')).toBeNull()
+    })
+
+    it('환경 변수 셋을 안내한다', async () => {
+      renderPanel(makeClient())
+      await userEvent.click(screen.getByRole('tab', { name: 'repo' }))
+      await screen.findByLabelText('api worktree 준비 명령')
+      for (const name of ['ONE_DESK_REPO_PATH', 'ONE_DESK_WORKTREE_PATH', 'ONE_DESK_ISSUE_ID']) {
+        expect(screen.getByText(name)).toBeInTheDocument()
+      }
+    })
   })
 })

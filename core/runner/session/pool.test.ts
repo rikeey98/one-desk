@@ -289,6 +289,91 @@ describe('세션 풀 — 내리기', () => {
   })
 })
 
+describe('세션 풀 — 내리고 기다리기 (delegated-issues FR-20)', () => {
+  it('놀던 프로세스를 내리고, 그것이 끝난 뒤에야 풀린다', async () => {
+    const { pool } = makePool()
+    const slow = fakeSession({ exitOnDispose: false })
+    ;(await pool.acquire('c1', 'sig', META, async () => slow)).release()
+
+    let done = false
+    const waiting = pool.retireAndWait('c1').then(() => { done = true })
+    await tick()
+    expect(slow.disposed).toEqual(['graceful'])
+    // 아직 살아 있다 — 풀리면 부르는 쪽이 그 폴더를 지운다
+    expect(done).toBe(false)
+
+    slow.exit()
+    await waiting
+    expect(done).toBe(true)
+    expect(pool.count()).toEqual({ busy: 0, idle: 0 })
+  })
+
+  it('끝나지 않으면 상한 뒤에 강제로 끝내고 풀린다', async () => {
+    const { pool, clock, errors } = makePool()
+    const stuck = fakeSession({ exitOnDispose: false })
+    ;(await pool.acquire('c1', 'sig', META, async () => stuck)).release()
+
+    let done = false
+    const waiting = pool.retireAndWait('c1').then(() => { done = true })
+    await tick()
+    expect(done).toBe(false)
+
+    clock.advance(RETIRE_WAIT_MS)
+    await waiting
+    expect(stuck.disposed).toEqual(['graceful', 'kill'])
+    expect(errors).toHaveLength(1)
+  })
+
+  it('프로세스가 없는 대화는 곧바로 풀린다', async () => {
+    const { pool } = makePool()
+    await expect(pool.retireAndWait('없는-대화')).resolves.toBeUndefined()
+  })
+
+  it('도는 턴이 있으면 던지고 프로세스를 건드리지 않는다 — "턴이 끝날 때"로 미루지 않는다', async () => {
+    const { pool } = makePool()
+    const busy = fakeSession()
+    const lease = await pool.acquire('c1', 'sig', META, async () => busy)
+
+    await expect(pool.retireAndWait('c1')).rejects.toThrow('아직 턴이 도는 대화입니다')
+    expect(busy.disposed).toEqual([])
+
+    // 미뤄 둔 것이 없다 — 턴이 끝나도 그 프로세스는 놀며 남는다
+    lease.release()
+    expect(busy.disposed).toEqual([])
+    expect(pool.count()).toEqual({ busy: 0, idle: 1 })
+  })
+
+  it('띄우는 중인 대화도 던진다', async () => {
+    const { pool } = makePool()
+    let open!: (s: AgentSession) => void
+    const acquiring = pool.acquire('c1', 'sig', META, () => new Promise<AgentSession>((resolve) => { open = resolve }))
+    await tick()
+
+    await expect(pool.retireAndWait('c1')).rejects.toThrow('아직 턴이 도는 대화입니다')
+
+    open(fakeSession())
+    ;(await acquiring).release()
+  })
+
+  it('이미 내리는 중이면 그것이 끝나기를 기다린다', async () => {
+    const { pool } = makePool()
+    const slow = fakeSession({ exitOnDispose: false })
+    ;(await pool.acquire('c1', 'sig', META, async () => slow)).release()
+    pool.retire('c1')
+
+    let done = false
+    const waiting = pool.retireAndWait('c1').then(() => { done = true })
+    await tick()
+    expect(done).toBe(false)
+    // 두 번 내리지 않는다
+    expect(slow.disposed).toEqual(['graceful'])
+
+    slow.exit()
+    await waiting
+    expect(done).toBe(true)
+  })
+})
+
 describe('세션 풀 — 전부 내리기 (앱 종료)', () => {
   it('도는 것과 노는 것을 전부 그 방식으로 끝낸다', async () => {
     const { pool } = makePool()

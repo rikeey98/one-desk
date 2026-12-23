@@ -14,7 +14,7 @@ import type { IssueProposal, Repo, Run, Workspace } from '@shared/models'
 import type { IssueBanner } from '../proposal'
 
 const repos: Repo[] = [
-  { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 }
+  { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
 ]
 
 const workspace: Workspace = {

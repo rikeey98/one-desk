@@ -12,7 +12,7 @@ let repoDir: string
 function repo(over: Partial<Repo> = {}): Repo {
   return {
     id: 'r1', workspaceId: 'w1', name: 'api', path: repoDir, description: null, sortOrder: 0,
-    agentEnv: 'host', createdAt: 0, ...over
+    agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0, ...over
   }
 }
 

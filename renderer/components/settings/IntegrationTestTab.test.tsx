@@ -15,7 +15,7 @@ const WORKSPACE: Workspace = {
   defaultPermission: 'edit', claudePath: null, opencodePath: null, kind: 'normal', createdAt: 0, updatedAt: 0
 }
 const REPO: Repo = {
-  id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0
+  id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0
 }
 
 const AGENTS = {

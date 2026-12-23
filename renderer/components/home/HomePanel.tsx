@@ -7,6 +7,7 @@ import { HomeTodos } from './HomeTodos'
 import { HomeTimeline } from './HomeTimeline'
 import { HomeWorkspaces } from './HomeWorkspaces'
 import { HomeSetup } from './HomeSetup'
+import { HomeDelegations } from './HomeDelegations'
 
 /** 이 .home 폭부터 둘·셋 열이고 타임라인을 그린다 (FR-13) — 창 폭 1280px(사이드바 236 + 여백)에 해당한다. CSS 컨테이너 쿼리와 같은 수다 */
 export const HOME_WIDE_PX = 1040
@@ -19,6 +20,8 @@ export interface HomeActions {
   onStop: (runId: string) => void
   onTriage: (workspaceId: string) => void
   onOpenIssues: (workspaceId: string) => void
+  /** 맡긴 이슈의 할 일 줄 — 그 workspace의 그 이슈 상세를 연다 (delegated-issues FR-41) */
+  onOpenIssue: (workspaceId: string, issueId: string) => void
   onOpenWorkspace: (workspaceId: string) => void
   /** 준비 단계 (FR-16) */
   onFocusWorkspaceAdd: () => void
@@ -100,6 +103,7 @@ export function HomeBody({
         <HomeRunning running={summary.running} queued={summary.queued} slots={summary.slots} now={now} onOpen={actions.onOpenConversation} onStop={actions.onStop} />
         {wide && <HomeTimeline rows={summary.timeline} dayStart={startOfDay(now)} now={now} />}
       </div>
+      <HomeDelegations delegations={summary.delegations} />
       <HomeTodos
         todos={summary.todos}
         now={now}
@@ -108,6 +112,7 @@ export function HomeBody({
         onOpenConversation={actions.onOpenConversation}
         onTriage={actions.onTriage}
         onOpenIssues={actions.onOpenIssues}
+        onOpenIssue={actions.onOpenIssue}
       />
       <HomeWorkspaces workspaces={summary.workspaces} doneToday={summary.doneToday} now={now} onOpenWorkspace={actions.onOpenWorkspace} />
     </div>

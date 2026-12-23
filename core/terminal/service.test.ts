@@ -32,9 +32,9 @@ function fakePty(pid: number): FakePty {
 }
 
 const repos: Record<string, Repo> = {
-  api: { id: 'api', workspaceId: 'w1', name: 'api', path: 'C:\\work\\api', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 },
-  web: { id: 'web', workspaceId: 'w1', name: 'web', path: 'C:\\work\\web', description: null, sortOrder: 1, agentEnv: 'host', createdAt: 0 },
-  wsl: { id: 'wsl', workspaceId: 'w1', name: 'wsl', path: '\\\\wsl$\\Ubuntu\\home\\me\\api', description: null, sortOrder: 2, agentEnv: 'wsl', createdAt: 0 }
+  api: { id: 'api', workspaceId: 'w1', name: 'api', path: 'C:\\work\\api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 },
+  web: { id: 'web', workspaceId: 'w1', name: 'web', path: 'C:\\work\\web', description: null, sortOrder: 1, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 },
+  wsl: { id: 'wsl', workspaceId: 'w1', name: 'wsl', path: '\\\\wsl$\\Ubuntu\\home\\me\\api', description: null, sortOrder: 2, agentEnv: 'wsl', setupCommand: null, worktreePaths: [], createdAt: 0 }
 }
 
 const PWSH: ShellChoice = { file: 'C:\\pwsh\\pwsh.exe', args: [], name: 'pwsh' }

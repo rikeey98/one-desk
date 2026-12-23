@@ -4,6 +4,8 @@ import { ConfirmButton } from './ConfirmButton'
 import { PERMISSION_LABELS } from '../permission'
 import { AGENT_KINDS, AGENT_LABELS } from '../agents'
 import { RepoTab, type RepoDraft } from './settings/RepoTab'
+import { DelegationModelSection, DelegationPolicySection } from './settings/DelegationSettings'
+import { useDelegationModelSetting, useDelegationPolicySetting } from '../hooks/useDelegationSettings'
 import { AgentStatusList } from './AgentStatusList'
 import { ModelField } from './ModelField'
 import { EFFORT_OPTIONS, effortFieldOf } from '../effort'
@@ -63,7 +65,7 @@ interface WorkspaceEdits {
 }
 
 function draftOf(r: Repo): RepoDraft {
-  return { name: r.name, path: r.path, description: r.description ?? '', agentEnv: r.agentEnv }
+  return { name: r.name, path: r.path, description: r.description ?? '', agentEnv: r.agentEnv, setupCommand: r.setupCommand ?? '' }
 }
 
 export function SettingsPanel({
@@ -253,7 +255,7 @@ export function SettingsPanel({
     for (const repo of repos) {
       const seen = seededRef.current[repo.id]
       if (!seen || seen.name !== repo.name || seen.path !== repo.path || seen.description !== repo.description
-        || seen.agentEnv !== repo.agentEnv) {
+        || seen.agentEnv !== repo.agentEnv || seen.setupCommand !== repo.setupCommand) {
         changed[repo.id] = draftOf(repo)
       }
       seededRef.current[repo.id] = repo
@@ -272,9 +274,10 @@ export function SettingsPanel({
     setRepoBusyId(id)
     setRepoErrors((prev) => { const next = { ...prev }; delete next[id]; return next })
     try {
-      // 넷을 전부 보낸다 — 바뀐 것만 고르면 "무엇이 덮이는지"가 흐려진다(updateDefaults와 같은 규칙).
+      // 다섯을 전부 보낸다 — 바뀐 것만 고르면 "무엇이 덮이는지"가 흐려진다(updateDefaults와 같은 규칙).
       const updated = await client.repos.update({
-        id, name: draft.name, path: draft.path, description: draft.description.trim() || null, agentEnv: draft.agentEnv
+        id, name: draft.name, path: draft.path, description: draft.description.trim() || null, agentEnv: draft.agentEnv,
+        setupCommand: draft.setupCommand.trim() || null
       })
       await refreshRepos()
       // 실행 환경이나 경로가 바뀌면 실행 탭의 CLI 상태가 다른 claude·다른 cwd를 봐야 한다 — core는 캐시를 비웠지만(wsl-support
@@ -362,6 +365,10 @@ export function SettingsPanel({
       .catch((err: unknown) => { if (alive) setSummaryModelError(err instanceof Error ? err.message : String(err)) })
     return () => { alive = false }
   }, [client])
+
+  // 맡긴 이슈의 두 절 (docs/sdlc/delegated-issues/ FR-32·33) — 초안은 여기서 쥔다(탭을 옮겨도 남는다, FR-11). 절 컴포넌트는 그리기만 한다.
+  const delegationModel = useDelegationModelSetting()
+  const delegationPolicy = useDelegationPolicySetting(workspace?.id ?? null)
 
   async function saveSummaryModel(): Promise<void> {
     setSummaryModelError(null)
@@ -893,6 +900,18 @@ export function SettingsPanel({
                   busy={probing}
                   onRefresh={() => { if (workspace) void refreshProbes(workspace.id) }}
                 />
+
+                <DelegationPolicySection
+                  workspaceId={workspace.id}
+                  policy={delegationPolicy.policy}
+                  draft={delegationPolicy.draft}
+                  dirty={delegationPolicy.dirty}
+                  busy={delegationPolicy.busy}
+                  error={delegationPolicy.error}
+                  queueLimit={queue?.limit ?? null}
+                  onEdit={delegationPolicy.edit}
+                  onSave={() => void delegationPolicy.save()}
+                />
               </>
             )}
           </>
@@ -1073,6 +1092,18 @@ export function SettingsPanel({
                 )}
               </>
             )}
+
+            <DelegationModelSection
+              loaded={delegationModel.loaded}
+              hasSaved={delegationModel.saved !== null}
+              draft={delegationModel.draft}
+              dirty={delegationModel.dirty}
+              busy={delegationModel.busy}
+              error={delegationModel.error}
+              probed={probes?.opencode.models}
+              onEdit={delegationModel.edit}
+              onSave={() => void delegationModel.save()}
+            />
           </>
         )}
 

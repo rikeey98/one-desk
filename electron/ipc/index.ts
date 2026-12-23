@@ -9,6 +9,7 @@ import { registerReportHandlers } from './reports'
 import { registerHomeHandlers } from './home'
 import { registerProposalHandlers } from './proposals'
 import { registerScheduleHandlers } from './schedules'
+import { registerDelegationHandlers } from './delegations'
 import { registerAssetHandlers } from './assets'
 import { registerCommandHandlers } from './commands'
 import { registerFileHandlers } from './files'
@@ -48,6 +49,7 @@ export function registerIpc(core: Core, windows: Windows) {
   registerHomeHandlers(core)
   registerProposalHandlers(core)
   registerScheduleHandlers(core)
+  registerDelegationHandlers(core)
   registerAssetHandlers(core)
   registerCommandHandlers(core)
   registerFileHandlers(core)

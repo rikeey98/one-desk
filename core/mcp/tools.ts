@@ -9,7 +9,7 @@ import type { RunRepository } from '../db/repositories/run'
 import type { ProposalRepository } from '../db/repositories/proposal'
 import type { WorkspaceRepository } from '../db/repositories/workspace'
 import type { RunContext } from './host'
-import type { Issue, IssueStatus, IssueSource, IssueKind, IssuePriority, Memo } from '@shared/models'
+import type { Issue, IssueStatus, IssueSource, IssueKind, IssuePriority, Memo, Repo } from '@shared/models'
 import { parseBound, toIso } from './time'
 import { summarizeConversations, conversationDetail } from './conversations'
 import { issueTouchedIn, memoTouchedIn } from '../period/range'
@@ -114,6 +114,17 @@ export function memoSummary(row: Memo): MemoSummary {
   }
 }
 
+/**
+ * `list_repos`가 내는 repo. **필드를 나열한다** — 행을 그대로 내면 `Repo`에 더한 것(사람 없이 실행되는 준비 명령, worktree 경로)이
+ * agent에게 새어 나간다 (`docs/sdlc/delegated-issues/` spec NFR-2). 여덟 필드는 그전에 나가던 것 그대로다.
+ */
+export function repoOut(row: Repo) {
+  return {
+    id: row.id, workspaceId: row.workspaceId, name: row.name, path: row.path, description: row.description,
+    sortOrder: row.sortOrder, agentEnv: row.agentEnv, createdAt: row.createdAt
+  }
+}
+
 /** get·create·update가 돌려주는 이슈 전체 — 본문까지, 시각만 ISO로 (FR-4) */
 export function issueOut(row: Issue) {
   return {
@@ -161,7 +172,7 @@ export function buildWorkspaceServer(ctx: RunContext, deps: McpHostDeps): McpSer
 
   server.registerTool('list_repos', {
     description: '이 workspace에 등록된 repo 목록'
-  }, async () => reply(() => deps.repos.list(ctx.workspaceId)))
+  }, async () => reply(() => deps.repos.list(ctx.workspaceId).map(repoOut)))
 
   server.registerTool('list_issues', {
     description: '이 workspace의 이슈 요약 목록 (id·title·status·repoIds·source·kind·priority와 시각 createdAt·startedAt(마지막으로 doing이 된 때)·closedAt(done이 된 때)·updatedAt·triagedAt — 본문은 빠진다). 시각은 시간대가 붙은 ISO다. source/kind/priority가 비어 있거나 triagedAt이 null이면 아직 분류되지 않은 이슈다. since·until을 주면 그 기간에 만들어지거나 시작·완료·수정된 이슈만 준다 — "이번 주에 생긴 것·한 일" 정리에 쓴다. 본문이 필요하면 get_issue를 쓴다.',

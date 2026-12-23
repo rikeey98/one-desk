@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import type { Issue, Repo, Run, Workspace } from '@shared/models'
+import type { DelegationView, Issue, Repo, Run, Workspace } from '@shared/models'
 import { STALE_MS } from '@shared/issueRules'
 import { representativeTurn } from '@shared/inbox'
 import { buildHomeSummary, homeCount, type HomeSources } from './summary'
@@ -17,7 +17,7 @@ function ws(id: string, name = id): Workspace {
   }
 }
 function repo(id: string, workspaceId: string, path: string): Repo {
-  return { id, workspaceId, name: id, path, description: null, sortOrder: 0, agentEnv: 'host', createdAt: 1 }
+  return { id, workspaceId, name: id, path, description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 1 }
 }
 function issue(id: string, workspaceId: string, over: Partial<Issue> = {}): Issue {
   return {
@@ -45,6 +45,11 @@ interface Seed {
   runs?: Run[]
   live?: Record<string, LiveSnapshot>
   queue?: { running: number; limit: number; waiting: number }
+  delegations?: DelegationView[]
+}
+
+function delegation(issueId: string, workspaceId: string, over: Partial<DelegationView> = {}): DelegationView {
+  return { issueId, workspaceId, phase: 'queued', conversationId: null, worktree: null, blocked: null, idle: null, createdAt: NOW, ...over }
 }
 
 /** 인박스는 저장소처럼 "미확인 뿌리의 대표 턴, 끝난 시각 최신 먼저"를 흉내낸다 */
@@ -71,7 +76,8 @@ function sources(seed: Seed): HomeSources {
     runs: (id) => runs.filter((r) => r.workspaceId === id).sort((a, b) => b.createdAt - a.createdAt),
     inbox: () => inbox,
     live: (id) => seed.live?.[id] ?? null,
-    queue: () => seed.queue ?? { running: 0, limit: 2, waiting: 0 }
+    queue: () => seed.queue ?? { running: 0, limit: 2, waiting: 0 },
+    delegations: () => seed.delegations ?? []
   }
 }
 
@@ -346,5 +352,121 @@ describe('홈 대화 (docs/sdlc/home-conversation/ FR-14, plan §0-1·§0-9)', (
   it('홈이 없으면(테스트 소스) 지금과 같다', () => {
     const s = buildHomeSummary(sources({ workspaces: [ws('a')], runs: [run('q', 'h', { needsAnswer: true })] }), input)
     expect(s.todos).toEqual([])
+  })
+})
+
+describe('맡긴 이슈 (docs/sdlc/delegated-issues/ FR-41)', () => {
+  const A = ws('a', '회사')
+  const B = ws('b', '개인')
+
+  it('맡긴 것이 없으면 수가 전부 0이고 까닭도 없다', () => {
+    expect(buildHomeSummary(sources({ workspaces: [A] }), input).delegations)
+      .toEqual({ queued: 0, preparing: 0, running: 0, needsAnswer: 0, review: 0, blocked: 0, notes: [] })
+  })
+
+  it('단계마다 센다 — workspace를 넘어서', () => {
+    const s = buildHomeSummary(sources({
+      workspaces: [A, B],
+      delegations: [
+        delegation('i1', 'a'), delegation('i2', 'b'), delegation('i3', 'a', { phase: 'preparing' }),
+        delegation('i4', 'a', { phase: 'running' }), delegation('i5', 'b', { phase: 'needs-answer' }),
+        delegation('i6', 'a', { phase: 'review' }), delegation('i7', 'a', { phase: 'review' }),
+        delegation('i8', 'b', { phase: 'blocked', blocked: { kind: 'run', message: 'x' } })
+      ]
+    }), input)
+    expect(s.delegations).toMatchObject({ queued: 2, preparing: 1, running: 1, needsAnswer: 1, review: 2, blocked: 1 })
+  })
+
+  it('확인 대기와 시작 전에 막힌 것이 할 일이다 — 이슈 제목과 막힌 까닭을 싣고, 대화 줄 뒤 · 이슈 줄 앞에 선다', () => {
+    const src = sources({
+      workspaces: [A],
+      issues: [
+        issue('i1', 'a', { title: '로그인 고치기' }), issue('i2', 'a', { title: '의존성 올리기' }),
+        issue('u', 'a', { triagedAt: null })
+      ],
+      runs: [run('q', 'a', { needsAnswer: true, resultText: '어느 쪽?' })],
+      delegations: [
+        delegation('i2', 'a', { phase: 'blocked', blocked: { kind: 'setup', message: '준비 명령이 실패했습니다: 종료 코드 1' } }),
+        delegation('i1', 'a', { phase: 'review', conversationId: 'c1' })
+      ]
+    })
+    const s = buildHomeSummary(src, input)
+
+    expect(s.todos.map((t) => t.kind)).toEqual(['needs-answer', 'review', 'delegation-blocked', 'untriaged'])
+    expect(s.todos[1]).toEqual({
+      kind: 'review', workspaceId: 'a', workspaceName: '회사', issueId: 'i1', title: '로그인 고치기', detail: null
+    })
+    expect(s.todos[2]).toEqual({
+      kind: 'delegation-blocked', workspaceId: 'a', workspaceName: '회사', issueId: 'i2', title: '의존성 올리기',
+      detail: '준비 명령이 실패했습니다: 종료 코드 1'
+    })
+    // 배지 = 할 일 줄 수
+    expect(homeCount(src, { now: NOW })).toBe(s.todos.length)
+  })
+
+  it('그 대화의 실패(run)와 답변 필요는 할 일로 또 세지 않는다 — 대화 줄이 이미 맡는다', () => {
+    const src = sources({
+      workspaces: [A],
+      issues: [issue('i1', 'a'), issue('i2', 'a'), issue('i3', 'a'), issue('i4', 'a'), issue('i5', 'a')],
+      delegations: [
+        delegation('i1', 'a', { phase: 'blocked', blocked: { kind: 'run', message: '모델 한도' } }),
+        delegation('i2', 'a', { phase: 'needs-answer' }),
+        delegation('i3', 'a', { phase: 'running' }),
+        delegation('i4', 'a'),
+        delegation('i5', 'a', { phase: 'preparing' })
+      ]
+    })
+
+    expect(buildHomeSummary(src, input).todos).toEqual([])
+    expect(homeCount(src, { now: NOW })).toBe(0)
+  })
+
+  it('맡길 수 없게 돼 막힌 것도 할 일이다', () => {
+    const src = sources({
+      workspaces: [A], issues: [issue('i1', 'a')],
+      delegations: [delegation('i1', 'a', { phase: 'blocked', blocked: { kind: 'ineligible', message: '본문이 비어 있습니다' } })]
+    })
+    expect(buildHomeSummary(src, input).todos.map((t) => t.kind)).toEqual(['delegation-blocked'])
+    expect(homeCount(src, { now: NOW })).toBe(1)
+  })
+
+  it('긴 까닭은 앞부분만 싣는다', () => {
+    const src = sources({
+      workspaces: [A], issues: [issue('i1', 'a')],
+      delegations: [delegation('i1', 'a', { phase: 'blocked', blocked: { kind: 'setup', message: 'x'.repeat(500) } })]
+    })
+    const todo = buildHomeSummary(src, input).todos[0]!
+    expect(todo.kind === 'delegation-blocked' && todo.detail).toBe(`${'x'.repeat(160)}…`)
+  })
+
+  it('돌지 않는 까닭을 모은다 — 장비의 것은 한 번, workspace의 것은 이름을 붙여', () => {
+    const s = buildHomeSummary(sources({
+      workspaces: [A, B],
+      delegations: [
+        delegation('i1', 'a', { idle: { scope: 'workspace', reason: '자동 꺼내기가 꺼져 있습니다' } }),
+        delegation('i2', 'a', { idle: { scope: 'workspace', reason: '자동 꺼내기가 꺼져 있습니다' } }),
+        delegation('i3', 'b', { idle: { scope: 'workspace', reason: '연속 실패로 자동 꺼내기가 꺼졌습니다' } }),
+        delegation('i4', 'b', { phase: 'review' })
+      ]
+    }), input)
+    expect(s.delegations.notes).toEqual(['회사: 자동 꺼내기가 꺼져 있습니다', '개인: 연속 실패로 자동 꺼내기가 꺼졌습니다'])
+
+    const app = buildHomeSummary(sources({
+      workspaces: [A, B],
+      delegations: [
+        delegation('i1', 'a', { idle: { scope: 'app', reason: '자동 모델이 정해지지 않았습니다' } }),
+        delegation('i2', 'b', { idle: { scope: 'app', reason: '자동 모델이 정해지지 않았습니다' } })
+      ]
+    }), input)
+    expect(app.delegations.notes).toEqual(['자동 모델이 정해지지 않았습니다'])
+  })
+
+  it('목록에 없는 workspace(홈·지워진 것)의 맡김은 세지 않는다 — 요약과 배지가 같은 집합이다', () => {
+    const src = sources({ workspaces: [A], delegations: [delegation('i1', '사라진-ws', { phase: 'review' })] })
+
+    const s = buildHomeSummary(src, input)
+    expect(s.todos).toEqual([])
+    expect(s.delegations.review).toBe(0)
+    expect(homeCount(src, { now: NOW })).toBe(0)
   })
 })

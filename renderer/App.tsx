@@ -14,6 +14,7 @@ import { useRepos } from './hooks/useRepos'
 import { useQueue } from './hooks/useQueue'
 import { useInbox } from './hooks/useInbox'
 import { useInboxRepos } from './hooks/useInboxRepos'
+import { delegationsByConversation, useDelegations } from './hooks/useDelegations'
 import { useMcpStatus } from './hooks/useMcpStatus'
 import { useAgentAvailability } from './hooks/useAgentAvailability'
 import { usePlanUsage } from './hooks/usePlanUsage'
@@ -111,6 +112,9 @@ export default function App() {
   // 인박스의 묶음과 소속에 쓰는 repo — 인박스는 workspace를 넘는 목록이라 위의 useRepos(고른 workspace 하나)로는 모자라
   // workspace마다 읽는다. 인박스가 열려 있을 때만 읽는다 (docs/sdlc/inbox-views/ FR-16).
   const { repos: inboxRepos, error: inboxReposError } = useInboxRepos(workspaces, view === 'inbox')
+  // 맡긴 이슈의 대화 카드에 설 띠 — 인박스는 workspace를 넘는 목록이라 전부 읽는다 (delegated-issues FR-42)
+  const { delegations: allDelegations } = useDelegations(null, view === 'inbox')
+  const inboxDelegations = useMemo(() => delegationsByConversation(allDelegations), [allDelegations])
   // 사이드바 하단의 "쓸 수 있는 agent" (docs/sdlc/agent-status/ FR-1 개정) — 고른 workspace, 없으면 첫 workspace로 판정한다
   // (에이전트 현황 패널과 같은 대상). 설정 화면에 있는 동안은 묻지 않고, 나오면 다시 묻는다 — 앱 탭의 CLI 기본 경로는 바뀜
   // 알림이 없다.
@@ -619,6 +623,8 @@ export default function App() {
                 onStop: (runId) => { void stopFromHome(runId) },
                 onTriage: triageFromHome,
                 onOpenIssues: selectWorkspace,
+                // 맡긴 이슈의 확인하기 · 이슈 열기 — 리포트의 이슈 줄과 같은 길이다 (delegated-issues FR-41)
+                onOpenIssue: openFromReport('issue'),
                 onOpenWorkspace: selectWorkspace,
                 onFocusWorkspaceAdd: focusWorkspaceAddFromHome,
                 onOpenRepoForm: openRepoFormFromHome,
@@ -713,6 +719,7 @@ export default function App() {
               digests={inboxDigests}
               onSummarize={summarizeConversations}
               reposByWorkspace={inboxRepos}
+              delegations={inboxDelegations}
               homeWorkspaceId={homeId}
               // 방금 누른 행동의 오류 → 목록을 못 읽음 → repo를 못 읽음(묶음이 `기타`로 가는 이유) 순이다
               error={inboxActionError ?? inboxError ?? inboxReposError}

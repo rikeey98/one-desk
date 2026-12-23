@@ -10,6 +10,9 @@ import { createMemoRepository } from '../db/repositories/memo'
 import { createWorkspaceRepository } from '../db/repositories/workspace'
 import { createRunRepository } from '../db/repositories/run'
 import { createProposalRepository } from '../db/repositories/proposal'
+import { createDelegationRepository } from '../db/repositories/delegation'
+import { createWorktreeRepository } from '../db/repositories/worktree'
+import { guardDelegated, DELEGATED_CLOSE_VIA_REVIEW } from '../delegations/guard'
 import { HOST_ENV } from '../wsl/env'
 import { createMcpHost, type McpHost } from './host'
 import { rpc } from './testing'
@@ -30,6 +33,7 @@ interface Fixture {
   issues: ReturnType<typeof createIssueRepository>
   runs: ReturnType<typeof createRunRepository>
   proposals: ReturnType<typeof createProposalRepository>
+  delegations: ReturnType<typeof createDelegationRepository>
 }
 
 let f: Fixture
@@ -42,6 +46,9 @@ beforeEach(() => {
   const memos = createMemoRepository(db)
   const runs = createRunRepository(db)
   const proposals = createProposalRepository(db, () => {})
+  const delegations = createDelegationRepository(db)
+  // core가 MCP deps에 넘기는 것과 같은 모양 — 맡긴 이슈의 가드가 씌워진 저장소다 (delegated-issues FR-8)
+  const guardedIssues = guardDelegated(issues, { delegations, worktrees: createWorktreeRepository(db) })
 
   const wsA = workspaces.create({ name: 'A' }).id
   const wsB = workspaces.create({ name: 'B' }).id
@@ -50,13 +57,13 @@ beforeEach(() => {
 
   const dir = mkdtempSync(resolve(tmpdir(), 'one-desk-mcptools-'))
   f = {
-    db, dir, wsA, wsB, repoA, issues, runs, proposals,
+    db, dir, wsA, wsB, repoA, issues, runs, proposals, delegations,
     issueA: issues.create({ workspaceId: wsA, title: 'A의 이슈', body: '본문 A' }).id,
     issueB: issues.create({ workspaceId: wsB, title: 'B의 이슈', body: '본문 B' }).id,
     memoA: memos.create({ workspaceId: wsA, title: 'A의 메모', body: '메모 A' }).id,
     memoB: memos.create({ workspaceId: wsB, title: 'B의 메모', body: '메모 B' }).id,
     host: createMcpHost({
-      deps: { repos, issues, memos, runs, proposals, workspaces },
+      deps: { repos, issues: guardedIssues, memos, runs, proposals, workspaces },
       configDir: resolve(dir, 'mcp'),
     execPath: process.execPath,
     execEnv: {},
@@ -98,6 +105,13 @@ describe('읽기 도구', () => {
     const rows = JSON.parse(text)
     expect(rows).toHaveLength(1)
     expect(rows[0].name).toBe('api')
+  })
+
+  it('list_repos의 키는 여덟뿐이다 — 준비 명령과 worktree 경로는 agent에게 나가지 않는다 (delegated-issues NFR-2)', async () => {
+    const { text } = await call(f.wsA, 'read_only', 'list_repos')
+    expect(Object.keys(JSON.parse(text)[0]).sort()).toEqual(
+      ['agentEnv', 'createdAt', 'description', 'id', 'name', 'path', 'sortOrder', 'workspaceId']
+    )
   })
 
   it('list_issues는 그 workspace의 이슈만 준다', async () => {
@@ -204,6 +218,21 @@ describe('쓰기 도구', () => {
     const after = createIssueRepository(f.db).get(f.issueA)
     expect(after.status).toBe('done')
     expect(after.closedAt).toBeTypeOf('number')
+  })
+
+  it('시작한 맡김의 이슈는 update_issue로 완료할 수 없다 — 사람이 확인하고 닫는다 (delegated-issues FR-8)', async () => {
+    const d = f.delegations.create({ workspaceId: f.wsA, issueId: f.issueA }, 1)
+    f.delegations.setStage(d.id, { stage: 'started', conversationId: 'root-1' }, 2)
+
+    const closed = await call(f.wsA, 'full', 'update_issue', { id: f.issueA, status: 'done' })
+    expect(closed.isError).toBe(true)
+    expect(closed.text).toContain(DELEGATED_CLOSE_VIA_REVIEW)
+    expect(f.issues.list({ workspaceId: f.wsA })[0]!.status).toBe('open')
+
+    // 다른 쓰기는 그대로 된다
+    const doing = await call(f.wsA, 'full', 'update_issue', { id: f.issueA, status: 'doing', body: '진행 기록' })
+    expect(doing.isError).toBeFalsy()
+    expect(f.issues.list({ workspaceId: f.wsA })[0]!.status).toBe('doing')
   })
 
   it('update_issue는 다른 workspace의 이슈를 고칠 수 없다', async () => {

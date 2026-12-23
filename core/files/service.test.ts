@@ -5,7 +5,7 @@ import type { RepoFileRead } from './read'
 import type { FileOpenResult, FileSaveResult, Repo } from '@shared/models'
 
 const REPO: Repo = {
-  id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0
+  id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0
 }
 
 /** 부를 때마다 차례로 목록을 주는 가짜 git. 부른 횟수를 센다. */
@@ -73,7 +73,7 @@ describe('resolveMentions (FR-8·FR-10·FR-13)', () => {
     const list = fakeList([listed(['a.ts'])])
     const service = createFileService({ getRepo: () => REPO, listFiles: list })
 
-    expect(await service.resolveMentions(REPO, 'a@b.com 에게 물어봐')).toEqual({ files: [], resolvedStarts: [] })
+    expect(await service.resolveMentions({ repo: REPO, root: REPO.path }, 'a@b.com 에게 물어봐')).toEqual({ files: [], resolvedStarts: [] })
     expect(list.calls).toHaveLength(0)
   })
 
@@ -82,10 +82,35 @@ describe('resolveMentions (FR-8·FR-10·FR-13)', () => {
     const service = createFileService({ getRepo: () => REPO, listFiles: list, readFile: fakeRead({ 'new.ts': 'N' }), now: () => 0 })
     await service.search({ workspaceId: 'w1', repoId: 'r1', query: '' })
 
-    const resolved = await service.resolveMentions(REPO, '@new.ts 봐')
+    const resolved = await service.resolveMentions({ repo: REPO, root: REPO.path }, '@new.ts 봐')
 
     expect(resolved.files.map((f) => f.path)).toEqual(['new.ts'])
     expect(resolved.resolvedStarts).toEqual([0])
+  })
+
+  it('목록과 내용은 repo 폴더가 아니라 그 턴의 작업 디렉토리에서 읽는다 — 맡긴 이슈의 worktree (delegated-issues FR-11)', async () => {
+    const WORKTREE = '/work/.one-desk-worktrees/api/1a2b3c4d'
+    const listRoots: string[] = []
+    const readRoots: string[] = []
+    const service = createFileService({
+      getRepo: () => REPO,
+      // 같은 이름 · 다른 내용 — repo 폴더의 것이 실리면 옛 내용이다
+      listFiles: async (root) => { listRoots.push(root); return listed(root === WORKTREE ? ['a.ts', 'only-wt.ts'] : ['a.ts']) },
+      readFile: async (root, rel) => {
+        readRoots.push(root)
+        const content = root === WORKTREE ? `worktree의 ${rel}` : `repo의 ${rel}`
+        return { ok: true, content, bytes: Buffer.byteLength(content) }
+      }
+    })
+
+    const resolved = await service.resolveMentions({ repo: REPO, root: WORKTREE }, '@a.ts 와 @only-wt.ts')
+
+    expect(listRoots).toEqual([WORKTREE])
+    expect(readRoots).toEqual([WORKTREE, WORKTREE])
+    expect(resolved.files).toEqual([
+      { repoId: 'r1', repoName: 'api', path: 'a.ts', content: 'worktree의 a.ts' },
+      { repoId: 'r1', repoName: 'api', path: 'only-wt.ts', content: 'worktree의 only-wt.ts' }
+    ])
   })
 
   it('같은 파일을 두 번 짚어도 맥락은 하나이고, 목록에 없는 멘션은 해석하지 않는다', async () => {
@@ -93,7 +118,7 @@ describe('resolveMentions (FR-8·FR-10·FR-13)', () => {
       getRepo: () => REPO, listFiles: fakeList([listed(['a.ts'])]), readFile: fakeRead({ 'a.ts': 'A' })
     })
 
-    const resolved = await service.resolveMentions(REPO, '@a.ts 와 @a.ts를, @.env 도')
+    const resolved = await service.resolveMentions({ repo: REPO, root: REPO.path }, '@a.ts 와 @a.ts를, @.env 도')
 
     expect(resolved.files).toEqual([{ repoId: 'r1', repoName: 'api', path: 'a.ts', content: 'A' }])
     expect(resolved.resolvedStarts).toEqual([0, 8])
@@ -104,7 +129,7 @@ describe('resolveMentions (FR-8·FR-10·FR-13)', () => {
       getRepo: () => REPO, listFiles: fakeList([{ ok: false, reason: 'git 저장소가 아니라 파일 목록을 만들 수 없습니다' }])
     })
 
-    expect(await service.resolveMentions(REPO, '@a.ts')).toEqual({ files: [], resolvedStarts: [] })
+    expect(await service.resolveMentions({ repo: REPO, root: REPO.path }, '@a.ts')).toEqual({ files: [], resolvedStarts: [] })
     expect(await service.resolveMentions(null, '@a.ts')).toEqual({ files: [], resolvedStarts: [] })
   })
 
@@ -114,7 +139,7 @@ describe('resolveMentions (FR-8·FR-10·FR-13)', () => {
       readFile: fakeRead({ 'bin.dat': { ok: false, reason: '바이너리 파일은 담을 수 없습니다: bin.dat' } })
     })
 
-    await expect(service.resolveMentions(REPO, '@bin.dat')).rejects.toThrow('바이너리 파일은 담을 수 없습니다: bin.dat')
+    await expect(service.resolveMentions({ repo: REPO, root: REPO.path }, '@bin.dat')).rejects.toThrow('바이너리 파일은 담을 수 없습니다: bin.dat')
   })
 
   it(`합계 ${MAX_TURN_BYTES / 1024} KiB를 넘거나 ${MAX_TURN_FILES}개를 넘으면 던진다`, async () => {
@@ -122,15 +147,15 @@ describe('resolveMentions (FR-8·FR-10·FR-13)', () => {
     const big = createFileService({
       getRepo: () => REPO, listFiles: fakeList([listed(['a', 'b', 'c'])]), readFile: fakeRead({ a: half, b: half, c: 'x' })
     })
-    await expect(big.resolveMentions(REPO, '@a @b')).resolves.toMatchObject({ files: [{}, {}] })
-    await expect(big.resolveMentions(REPO, '@a @b @c')).rejects.toThrow('합계')
+    await expect(big.resolveMentions({ repo: REPO, root: REPO.path }, '@a @b')).resolves.toMatchObject({ files: [{}, {}] })
+    await expect(big.resolveMentions({ repo: REPO, root: REPO.path }, '@a @b @c')).rejects.toThrow('합계')
 
     const names = Array.from({ length: MAX_TURN_FILES + 1 }, (_, i) => `f${i}`)
     const many = createFileService({
       getRepo: () => REPO, listFiles: fakeList([listed(names)]),
       readFile: fakeRead(Object.fromEntries(names.map((n) => [n, 'x'])))
     })
-    await expect(many.resolveMentions(REPO, names.map((n) => `@${n}`).join(' '))).rejects.toThrow(`${MAX_TURN_FILES}개까지`)
+    await expect(many.resolveMentions({ repo: REPO, root: REPO.path }, names.map((n) => `@${n}`).join(' '))).rejects.toThrow(`${MAX_TURN_FILES}개까지`)
   })
 })
 
@@ -317,7 +342,7 @@ describe('WSL repo의 목록 (docs/sdlc/wsl-support/ FR-25)', () => {
       getRepo: (id) => id === 'r-wsl' ? WSL : REPO, listFiles: list, readFile: fakeRead({ 'a.ts': 'A' })
     })
     await service.search({ workspaceId: 'w1', repoId: 'r-wsl', query: 'a' })
-    await service.resolveMentions(WSL, '@a.ts 봐')
+    await service.resolveMentions({ repo: WSL, root: WSL.path }, '@a.ts 봐')
     await service.search({ workspaceId: 'w1', repoId: 'r1', query: 'a' })
     expect(asked).toEqual([{ kind: 'wsl', distro: 'Ubuntu' }, { kind: 'wsl', distro: 'Ubuntu' }, { kind: 'host' }])
   })

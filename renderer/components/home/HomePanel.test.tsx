@@ -17,13 +17,14 @@ function row(id: string, repos: string[], over: Partial<HomeWorkspace> = {}): Ho
 function summaryOf(over: Partial<HomeSummary> = {}): HomeSummary {
   return {
     running: [], queued: 0, slots: { used: 0, limit: 2 }, todos: [], timeline: [], workspaces: [row('a', ['api']), row('b', ['web'])],
-    doneToday: [], setup: { workspace: true, repo: true, firstRun: true }, ...over
+    doneToday: [], setup: { workspace: true, repo: true, firstRun: true },
+    delegations: { queued: 0, preparing: 0, running: 0, needsAnswer: 0, review: 0, blocked: 0, notes: [] }, ...over
   }
 }
 function actions(over: Partial<HomeActions> = {}): HomeActions {
   return {
     onOpenConversation: vi.fn(), onReply: vi.fn(), onResend: vi.fn(), onStop: vi.fn(), onTriage: vi.fn(), onOpenIssues: vi.fn(),
-    onOpenWorkspace: vi.fn(), onFocusWorkspaceAdd: vi.fn(), onOpenRepoForm: vi.fn(),
+    onOpenIssue: vi.fn(), onOpenWorkspace: vi.fn(), onFocusWorkspaceAdd: vi.fn(), onOpenRepoForm: vi.fn(),
     onRefreshCli: vi.fn(), onOpenSettings: vi.fn(), onStartFirstConversation: vi.fn(), ...over
   }
 }
@@ -157,5 +158,52 @@ describe('HomeBody — workspace 카드의 접근성', () => {
     const card = screen.getByRole('button', { name: 'a 워크스페이스 열기' })
     expect(card).toHaveAccessibleDescription(expect.stringContaining('열림'))
     expect(card).toHaveAccessibleDescription(expect.stringContaining('api'))
+  })
+})
+
+describe('HomeBody — 맡긴 이슈 (docs/sdlc/delegated-issues/ FR-41)', () => {
+  const todos: HomeSummary['todos'] = [
+    { kind: 'review', workspaceId: 'a', workspaceName: 'a', issueId: 'i1', title: '로그인 고치기', detail: null },
+    { kind: 'delegation-blocked', workspaceId: 'b', workspaceName: 'b', issueId: 'i2', title: '내보내기', detail: '본문이 비어 있습니다' }
+  ]
+
+  it('확인 대기는 확인하기, 막힘은 이슈 열기 — 둘 다 그 workspace의 그 이슈로 간다', async () => {
+    const acts = renderBody(summaryOf({ todos }))
+    const rows = within(screen.getByRole('list', { name: '오늘 할 일' })).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('로그인 고치기')
+    expect(rows[0]).toHaveTextContent('맡긴 이슈 · 확인 대기')
+    expect(within(rows[0]!).getAllByRole('button').map((b) => b.textContent)).toEqual(['확인하기'])
+    expect(rows[1]).toHaveTextContent('본문이 비어 있습니다')
+    expect(within(rows[1]!).getAllByRole('button').map((b) => b.textContent)).toEqual(['이슈 열기'])
+
+    await userEvent.click(within(rows[0]!).getByRole('button', { name: '확인하기' }))
+    expect(acts.onOpenIssue).toHaveBeenCalledWith('a', 'i1')
+    await userEvent.click(within(rows[1]!).getByRole('button', { name: '이슈 열기' }))
+    expect(acts.onOpenIssue).toHaveBeenLastCalledWith('b', 'i2')
+  })
+
+  it('맡긴 일 줄 — 0이 아닌 단계만 수와 함께 선다', () => {
+    renderBody(summaryOf({ delegations: { queued: 2, preparing: 0, running: 1, needsAnswer: 0, review: 3, blocked: 0, notes: [] } }))
+    const line = screen.getByRole('region', { name: '맡긴 일' })
+    expect(line).toHaveTextContent('기다림 2')
+    expect(line).toHaveTextContent('도는 중 1')
+    expect(line).toHaveTextContent('확인 대기 3')
+    expect(line).not.toHaveTextContent('준비 중')
+    expect(line).not.toHaveTextContent('막힘')
+    expect(screen.queryByRole('list', { name: '맡긴 일이 돌지 않는 까닭' })).toBeNull()
+  })
+
+  it('기다리는 것이 돌지 않는 까닭을 그 아래에 말한다', () => {
+    renderBody(summaryOf({
+      delegations: { queued: 1, preparing: 0, running: 0, needsAnswer: 0, review: 0, blocked: 0, notes: ['자동 모델이 정해지지 않았습니다', 'b: 자동 꺼내기가 꺼져 있습니다'] }
+    }))
+    const notes = within(screen.getByRole('list', { name: '맡긴 일이 돌지 않는 까닭' })).getAllByRole('listitem')
+    expect(notes.map((n) => n.textContent)).toEqual(['자동 모델이 정해지지 않았습니다', 'b: 자동 꺼내기가 꺼져 있습니다'])
+  })
+
+  it('맡긴 것이 하나도 없으면 줄이 없다', () => {
+    renderBody(summaryOf())
+    expect(screen.queryByRole('region', { name: '맡긴 일' })).toBeNull()
   })
 })

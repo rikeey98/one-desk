@@ -15,7 +15,8 @@ import { conversationIdOf } from './conversation'
 import App from './App'
 import { POLISH_PROMPT } from './components/ReportPanel'
 import type { OneDeskClient } from '@shared/client'
-import type { ScheduleFireView, ScheduleView } from '@shared/models'
+import type { DelegationModel, DelegationView, ScheduleFireView, ScheduleView } from '@shared/models'
+import { WORKTREE, fakeDelegations, makeDelegation } from './components/delegation.testkit'
 import type {
   CreateIssueInput, CreateMemoInput, CreateRepoInput, CreateWorkspaceInput,
   GuardedUpdateIssueInput, GuardedUpdateMemoInput, InboxCounts, Issue, IssueUpdateResult,
@@ -34,7 +35,7 @@ const workspace: Workspace = {
 }
 
 function makeRepo(id: string, name: string, path: string, workspaceId = 'w1'): Repo {
-  return { id, workspaceId, name, path, description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 }
+  return { id, workspaceId, name, path, description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
 }
 
 function makeRun(over: Partial<Run> = {}): Run {
@@ -83,6 +84,8 @@ interface Seed {
   mcpStatus?: McpStatus
   /** 홈 요약의 할 일 — 나머지(workspace 카드·준비 단계)는 위 상태에서 만든다 (docs/sdlc/home/) */
   homeTodos?: HomeTodo[]
+  /** 맡긴 이슈 (delegated-issues) — 이슈 패널의 표식·상세의 띠·인박스 카드의 띠가 읽는다 */
+  delegations?: DelegationView[]
   homeRunning?: HomeSummary['running']
   /** CLI probe — 기본은 로그인된 claude. 실행 파일 칸(checkAgents)은 claudePath가 있거나 이것이 true일 때 초록이다 */
   cliReady?: boolean
@@ -329,6 +332,9 @@ function makeClient(runsOver: Record<string, unknown> = {}, seed: Seed = {}): On
     settings: {
       summaryModel: vi.fn(async () => 'haiku'),
       setSummaryModel: vi.fn(async (m: string) => m),
+      // 설정 앱 탭이 맡긴 이슈의 자동 모델을 읽는다 (delegated-issues FR-32)
+      delegationModel: vi.fn(async () => null),
+      setDelegationModel: vi.fn(async (m: DelegationModel | null) => m),
       globalRoots: vi.fn(async () => ({ claude: ['/home/.claude/skills'], opencode: [] })),
       setGlobalRoots: vi.fn(async (r: unknown) => r),
       agentPaths: vi.fn(async () => ({ claude: null, opencode: null })),
@@ -401,13 +407,18 @@ function makeClient(runsOver: Record<string, unknown> = {}, seed: Seed = {}): On
           }))
         })),
         doneToday: [],
-        setup: { workspace: workspaces.length > 0, repo: repos.length > 0, firstRun: seed.firstRun ?? started.length > 0 }
+        setup: { workspace: workspaces.length > 0, repo: repos.length > 0, firstRun: seed.firstRun ?? started.length > 0 },
+        delegations: { queued: 0, preparing: 0, running: 0, needsAnswer: 0, review: 0, blocked: 0, notes: [] }
       })),
       count: vi.fn(async () => (seed.homeTodos ?? []).length)
     },
     account: {
       planUsage: vi.fn(async () => null)
     },
+    // 이슈 패널·인박스·설정이 맡김을 읽는다 (delegated-issues FR-36·42) — seed가 주는 것을 workspace로 거른다
+    delegations: fakeDelegations({
+      list: vi.fn(async (workspaceId: string | null) => (seed.delegations ?? []).filter((d) => workspaceId === null || d.workspaceId === workspaceId))
+    }),
     // 도크가 기다리는 제안을 읽는다 (agent-proposals FR-25)
     proposals: {
       pending: vi.fn(async () => []),
@@ -1823,7 +1834,7 @@ describe('App — 설정 화면', () => {
     await userEvent.type(path, '/srv/api')
     await userEvent.click(screen.getByRole('button', { name: 'api 저장' }))
     await waitFor(() => expect(client.repos.update).toHaveBeenCalledWith(
-      { id: 'r1', name: 'api', path: '/srv/api', agentEnv: 'host', description: null }))
+      { id: 'r1', name: 'api', path: '/srv/api', agentEnv: 'host', description: null, setupCommand: null }))
 
     // 설정을 나가 실행 패널로 돌아오면 작업 디렉토리 목록이 새 경로다. 알약의 옵션 글자는
     // repo 이름뿐이고 경로는 값·title에 있다 (docs/sdlc/conversation-timeline/ spec FR-27).
@@ -1915,7 +1926,7 @@ describe('App — asset repo 필터 배선', () => {
     const queries: (string | null)[] = []
     const repo: Repo = {
       id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api',
-      description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0
+      description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0
     }
     renderApp(makeClient({}, { repos: [repo], assetQueries: queries }))
     await selectWorkspace()
@@ -1931,7 +1942,7 @@ describe('App — asset repo 필터 배선', () => {
 describe('App — 메모 repo 배선', () => {
   const REPO: Repo = {
     id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api',
-    description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0
+    description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0
   }
 
   it('메모 상세에서 repo를 고를 수 있다', async () => {
@@ -2420,6 +2431,57 @@ describe('홈 배선 (docs/sdlc/home/)', () => {
     expect(await screen.findByText('1건 중 1번째')).toBeInTheDocument()
   })
 
+  it('홈의 확인하기는 그 workspace의 그 이슈 상세를 연다 — 맡김 띠가 거기 있다 (delegated-issues FR-41)', async () => {
+    // App.tsx의 `onOpenIssue: openFromReport('issue')` 한 줄을 지킨다.
+    renderApp(makeClient({}, {
+      repos: [api], firstRun: true, cliReady: true,
+      issues: [makeIssue({ id: 'd1', title: '맡긴 이슈', body: '고칠 것', status: 'doing' })],
+      delegations: [makeDelegation({ issueId: 'd1', phase: 'review', conversationId: 'c-d1', worktree: WORKTREE })],
+      homeTodos: [{ kind: 'review', workspaceId: 'w1', workspaceName: 'ws1', issueId: 'd1', title: '맡긴 이슈', detail: null }]
+    }))
+    await userEvent.click(await screen.findByRole('button', { name: '확인하기' }))
+    expect(await screen.findByRole('textbox', { name: '제목' })).toHaveValue('맡긴 이슈')
+    expect(await screen.findByRole('group', { name: '맡김' })).toHaveTextContent('확인 대기')
+  })
+
+})
+
+describe('맡긴 이슈 배선 (docs/sdlc/delegated-issues/)', () => {
+  const api = makeRepo('r1', 'api', '/tmp/api')
+
+  it('인박스 카드에 그 대화의 맡김 띠가 선다 — App이 모든 workspace의 맡김을 대화 id로 내린다 (FR-42)', async () => {
+    // App.tsx의 `delegations={inboxDelegations}` 한 줄을 지킨다.
+    const run = makeRun({ id: 'c-d1', userPrompt: '맡긴 일의 첫 턴' })
+    const client = makeClient({}, {
+      repos: [api], inbox: [run],
+      delegations: [makeDelegation({ issueId: 'd1', phase: 'review', conversationId: 'c-d1', worktree: WORKTREE })]
+    })
+    renderApp(client)
+    await userEvent.click(await screen.findByRole('button', { name: /^인박스/ }))
+    const strip = await screen.findByRole('group', { name: '맡김' })
+    expect(strip.closest('li')).toHaveTextContent('맡긴 일의 첫 턴')
+    expect(client.delegations.list).toHaveBeenCalledWith(null)
+  })
+
+  it('인박스를 열기 전에는 모든 workspace의 맡김을 읽지 않는다', async () => {
+    const client = makeClient({}, { repos: [api], firstRun: true, cliReady: true })
+    renderApp(client)
+    await screen.findByRole('heading', { name: '오늘 할 일' })
+    expect(client.delegations.list).not.toHaveBeenCalledWith(null)
+  })
+
+  it('이슈 패널이 그 workspace의 맡김을 읽어 목록 줄에 표식을 단다 (FR-38)', async () => {
+    const client = makeClient({}, {
+      repos: [api],
+      issues: [makeIssue({ id: 'd1', title: '맡긴 이슈' })],
+      delegations: [makeDelegation({ issueId: 'd1', phase: 'running', conversationId: 'c-d1', worktree: WORKTREE })]
+    })
+    renderApp(client)
+    await selectWorkspace()
+    const chip = await screen.findByText('맡김')
+    expect(chip).toHaveAttribute('aria-description', '도는 중')
+    expect(client.delegations.list).toHaveBeenCalledWith('w1')
+  })
 })
 
 describe('에이전트 현황 배선 (docs/sdlc/agent-status/)', () => {

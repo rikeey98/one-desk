@@ -152,4 +152,47 @@ describe('RepoRepository.update', () => {
     expect(row).toMatchObject({ name: 'w', path: made.path, description: '설명', agentEnv: 'wsl' })
     expect(repos.update(made.id, { description: '다른' }).agentEnv).toBe('wsl')
   })
+
+  describe('준비 명령 (delegated-issues FR-6·FR-34)', () => {
+    it('새 repo는 준비 명령이 없고 worktree 경로가 비어 있다', () => {
+      const made = repos.create({ workspaceId, name: 'api', path: '/work/api' })
+      expect(made).toMatchObject({ setupCommand: null, worktreePaths: [] })
+      expect(repos.get(made.id)).toMatchObject({ setupCommand: null, worktreePaths: [] })
+    })
+
+    it('준비 명령을 저장하고 앞뒤 공백을 뗀다 — 다른 필드는 그대로다', () => {
+      const made = repos.create({ workspaceId, name: 'api', path: '/work/api', description: '설명' })
+      const row = repos.update(made.id, { setupCommand: '  pnpm install  ' })
+      expect(row).toMatchObject({ setupCommand: 'pnpm install', name: 'api', path: '/work/api', description: '설명' })
+      expect(repos.get(made.id).setupCommand).toBe('pnpm install')
+    })
+
+    it('빈 문자열과 null은 "없음"으로 저장한다', () => {
+      const made = repos.create({ workspaceId, name: 'api', path: '/work/api' })
+      repos.update(made.id, { setupCommand: 'pnpm install' })
+      expect(repos.update(made.id, { setupCommand: '   ' }).setupCommand).toBeNull()
+      repos.update(made.id, { setupCommand: 'pnpm install' })
+      expect(repos.update(made.id, { setupCommand: null }).setupCommand).toBeNull()
+    })
+
+    it('줄바꿈이 든 명령은 거부한다 — 셸에 그대로 넘기는 값이라 둘째 명령이 된다', () => {
+      const made = repos.create({ workspaceId, name: 'api', path: '/work/api' })
+      expect(() => repos.update(made.id, { setupCommand: 'pnpm install\nrm -rf x' })).toThrow('한 줄')
+      expect(() => repos.update(made.id, { setupCommand: 'a\r\nb' })).toThrow('한 줄')
+      expect(repos.get(made.id).setupCommand).toBeNull()
+    })
+
+    it('1,000자를 넘으면 거부한다', () => {
+      const made = repos.create({ workspaceId, name: 'api', path: '/work/api' })
+      expect(repos.update(made.id, { setupCommand: 'x'.repeat(1000) }).setupCommand).toHaveLength(1000)
+      expect(() => repos.update(made.id, { setupCommand: 'x'.repeat(1001) })).toThrow('1000자')
+    })
+
+    it('준비 명령을 넘기지 않은 저장은 그것을 건드리지 않는다', () => {
+      const made = repos.create({ workspaceId, name: 'api', path: '/work/api' })
+      repos.update(made.id, { setupCommand: 'pnpm install' })
+      expect(repos.update(made.id, { name: 'api2' }).setupCommand).toBe('pnpm install')
+      expect(repos.rename(made.id, 'api3').setupCommand).toBe('pnpm install')
+    })
+  })
 })

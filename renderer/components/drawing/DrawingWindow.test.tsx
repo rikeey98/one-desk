@@ -14,7 +14,7 @@ vi.mock('./DrawingCanvas', () => ({
   )
 }))
 
-const repo: Repo = { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 }
+const repo: Repo = { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
 const drawing: Drawing = { id: 'd1', workspaceId: 'w1', repoId: 'r1', title: '구조도', createdAt: 1, updatedAt: 1, scene: '{"elements":[]}' }
 
 function setup(found: Drawing | null) {

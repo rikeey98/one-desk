@@ -38,7 +38,7 @@ vi.mock('./drawing/DrawingPane', () => ({
 }))
 
 const repos: Repo[] = [
-  { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 }
+  { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
 ]
 
 // Dock 자신은 workspaces를 쓰지 않는다 — RunPanel까지 그대로 흘려 보낼 뿐이다
@@ -1367,7 +1367,7 @@ describe('Dock 대화 헤더', () => {
     // 이 파일의 기본 픽스처는 이름('api')이 경로의 마지막 칸('/tmp/api')과 같아, Dock이 repos를
     // 내리지 않아도 부제가 같게 나온다(리뷰가 찾은 것) — 이름과 디렉토리가 다른 repo로 본다.
     const named: Repo[] = [
-      { id: 'r9', workspaceId: 'w1', name: '결제 서버', path: '/tmp/pay-svc', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 }
+      { id: 'r9', workspaceId: 'w1', name: '결제 서버', path: '/tmp/pay-svc', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
     ]
     const props: Parameters<typeof Dock>[0] = {
       runs: [makeRun({ id: 'a1', rootRunId: 'a1', status: 'succeeded', cwd: '/tmp/pay-svc', userPrompt: '결제 대화' })],
@@ -1448,8 +1448,8 @@ describe('Dock 이슈 줄 (conversation-issue FR-28)', () => {
 
 describe('repo 구획과 사이드바 거름 (docs/sdlc/dock-repo-sections/)', () => {
   const twoRepos: Repo[] = [
-    { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 },
-    { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', createdAt: 0 }
+    { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 },
+    { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
   ]
   const runs = [
     makeRun({ id: 'w-new', cwd: '/tmp/web', userPrompt: 'web 최근 대화', status: 'succeeded', createdAt: 50 }),
@@ -1557,7 +1557,7 @@ describe('코드 칸 (docs/sdlc/code-editor/ FR-1~FR-7·FR-23)', () => {
 
   const two: Repo[] = [
     ...repos,
-    { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', createdAt: 0 }
+    { id: 'r2', workspaceId: 'w1', name: 'web', path: '/tmp/web', description: null, sortOrder: 1, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
   ]
 
   function paneClient() {
@@ -1575,7 +1575,7 @@ describe('코드 칸 (docs/sdlc/code-editor/ FR-1~FR-7·FR-23)', () => {
 
   function renderPaneDock(
     list: Run[], client: OneDeskClient, store: RunEventStore = createRunEventStore(), paneSlot: HTMLElement | null = slot,
-    titleSlot: HTMLElement | null = buttonSlot
+    titleSlot: HTMLElement | null = buttonSlot, repoList: Repo[] = two
   ) {
     const buffers = createCodeBufferStore()
     const guard = createCloseGuard({ saves: createPendingSaves(), buffers, close: () => {}, save: vi.fn() })
@@ -1587,7 +1587,7 @@ describe('코드 칸 (docs/sdlc/code-editor/ FR-1~FR-7·FR-23)', () => {
               <CodePaneSlotContext.Provider value={paneSlot}>
                 <TitleBarSlotContext.Provider value={titleSlot}>
                   <Dock
-                    runs={list} error={null} workspaceId="w1" workspaces={workspaces} repos={two} reposError={null}
+                    runs={list} error={null} workspaceId="w1" workspaces={workspaces} repos={repoList} reposError={null}
                     queue={null} queueError={null} onChangeLimit={vi.fn()} chips={[]} onRemoveChip={vi.fn()}
                     onRunStarted={vi.fn()} draftPrompt="" draftCwd={null} selectedRepoId={null} onClearRepoFilter={vi.fn()}
                     focusConversationId={null} onFocusConsumed={vi.fn()} focusReply={false} compact={false} variant={{ kind: 'workspace' }} toggleRequest={false} onToggleConsumed={() => {}}
@@ -1849,6 +1849,61 @@ describe('코드 칸 (docs/sdlc/code-editor/ FR-1~FR-7·FR-23)', () => {
 
     expect(screen.getByRole('region', { name: '코드 칸' })).toBeInTheDocument()
     await waitFor(() => expect(files.open).toHaveBeenCalledWith({ workspaceId: 'w1', repoId: 'r1', path: 'src/auth.ts' }))
+  })
+
+  describe('worktree에서 도는 대화 (docs/sdlc/delegated-issues/ FR-43)', () => {
+    const WT = '/tmp/.one-desk-worktrees/api/1a2b3c4d'
+    const withWorktree: Repo[] = [{ ...two[0]!, worktreePaths: [WT] }, two[1]!]
+    const wtConv = makeRun({
+      id: 'wt1', cwd: WT, status: 'succeeded', endedAt: 2, userPrompt: '맡긴 일',
+      issue: { id: 'i-wt', title: '맡긴 이슈' }
+    })
+
+    function wtClient() {
+      const { client, files } = paneClient()
+      const openInEditor = vi.fn(async () => {})
+      Object.assign(client, { delegations: { openInEditor } })
+      return { client, files, openInEditor }
+    }
+
+    it('칸은 그 repo를 열고, repo 폴더를 보인다고 말한다 — worktree 열기는 이슈 id만 넘긴다', async () => {
+      const { client, files, openInEditor } = wtClient()
+      renderPaneDock([wtConv], client, createRunEventStore(), slot, buttonSlot, withWorktree)
+      await pickConv('맡긴 이슈')
+      await userEvent.click(screen.getByRole('button', { name: '파일' }))
+
+      await waitFor(() => expect(files.tree).toHaveBeenLastCalledWith({ workspaceId: 'w1', repoId: 'r1', fresh: false }))
+      const note = within(slot).getByRole('note')
+      expect(note).toHaveTextContent('이 대화는 worktree에서 돕니다. 칸은 repo 폴더를 보입니다.')
+      await userEvent.click(within(note).getByRole('button', { name: 'worktree 열기' }))
+      expect(openInEditor).toHaveBeenCalledWith('i-wt')
+    })
+
+    it('repo 폴더에서 도는 대화에는 그 말이 없다', async () => {
+      const { client } = wtClient()
+      renderPaneDock([apiConv], client, createRunEventStore(), slot, buttonSlot, withWorktree)
+      await pickConv('api 대화')
+      await userEvent.click(screen.getByRole('button', { name: '파일' }))
+      await screen.findByRole('region', { name: '코드 칸' })
+      expect(within(slot).queryByRole('note')).toBeNull()
+    })
+
+    it('대화록 편집 줄에 코드 칸에서 열기가 없다 — agent가 고친 것은 worktree의 파일이다', async () => {
+      const { client } = wtClient()
+      const store = createRunEventStore()
+      store.push({
+        type: 'tool_use', runId: 'wt1', seq: 0, at: 0, toolUseId: 't1', name: 'Edit', effect: 'write',
+        // 상대 경로다 — repo 폴더 기준으로 풀면 "repo 안의 파일"로 보여 칸이 다른 파일을 연다
+        targetPaths: ['src/auth.ts'],
+        input: { file_path: 'src/auth.ts', old_string: 'a < b', new_string: 'a <= b' }
+      } as RunEvent)
+      store.push({ type: 'tool_result', runId: 'wt1', seq: 1, at: 0, toolUseId: 't1', ok: true, summary: 'ok' } as RunEvent)
+      renderPaneDock([wtConv], client, store, slot, buttonSlot, withWorktree)
+      await pickConv('맡긴 이슈')
+      await userEvent.click(screen.getByRole('button', { name: '자세히' }))
+      await screen.findByText(/auth\.ts/)
+      expect(screen.queryByRole('button', { name: '코드 칸에서 열기' })).toBeNull()
+    })
   })
 
   it('폭 경계를 두 번 누르면 기억한 폭을 지운다 (FR-4)', async () => {

@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Panel, type PanelMode } from './Panel'
 import { AddForm } from './AddForm'
 import { IssueDetail } from './IssueDetail'
+import { useDelegations } from '../hooks/useDelegations'
+import { chipDescription } from '../delegationPhase'
 import { TriageCard, type TriagePick } from './TriageCard'
 import { useIssues } from '../hooks/useIssues'
 import { useClient } from '../client/ClientProvider'
@@ -62,6 +64,8 @@ export function IssuePanel({
 }) {
   const client = useClient()
   const { issues, error: listError, refresh, loaded } = useIssues(workspaceId, repoId)
+  // 이 workspace의 맡김 — 목록 줄의 표식과 상세의 띠가 같은 것을 본다 (delegated-issues FR-36·FR-38)
+  const { byIssue: delegations } = useDelegations(workspaceId)
   const [axis, setAxis] = useState<GroupAxis>('priority')
   // 접힌 그룹의 키. **완료만 기본으로 접는다** — 나머지를 접으면 앱이 스스로 묻는 셈이
   // 되어 이 기능의 목적과 반대로 간다. 접는 것은 사용자가 한다.
@@ -248,6 +252,16 @@ export function IssuePanel({
                           {repoId === null && repoNamesOf(i.repoIds, repos) && (
                             <span className="item-repo">{repoNamesOf(i.repoIds, repos)}</span>
                           )}
+                          {delegations.has(i.id) && (
+                            // 이름은 `맡김`뿐이다 — 단계는 설명으로 간다(수와 단계를 이름에 넣으면 그것을 잡는 셀렉터가 단계마다 깨진다)
+                            <span
+                              className="axis-chip axis-chip-delegated"
+                              title={chipDescription(delegations.get(i.id)!)}
+                              aria-description={chipDescription(delegations.get(i.id)!)}
+                            >
+                              맡김
+                            </span>
+                          )}
                           {isStale(i, now) && (
                             <span className="axis-chip axis-chip-stale" aria-label="오래 방치됨">⚠</span>
                           )}
@@ -291,7 +305,7 @@ export function IssuePanel({
           // 그때 -1을 주므로 1로 바닥을 깔아 "0번째"를 보여주지 않는다.
           position={Math.max(1, queue.findIndex((i) => i.id === open.id) + 1)}
           total={queue.length}
-          onDone={(pick) => {
+          onDone={(pick, { delegate }) => {
             // 시도를 새로 시작할 때마다 지난 오류를 지운다 — 안 지우면 재시도가
             // 성공해도 빨간 배너가 세션 내내 남아, 이미 안 막혀 있는데 막혀
             // 있다고 계속 말하게 된다.
@@ -299,6 +313,8 @@ export function IssuePanel({
             void (async () => {
               try {
                 await saveTriage(open.id, pick)
+                // 맡길 수 없으면 여기서 던져 이 카드에 까닭이 서고 넘어가지 않는다 — 축은 위에서 이미 저장됐다 (delegated-issues FR-40)
+                if (delegate) await client.delegations.create(open.id)
                 advance(open.id)
               } catch (err) {
                 // 충돌하면 그 한 건에서 멈춘다. 자동으로 넘어가면 사용자가
@@ -329,6 +345,13 @@ export function IssuePanel({
           // 같은 id로 onOpen을 부르면 App의 토글이 접는다. 상세가 대기 중인
           // 저장을 먼저 끝낸 뒤에만 부르므로, 접히면서 쓰기를 잃지 않는다.
           onRequestClose={() => { onOpen(open.id) }}
+          delegation={delegations.get(open.id) ?? null}
+          onOpenDelegated={conversations
+            ? (conversationId) => {
+                const found = conversations.of(open.id).find((c) => c.id === conversationId)
+                if (found) conversations.open(found)
+              }
+            : undefined}
           conversations={conversations
             ? { list: conversations.of(open.id), open: conversations.open, start: () => conversations.start(open) }
             : undefined}

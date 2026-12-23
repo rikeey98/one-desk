@@ -15,7 +15,7 @@ function ws(id: string, name: string, over: Partial<Workspace> = {}): Workspace 
   }
 }
 
-const api: Repo = { id: 'r1', workspaceId: 'w1', name: 'api', path: '/w/api', description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 }
+const api: Repo = { id: 'r1', workspaceId: 'w1', name: 'api', path: '/w/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
 
 const FILES: ConfigFile[] = [
   { key: 'claude-settings', repoId: null, path: '/home/me/.claude/settings.json', exists: true },
@@ -28,7 +28,8 @@ const FILES: ConfigFile[] = [
 function summary(over: Partial<HomeSummary> = {}): HomeSummary {
   return {
     running: [], queued: 0, slots: { used: 0, limit: 3 }, todos: [], timeline: [], workspaces: [], doneToday: [],
-    setup: { workspace: true, repo: true, firstRun: true }, ...over
+    setup: { workspace: true, repo: true, firstRun: true },
+    delegations: { queued: 0, preparing: 0, running: 0, needsAnswer: 0, review: 0, blocked: 0, notes: [] }, ...over
   }
 }
 

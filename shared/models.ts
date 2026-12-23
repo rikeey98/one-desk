@@ -45,7 +45,7 @@ export interface PlanUsage {
  */
 export interface ItemChange {
   workspaceId: string
-  kind: 'issue' | 'memo' | 'asset' | 'repo' | 'workspace' | 'proposal' | 'drawing' | 'schedule'
+  kind: 'issue' | 'memo' | 'asset' | 'repo' | 'workspace' | 'proposal' | 'drawing' | 'schedule' | 'delegation'
 }
 
 /**
@@ -144,6 +144,13 @@ export interface Repo {
   description: string | null
   sortOrder: number
   agentEnv: AgentEnv
+  /** 맡긴 이슈의 worktree를 만든 직후 그 폴더에서 돌리는 명령 한 줄. 없으면 null (`docs/sdlc/delegated-issues/` spec FR-6) */
+  setupCommand: string | null
+  /**
+   * 이 repo에서 가른 worktree의 경로 전부 — **치운 것도 남는다**. 그 경로를 작업 디렉토리로 돈 대화를 이 repo로 부르려는 것이다
+   * (`repoOfCwd`, spec FR-9). **필수다** — 선택이면 빠뜨린 한 자리만 worktree 대화를 `기타`로 부른다.
+   */
+  worktreePaths: string[]
   createdAt: number
 }
 
@@ -424,6 +431,8 @@ export interface UpdateRepoInput {
   path?: string
   description?: string | null
   agentEnv?: AgentEnv
+  /** 빈 문자열은 null로 저장한다. 한 줄, 1,000자까지 (`docs/sdlc/delegated-issues/` spec FR-34) */
+  setupCommand?: string | null
 }
 
 export interface CreateIssueInput {
@@ -1094,6 +1103,20 @@ export type HomeTodo =
       /** 앞 세 제목 */
       titles: string[]
     }
+  | {
+      /**
+       * 맡긴 이슈 (`docs/sdlc/delegated-issues/` FR-41) — 확인을 기다리거나(`review`), 시작하기 전에 막혔다(`delegation-blocked`).
+       * 그 대화의 실패·답변 필요는 위의 대화 줄이 맡는다 — 같은 대화를 두 줄로 세지 않는다.
+       */
+      kind: 'review' | 'delegation-blocked'
+      workspaceId: string
+      workspaceName: string
+      issueId: string
+      /** 이슈 제목 */
+      title: string
+      /** 막힌 까닭의 앞부분. `review`면 null */
+      detail: string | null
+    }
 
 export interface HomeTimelineBar {
   conversationId: string
@@ -1165,6 +1188,19 @@ export interface HomeSummary {
   workspaces: HomeWorkspace[]
   doneToday: HomeDoneIssue[]
   setup: HomeSetup
+  /** 맡긴 일의 수 — 전부 0이면 홈이 그 줄을 그리지 않는다 (delegated-issues FR-41) */
+  delegations: HomeDelegations
+}
+
+export interface HomeDelegations {
+  queued: number
+  preparing: number
+  running: number
+  needsAnswer: number
+  review: number
+  blocked: number
+  /** 기다리는 것이 있는데 돌지 않는 까닭 — workspace의 것은 이름이 앞에 붙는다 */
+  notes: string[]
 }
 
 export interface HomeSummaryInput {
@@ -1253,3 +1289,109 @@ export interface ScheduleView extends Schedule {
 }
 
 export type SchedulePreview = { ok: true; next: number[] } | { ok: false; error: string }
+
+// ---- 맡긴 이슈 (`docs/sdlc/delegated-issues/`) ----
+
+/** 저장하는 단계 (spec FR-3). `started`에서 나가는 길은 행 삭제뿐이다 — 한 맡김은 한 번만 시작한다 */
+export type DelegationStage = 'queued' | 'preparing' | 'started' | 'blocked'
+/** 화면이 보는 단계 (spec FR-4) — `started`는 그 대화의 턴에서 파생한다(`shared/delegation.ts`의 `phaseOf`) */
+export type DelegationPhase = 'queued' | 'preparing' | 'running' | 'needs-answer' | 'review' | 'blocked'
+/** 시작하기 전에 막힌 까닭 — 맡길 수 없게 됐다 / worktree·준비 명령이 실패했다 */
+export type DelegationBlockedKind = 'ineligible' | 'setup'
+/** 맡긴 이슈의 턴이 받는 권한. **읽기 전용은 없다** — 고칠 수 없는 턴에 이슈를 맡길 수 없다 (spec FR-5) */
+export type DelegationPermission = 'edit' | 'full'
+
+/** 맡김 한 건의 행 (spec FR-1) */
+export interface Delegation {
+  id: string
+  workspaceId: string
+  issueId: string
+  stage: DelegationStage
+  /** 시작한 대화의 뿌리 id. `started`에서만 있다 */
+  conversationId: string | null
+  worktreeId: string | null
+  blockedKind: DelegationBlockedKind | null
+  /** 막힌 까닭. 준비 명령이면 출력의 끝부분 */
+  message: string | null
+  /** 첫 턴의 결과로 연속 실패를 판정한 때 — 한 맡김은 한 번만 센다 (spec FR-31) */
+  judgedAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+/** 맡긴 이슈의 git worktree (spec FR-2). 폴더를 치운 뒤에도 행은 남는다 — 그 대화의 `cwd`가 영영 이 경로다 */
+export interface Worktree {
+  id: string
+  workspaceId: string
+  repoId: string
+  issueId: string
+  path: string
+  branch: string
+  baseCommit: string
+  createdAt: number
+  /** 폴더를 치운 때. null이면 살아 있다 */
+  removedAt: number | null
+}
+
+/** base 대비 worktree의 변경 (spec FR-17). 저장하지 않고 물을 때마다 센다 */
+export interface WorktreeChanges {
+  branch: string
+  /** 바뀐 파일(새 파일 포함) */
+  files: number
+  /** 더한 줄. 바이너리는 세지 않는다 */
+  added: number
+  deleted: number
+  binary: number
+  /** base 뒤의 커밋 수 */
+  commits: number
+  /** 커밋 안 한 변경(추적 안 된 파일 포함)이 있다 */
+  dirty: boolean
+}
+
+/** 화면이 보는 맡김 (spec FR-35) */
+export interface DelegationView {
+  issueId: string
+  workspaceId: string
+  phase: DelegationPhase
+  conversationId: string | null
+  worktree: { path: string; branch: string; repoId: string } | null
+  /** `blocked`일 때만. `run`은 그 대화의 실패·중단이다 — 다시 시도가 아니라 대화로 간다 */
+  blocked: { kind: DelegationBlockedKind | 'run'; message: string } | null
+  /**
+   * `queued`인데 **꺼내지지 않는 까닭** (spec FR-41·§5). 슬롯을 기다릴 뿐이면 null이다. `app`은 장비 전체의 까닭(자동 모델 없음 ·
+   * 상한 1), `workspace`는 그 workspace의 자동 꺼내기가 꺼진 것이다. core가 정한다 — 띠와 홈이 같은 글을 보인다.
+   */
+  idle: { scope: 'app' | 'workspace'; reason: string } | null
+  createdAt: number
+}
+
+/** workspace마다의 자동 꺼내기 (spec FR-5·FR-33) */
+export interface DelegationPolicy {
+  workspaceId: string
+  enabled: boolean
+  permission: DelegationPermission
+  /** 연속 실패로 저절로 꺼졌으면 `failures`. 사람이 끈 것이면 null */
+  disabledReason: 'failures' | null
+}
+
+export interface DelegationPolicyInput {
+  enabled: boolean
+  permission: DelegationPermission
+}
+
+/** 맡긴 이슈를 돌리는 모델 (spec FR-32). **모델은 비울 수 없다** — CLI의 기본 모델로 조용히 돌지 않게 */
+export interface DelegationModel {
+  agentKind: AgentKind
+  model: string
+  effort: string | null
+}
+
+/** 닫기(`complete: true`)와 거두기(`false`) — 커밋 안 한 변경을 어떻게 할지는 한 번 되묻는다 (spec FR-23) */
+export interface EndDelegationInput {
+  complete: boolean
+  changes?: 'commit' | 'discard'
+}
+
+export type EndDelegationResult =
+  | { ok: true; leftover: string | null }
+  | { ok: false; reason: 'dirty'; changes: WorktreeChanges }

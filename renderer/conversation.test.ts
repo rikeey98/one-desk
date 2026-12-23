@@ -278,7 +278,7 @@ describe('foldByIssue', () => {
 
 describe('repo로 나누기 (docs/sdlc/dock-repo-sections/)', () => {
   const repo = (id: string, name: string, path: string): Repo =>
-    ({ id, workspaceId: 'ws', name, path, description: null, sortOrder: 0, agentEnv: 'host', createdAt: 0 })
+    ({ id, workspaceId: 'ws', name, path, description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 })
   const api = repo('r-api', 'api', '/work/api')
   const web = repo('r-web', 'web', 'C:\\work\\Web')
   const repos = [api, web]

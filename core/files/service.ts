@@ -30,6 +30,16 @@ export interface ResolvedMentions {
   resolvedStarts: number[]
 }
 
+/**
+ * 멘션을 해석할 자리 — 그 턴의 작업 디렉토리(`root`)와 그것이 속한 repo. 보통 둘은 같은 폴더지만 맡긴 이슈의 턴은 `root`가 그
+ * repo의 worktree다 (`docs/sdlc/delegated-issues/` spec FR-11). **`root`는 필수다** — `repo.path`로 떨어지는 기본값이 있으면
+ * worktree 턴의 `@src/a.ts`가 repo 폴더의 옛 내용을 싣는다.
+ */
+export interface MentionTarget {
+  repo: Repo
+  root: string
+}
+
 export interface FileServiceDeps {
   /** repo 행. 없으면 던진다(저장소의 `get`) */
   getRepo: (id: string) => Repo
@@ -116,13 +126,14 @@ export function createFileService(deps: FileServiceDeps) {
      * 목록은 **캐시가 아니라 새로 얻는다** — 피커를 연 뒤에 만든 파일도 해석돼야 한다. 읽기·상한에
      * 걸리면 **던진다** — 호출자(`launch`)가 run 행을 만들기 전이다.
      */
-    async resolveMentions(repo: Repo | null, prompt: string): Promise<ResolvedMentions> {
+    async resolveMentions(target: MentionTarget | null, prompt: string): Promise<ResolvedMentions> {
       const mentions = scanMentions(prompt)
-      if (mentions.length === 0 || !repo) return { files: [], resolvedStarts: [] }
+      if (mentions.length === 0 || !target) return { files: [], resolvedStarts: [] }
+      const { repo, root } = target
 
-      const list = await listFiles(repo.path, envOfRepo(repo))
+      const list = await listFiles(root, envOfRepo(repo))
       if (!list.ok) return { files: [], resolvedStarts: [] }
-      cache.set(repo.path, { at: now(), list: Promise.resolve(list) })
+      cache.set(root, { at: now(), list: Promise.resolve(list) })
       const known = new Set(list.files)
 
       const resolvedStarts: number[] = []
@@ -140,7 +151,7 @@ export function createFileService(deps: FileServiceDeps) {
       const files: ResolvedFile[] = []
       let total = 0
       for (const path of paths) {
-        const read = await readFile(repo.path, path)
+        const read = await readFile(root, path)
         if (!read.ok) throw new Error(read.reason)
         total += read.bytes
         if (total > MAX_TURN_BYTES) {

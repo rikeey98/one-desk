@@ -180,3 +180,58 @@ describe('SettingRepository — 터미널 셸 (docs/sdlc/code-editor/terminal-sp
   })
 })
 
+
+describe('SettingRepository — 맡긴 이슈의 모델 (docs/sdlc/delegated-issues/ FR-32)', () => {
+  let db5: Database
+  let settings5: ReturnType<typeof createSettingRepository>
+
+  beforeEach(() => {
+    db5 = makeTestDb()
+    settings5 = createSettingRepository(db5, HOME)
+  })
+
+  it('정하지 않았으면 null이다 — 그동안 아무것도 꺼내지 않는다', () => {
+    expect(settings5.delegationModel()).toBeNull()
+  })
+
+  it('셋을 한 번에 쓰고 다듬어 읽는다 — 새 저장소에서도 읽힌다', () => {
+    expect(settings5.setDelegationModel({ agentKind: 'opencode', model: '  inhouse/free ', effort: ' high ' }))
+      .toEqual({ agentKind: 'opencode', model: 'inhouse/free', effort: 'high' })
+    expect(createSettingRepository(db5, HOME).delegationModel())
+      .toEqual({ agentKind: 'opencode', model: 'inhouse/free', effort: 'high' })
+  })
+
+  it('effort는 비울 수 있다 — null로 읽힌다', () => {
+    expect(settings5.setDelegationModel({ agentKind: 'claude-code', model: 'haiku', effort: null }))
+      .toEqual({ agentKind: 'claude-code', model: 'haiku', effort: null })
+    expect(settings5.setDelegationModel({ agentKind: 'claude-code', model: 'haiku', effort: '  ' })?.effort).toBeNull()
+  })
+
+  it('모델은 비울 수 없다 — CLI의 기본 모델로 조용히 돌지 않게. 앞의 값은 그대로다', () => {
+    settings5.setDelegationModel({ agentKind: 'claude-code', model: 'haiku', effort: null })
+
+    expect(() => settings5.setDelegationModel({ agentKind: 'claude-code', model: '   ', effort: null }))
+      .toThrow('맡긴 이슈에 쓸 모델을 정해야 합니다')
+    expect(settings5.delegationModel()?.model).toBe('haiku')
+  })
+
+  it('모르는 agent는 받지 않는다', () => {
+    expect(() => settings5.setDelegationModel({ agentKind: 'gpt' as never, model: 'x', effort: null }))
+      .toThrow('알 수 없는 agent입니다')
+  })
+
+  it('null을 넘기면 지운다 — effort까지', () => {
+    settings5.setDelegationModel({ agentKind: 'opencode', model: 'a/b', effort: 'high' })
+
+    expect(settings5.setDelegationModel(null)).toBeNull()
+    // 다시 정하면 지난 effort가 되살아나지 않는다
+    expect(settings5.setDelegationModel({ agentKind: 'opencode', model: 'a/b', effort: null })?.effort).toBeNull()
+  })
+
+  it('앞 설정을 바꾸면 덮는다 — 부분 갱신이 아니다', () => {
+    settings5.setDelegationModel({ agentKind: 'opencode', model: 'a/b', effort: 'high' })
+
+    expect(settings5.setDelegationModel({ agentKind: 'claude-code', model: 'haiku', effort: null }))
+      .toEqual({ agentKind: 'claude-code', model: 'haiku', effort: null })
+  })
+})

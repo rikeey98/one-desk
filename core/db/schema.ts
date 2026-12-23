@@ -40,6 +40,11 @@ export const repo = sqliteTable('repo', {
    * CHECK 제약은 두지 않는다(`asset.kind`와 같다). 기본값이 곧 지금 동작이라 백필이 없다.
    */
   agentEnv: text('agent_env').$type<AgentEnv>().notNull().default('host'),
+  /**
+   * 맡긴 이슈의 worktree를 만든 직후 그 폴더에서 돌리는 명령 한 줄 (`docs/sdlc/delegated-issues/` spec FR-6·FR-15). null이면 없다.
+   * **사람이 repo 탭에서 친 값만 들어온다** — 사람 없이 실행되는 명령이다(NFR-4).
+   */
+  setupCommand: text('setup_command'),
   createdAt: integer('created_at').notNull().default(nowMs())
 }, (t) => [index('repo_workspace_idx').on(t.workspaceId)])
 
@@ -337,3 +342,66 @@ export const scheduleFire = sqliteTable('schedule_fire', {
   // run이 끝날 때 그 run을 낸 기록을 찾는다 (FR-20)
   index('schedule_fire_run_idx').on(t.runId)
 ])
+
+/**
+ * 맡긴 이슈의 git worktree (`docs/sdlc/delegated-issues/` spec FR-2). **폴더를 치운 뒤에도 행은 남는다** — 그 대화의 `cwd`가 영영 이
+ * 경로라, 남아야 닫은 뒤에도 도크·인박스가 그 대화를 그 repo로 부른다. `issue_id`에 외래키가 없는 것도 같은 이유다(이슈가 지워져도
+ * 경로의 기록은 남는다). `path`는 만든 때의 것 그대로다.
+ */
+export const worktree = sqliteTable('worktree', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull()
+    .references(() => workspace.id, { onDelete: 'cascade' }),
+  repoId: text('repo_id').notNull()
+    .references(() => repo.id, { onDelete: 'cascade' }),
+  issueId: text('issue_id').notNull(),
+  path: text('path').notNull(),
+  branch: text('branch').notNull(),
+  baseCommit: text('base_commit').notNull(),
+  createdAt: integer('created_at').notNull(),
+  /** 폴더를 치운 때. null이면 살아 있다 */
+  removedAt: integer('removed_at')
+}, (t) => [
+  index('worktree_repo_idx').on(t.repoId),
+  index('worktree_issue_idx').on(t.issueId),
+  uniqueIndex('worktree_path_idx').on(t.path)
+])
+
+/**
+ * 맡김 한 건 (spec FR-1·FR-3). 맡길 때 생기고 닫거나 거두면 지워진다. 한 이슈에 하나다. `conversation_id`는 기록일 뿐이라 외래키가
+ * 없다(`schedule.conversation_id`와 같은 판단).
+ */
+export const delegation = sqliteTable('delegation', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull()
+    .references(() => workspace.id, { onDelete: 'cascade' }),
+  issueId: text('issue_id').notNull()
+    .references(() => issue.id, { onDelete: 'cascade' }),
+  stage: text('stage').$type<'queued' | 'preparing' | 'started' | 'blocked'>().notNull(),
+  conversationId: text('conversation_id'),
+  worktreeId: text('worktree_id').references(() => worktree.id, { onDelete: 'set null' }),
+  blockedKind: text('blocked_kind').$type<'ineligible' | 'setup'>(),
+  message: text('message'),
+  /** 첫 턴의 결과로 연속 실패를 판정한 때 (FR-31). **한 맡김은 한 번만 센다** — 끝난 run의 후속 갱신도 끝난 run으로 온다 */
+  judgedAt: integer('judged_at'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull()
+}, (t) => [
+  uniqueIndex('delegation_issue_idx').on(t.issueId),
+  index('delegation_workspace_stage_idx').on(t.workspaceId, t.stage),
+  index('delegation_conversation_idx').on(t.conversationId)
+])
+
+/**
+ * workspace마다의 자동 꺼내기 (spec FR-5). 행이 없으면 꺼짐 + 편집 허용이다. **사람이 쓰는 칸(`enabled`·`permission`)과 디스패처가
+ * 쓰는 칸(`disabled_reason`·`consecutive_failures`)은 서로를 덮지 않는다** — workspace 표의 컬럼으로 두지 않은 까닭이다.
+ */
+export const delegationPolicy = sqliteTable('delegation_policy', {
+  workspaceId: text('workspace_id').primaryKey()
+    .references(() => workspace.id, { onDelete: 'cascade' }),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+  permission: text('permission').$type<'edit' | 'full'>().notNull().default('edit'),
+  disabledReason: text('disabled_reason').$type<'failures'>(),
+  consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+  updatedAt: integer('updated_at').notNull()
+})

@@ -8,6 +8,7 @@ import type { WorkspaceRepository } from './db/repositories/workspace'
 import type { ProposalRepository } from './db/repositories/proposal'
 import type { DrawingRepository } from './db/repositories/drawing'
 import type { ScheduleRepository } from './db/repositories/schedule'
+import type { DelegationRepository } from './db/repositories/delegation'
 
 /**
  * 쓰기마다 바뀜 알림을 내는 저장소 래퍼 (docs/sdlc/item-windows/ spec FR-17).
@@ -282,6 +283,50 @@ export function notifyingSchedules(repo: ScheduleRepository, notify: Notify): Sc
       const recorded = repo.recordFire(fire)
       announce(of(fire.scheduleId))
       return recorded
+    }
+  }
+}
+
+/**
+ * 맡긴 이슈 (`docs/sdlc/delegated-issues/` spec FR-7). 맡김의 단계·정책이 바뀌면 알린다 — 이슈 상세의 띠, 목록 줄의 표식, 홈의 맡긴 일,
+ * 인박스 카드의 띠가 다시 읽는다. `markJudged`·`setWorktree`는 늘 단계 쓰기와 함께 오므로 따로 알리지 않는다.
+ */
+export function notifyingDelegations(repo: DelegationRepository, notify: Notify): DelegationRepository {
+  const announce = (workspaceId: string | null | undefined) => {
+    if (workspaceId) notify({ workspaceId, kind: 'delegation' })
+  }
+  return {
+    ...repo,
+    create(input, now) {
+      const made = repo.create(input, now)
+      announce(made.workspaceId)
+      return made
+    },
+    setStage(id, patch, now) {
+      const changed = repo.setStage(id, patch, now)
+      announce(changed.workspaceId)
+      return changed
+    },
+    remove(id) {
+      const workspaceId = repo.get(id)?.workspaceId
+      repo.remove(id)
+      announce(workspaceId)
+    },
+    requeuePreparing(now) {
+      const moved = repo.requeuePreparing(now)
+      for (const workspaceId of new Set(moved.map((d) => d.workspaceId))) announce(workspaceId)
+      return moved
+    },
+    setPolicy(workspaceId, input, now) {
+      const saved = repo.setPolicy(workspaceId, input, now)
+      announce(workspaceId)
+      return saved
+    },
+    recordResult(workspaceId, result, now) {
+      const out = repo.recordResult(workspaceId, result, now)
+      // 횟수만 바뀐 것은 화면에 없다 — 저절로 꺼진 것만 알린다
+      if (out.disabled) announce(workspaceId)
+      return out
     }
   }
 }

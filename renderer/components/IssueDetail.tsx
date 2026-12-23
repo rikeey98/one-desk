@@ -8,13 +8,15 @@ import { BodyField } from './BodyField'
 import { RepoTags } from './RepoTags'
 import { DetailStamp } from './CopyButton'
 import { IssueConversationButtons } from './IssueConversationButtons'
+import { DelegationStrip } from './DelegationStrip'
+import { useDelegationEnd } from '../hooks/useDelegations'
 import type { Conversation } from '../conversation'
 import {
   PRIORITY_ORDER, SOURCE_ORDER, KIND_ORDER,
   PRIORITY_LABELS, SOURCE_LABELS, KIND_LABELS
 } from '../issueAxes'
 import type {
-  Issue, IssueStatus, IssueSource, IssueKind, IssuePriority, Repo
+  DelegationView, Issue, IssueStatus, IssueSource, IssueKind, IssuePriority, Repo
 } from '@shared/models'
 
 /**
@@ -55,8 +57,15 @@ function AxisSelect<T extends string>({ label, value, order, labels, onPick }: {
   )
 }
 
-export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose, conversations }: {
+export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose, conversations, delegation, onOpenDelegated }: {
   issue: Issue
+  /**
+   * 이 이슈의 맡김 (`docs/sdlc/delegated-issues/` FR-36). 없으면 null이고 `이 이슈 맡기기`가 선다. **필수다** — 선택이면
+   * 패널이 한 줄을 빠뜨려도 조용히 컴파일되고 맡긴 이슈의 띠가 사라진다.
+   */
+  delegation: DelegationView | null
+  /** 맡긴 대화를 도크에서 연다. 패널 창에는 도크가 없어 넘기지 않는다 */
+  onOpenDelegated?: (conversationId: string) => void
   /** 이 workspace의 repo 전부. 붙일 후보다. */
   repos: Repo[]
   /** 목록을 다시 읽게 한다 */
@@ -90,6 +99,12 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
   // 통째로 다시 마운트하므로 여기서 issue를 다시 볼 일이 없다 — 오히려 목록이 갱신될
   // 때마다 버퍼를 초기화하면 타이핑 중에 글자가 되돌아간다.
   const expected = useRef(issue.updatedAt)
+  // 마지막으로 저장된 글과 지금 화면의 글 — 둘이 같으면 치고 있는 것이 없다. 밖에서 바뀐 것을 받아들여도 되는지를 이것으로 본다.
+  const savedText = useRef({ title: issue.title, body: issue.body })
+  const liveText = useRef({ title, body })
+  liveText.current = { title, body }
+  /** 닫기가 치우다 남긴 빈 폴더 — 닫기는 성공이다. 저장하지 않는다: 상세를 떠나면 사라진다 (delegated-issues §5) */
+  const [leftover, setLeftover] = useState<string | null>(null)
 
   /**
    * 사람이 이 이슈를 열었다는 기록. **마운트 때 한 번만이다.**
@@ -122,8 +137,73 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
     })
     if (!result.ok) { showConflict(result.current); return false }
     expected.current = result.issue.updatedAt
+    if (patch.title !== undefined) savedText.current.title = patch.title
+    if (patch.body !== undefined) savedText.current.body = patch.body
     onChanged()
     return true
+  }
+
+  /** 화면의 버퍼를 통째로 그 이슈로 맞춘다 — 충돌 배너의 "다시 불러오기"와, 앱이 밖에서 고친 것을 받아들일 때 */
+  function adopt(next: Issue) {
+    setTitle(next.title)
+    setBody(next.body)
+    setStatus(next.status)
+    setSource(next.source)
+    setKind(next.kind)
+    setPriority(next.priority)
+    setRepoIds(next.repoIds)
+    expected.current = next.updatedAt
+    savedText.current = { title: next.title, body: next.body }
+  }
+
+  /**
+   * **앱이** 이 이슈를 고쳤다 — 맡긴 이슈를 꺼내며 `진행 중`으로, 닫으며 `완료`로 (delegated-issues FR-27·FR-23). 그대로 두면
+   * 이 화면의 기대값만 낡아, 사람이 다음에 본문을 고칠 때 제 손으로 맡긴 일이 유령 충돌 배너로 돌아온다.
+   *
+   * **치고 있는 글이 없을 때만 받아들인다.** 치는 중이면 손대지 않는다 — 그때는 평소처럼 충돌 배너가 판단을 맡는다.
+   * agent나 다른 창이 고친 것에는 쓰지 않는다: 그쪽은 사람이 모르는 변경이라 배너가 맞다.
+   */
+  async function adoptAppWrite() {
+    const idle = () => conflictRef.current === null
+      && liveText.current.title === savedText.current.title && liveText.current.body === savedText.current.body
+    if (!idle()) return
+    try {
+      const fresh = (await client.issues.list({ workspaceId: issue.workspaceId })).find((i) => i.id === issue.id)
+      if (!fresh || fresh.updatedAt <= expected.current || !idle()) return
+      adopt(fresh)
+    } catch {
+      // 못 읽었으면 그대로 둔다 — 다음 저장이 충돌로 알린다
+    }
+  }
+
+  const ender = useDelegationEnd(issue.id, (result, complete) => {
+    setLeftover(result.leftover)
+    if (complete) void adoptAppWrite()
+    onChanged()
+  })
+
+  // 맡김의 단계가 바뀌었다 — 디스패처가 그 사이 이슈를 `진행 중`으로 바꿨을 수 있다
+  const phase = delegation?.phase ?? null
+  const lastPhase = useRef(phase)
+  useEffect(() => {
+    if (lastPhase.current === phase) return
+    lastPhase.current = phase
+    void adoptAppWrite()
+  }, [phase])
+
+  /** 맡긴다. 치던 글을 먼저 저장한다 — core는 저장된 본문으로 "맡길 수 있는가"를 본다 */
+  function delegate() {
+    setError(null)
+    void (async () => {
+      try {
+        await titleSave.flush()
+        await bodySave.flush()
+        if (conflictRef.current) return
+        await client.delegations.create(issue.id)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err))
+      }
+    })()
   }
 
   /**
@@ -136,10 +216,15 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
    * closedAt은 저장소가 status에서 파생한다. 여기서 넘기지 않는다.
    */
   function changeStatus(next: IssueStatus) {
+    const previous = status
     setStatus(next)
     void (async () => {
       try { await persist({ status: next }) }
-      catch (err) { setError(err instanceof Error ? err.message : String(err)) }
+      catch (err) {
+        // 거부된 쓰기다(맡긴 이슈는 이 칸으로 완료하지 못한다) — 칸이 저장되지 않은 값을 보이면 안 된다
+        setStatus(previous)
+        setError(err instanceof Error ? err.message : String(err))
+      }
     })()
   }
 
@@ -224,17 +309,10 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
             // 여기서도 같은 이유로 버린다 (아래 삭제와 대칭).
             bodySave.cancel()
             titleSave.cancel()
-            setTitle(conflict.title)
-            setBody(conflict.body)
-            setStatus(conflict.status)
             // 축 셋도 같이 되돌린다. 안 그러면 사람이 방금 고른 축(예: 급함=긴급)이
             // updateIfUnchanged 실패로 DB에는 반영되지 않았는데도 화면엔 계속 남아,
             // "다시 불러오기"를 눌러도 DB의 실제 값(예: 미지정)과 어긋난 채로 보인다.
-            setSource(conflict.source)
-            setKind(conflict.kind)
-            setPriority(conflict.priority)
-            setRepoIds(conflict.repoIds)
-            expected.current = conflict.updatedAt
+            adopt(conflict)
             showConflict(null)
             onChanged()
           }}
@@ -249,6 +327,7 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
                   source: source ?? undefined, kind: kind ?? undefined, priority: priority ?? undefined
                 })
                 expected.current = saved.updatedAt
+                savedText.current = { title, body }
                 showConflict(null)
                 onChanged()
               } catch (err) {
@@ -269,6 +348,18 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
         onChange={(e) => { setTitle(e.target.value); titleSave.schedule(e.target.value) }}
         onBlur={() => { void titleSave.flush() }}
       />
+      {/* 맡김 띠 — 제목과 속성 줄 사이 (delegated-issues FR-36) */}
+      {delegation && (
+        <DelegationStrip
+          view={delegation}
+          ender={ender}
+          onOpenConversation={onOpenDelegated && delegation.conversationId !== null
+            ? () => { onOpenDelegated(delegation.conversationId!) }
+            : undefined}
+        />
+      )}
+      {!delegation && ender.error && <div role="alert" className="form-error">{ender.error}</div>}
+      {leftover !== null && <div role="status" className="delegation-leftover">빈 폴더가 남았습니다: <span className="path-text">{leftover}</span></div>}
       {/* 상태·축 셋·repo를 한 줄(넘치면 줄바꿈)에 모은다 — 세로로 쌓으면 본문이
           그만큼 밀려 내려가 정작 읽고 쓰는 칸이 작아진다. */}
       <div className="detail-meta">
@@ -306,6 +397,17 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
           onStart={conversations.start}
         />
       )}
+      {/* 맡기기와 거두기는 같은 자리다 — 한 이슈에 맡김은 하나뿐이다 */}
+      {delegation
+        ? (
+            <button
+              type="button" className="detail-delegate" disabled={ender.busy || ender.pending !== null}
+              onClick={() => { void ender.end(false) }}
+            >
+              맡김 거두기
+            </button>
+          )
+        : <button type="button" className="detail-delegate" onClick={delegate}>이 이슈 맡기기</button>}
       </div>
       <BodyField
         value={body}

@@ -1,25 +1,45 @@
 import { randomUUID } from 'node:crypto'
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, inArray } from 'drizzle-orm'
 import type { Database } from '../open'
-import { repo } from '../schema'
+import { repo, worktree } from '../schema'
 import { NotFoundError } from '../../errors'
 import { moveAssetPathPrefix } from './asset'
 import type { Repo, CreateRepoInput, UpdateRepoInput } from '@shared/models'
 
+type RepoRow = typeof repo.$inferSelect
+
+/** 준비 명령의 상한 (`docs/sdlc/delegated-issues/` spec FR-34) */
+export const SETUP_COMMAND_MAX = 1_000
+
 export function createRepoRepository(db: Database) {
+  /**
+   * 행에 그 repo의 worktree 경로를 붙인다 (spec FR-6·FR-9) — 치운 것도. 목록은 repo id로 **한 번** 읽어 묶는다(repo마다 읽지 않는다).
+   */
+  function hydrate(rows: RepoRow[]): Repo[] {
+    if (rows.length === 0) return []
+    const paths = new Map<string, string[]>()
+    const found = db.select({ repoId: worktree.repoId, path: worktree.path }).from(worktree)
+      .where(inArray(worktree.repoId, rows.map((r) => r.id)))
+      .orderBy(asc(worktree.createdAt))
+      .all()
+    for (const w of found) paths.set(w.repoId, [...(paths.get(w.repoId) ?? []), w.path])
+    return rows.map((r) => ({ ...r, worktreePaths: paths.get(r.id) ?? [] }))
+  }
+  const one = (row: RepoRow): Repo => hydrate([row])[0]!
+
   return {
     list(workspaceId: string): Repo[] {
-      return db.select().from(repo)
+      return hydrate(db.select().from(repo)
         .where(eq(repo.workspaceId, workspaceId))
         .orderBy(asc(repo.sortOrder), asc(repo.name))
-        .all()
+        .all())
     },
 
     /** 메인 프로세스가 id만 들고 경로를 찾을 때 쓴다 (VS Code로 열기). */
     get(id: string): Repo {
       const row = db.select().from(repo).where(eq(repo.id, id)).get()
       if (!row) throw new NotFoundError(`repo를 찾을 수 없습니다: ${id}`)
-      return row
+      return one(row)
     },
 
     create(input: CreateRepoInput): Repo {
@@ -33,7 +53,7 @@ export function createRepoRepository(db: Database) {
         createdAt: Date.now()
       }).returning().all()
       if (!row) throw new Error('repo 생성에 실패했습니다')
-      return row
+      return one(row)
     },
 
     /**
@@ -51,7 +71,7 @@ export function createRepoRepository(db: Database) {
         .returning()
         .all()
       if (!row) throw new NotFoundError(`repo를 찾을 수 없습니다: ${id}`)
-      return row
+      return one(row)
     },
 
     /**
@@ -63,7 +83,7 @@ export function createRepoRepository(db: Database) {
      * 여기서 보지 않는다 — 파일시스템은 core 표면의 몫이다.
      */
     update(id: string, patch: Omit<UpdateRepoInput, 'id'>): Repo {
-      const set: Partial<Pick<Repo, 'name' | 'path' | 'description' | 'agentEnv'>> = {}
+      const set: Partial<Pick<Repo, 'name' | 'path' | 'description' | 'agentEnv' | 'setupCommand'>> = {}
       if (patch.name !== undefined) {
         const trimmed = patch.name.trim()
         if (trimmed === '') throw new Error('이름은 비울 수 없습니다.')
@@ -77,8 +97,15 @@ export function createRepoRepository(db: Database) {
       if (patch.description !== undefined) set.description = patch.description
       // 경로 모양·플랫폼 검증은 core 표면(`repos.update`)의 몫이다 — 저장소는 파일시스템도 OS도 모른다.
       if (patch.agentEnv !== undefined) set.agentEnv = patch.agentEnv
+      if (patch.setupCommand !== undefined) {
+        const command = (patch.setupCommand ?? '').trim()
+        // 한 줄이다 — 셸에 그대로 넘기는 값이라 줄바꿈은 둘째 명령이 된다
+        if (/[\r\n]/.test(command)) throw new Error('준비 명령은 한 줄이어야 합니다.')
+        if (command.length > SETUP_COMMAND_MAX) throw new Error(`준비 명령은 ${SETUP_COMMAND_MAX}자까지입니다.`)
+        set.setupCommand = command === '' ? null : command
+      }
 
-      return db.transaction((tx) => {
+      return one(db.transaction((tx) => {
         const current = tx.select().from(repo).where(eq(repo.id, id)).get()
         if (!current) throw new NotFoundError(`repo를 찾을 수 없습니다: ${id}`)
 
@@ -92,7 +119,7 @@ export function createRepoRepository(db: Database) {
         const [row] = tx.update(repo).set(set).where(eq(repo.id, id)).returning().all()
         if (!row) throw new NotFoundError(`repo를 찾을 수 없습니다: ${id}`)
         return row
-      })
+      }))
     },
 
     remove(id: string): void {

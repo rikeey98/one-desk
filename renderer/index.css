@@ -1923,3 +1923,60 @@ button.report-flow-line:hover { background: var(--bg-muted); }
   .schedule-body { flex-direction: column; }
   .schedule-list { flex: 0 0 auto; max-height: 40%; border-right: 0; border-bottom: 1px solid var(--border); }
 }
+
+/* ── 맡긴 이슈 (docs/sdlc/delegated-issues/ §5) ─────────────────────────────
+   띠는 한 줄이다 — 이슈 상세의 제목 아래와 인박스 카드의 단추 줄 위에 같은 모양으로 선다. 단계의 색은 왼쪽 굵은 선 하나뿐이고
+   글자는 늘 --text 계열이다(단계마다 바탕을 칠하면 상세의 위쪽이 경고판이 된다). */
+.delegation-strip { margin: 8px 0; padding: 7px 10px; border: 1px solid var(--border); border-left: 3px solid var(--neutral); border-radius: 6px; background: var(--bg-panel); font-size: .75rem; }
+.delegation-strip.delegation-running, .delegation-strip.delegation-preparing { border-left-color: var(--status-running); }
+.delegation-strip.delegation-needs-answer { border-left-color: var(--warn); }
+.delegation-strip.delegation-review { border-left-color: var(--success); }
+.delegation-strip.delegation-blocked { border-left-color: var(--danger); }
+.delegation-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.delegation-label { font-weight: 700; color: var(--text); }
+.delegation-phase { padding: 1px 8px; border-radius: 99px; background: var(--bg-muted); color: var(--text); font-weight: 600; white-space: nowrap; }
+.delegation-note { color: var(--text-muted); }
+.delegation-changes { font-family: var(--font-mono); font-size: .6875rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.delegation-reason { min-width: 0; color: var(--danger-text); overflow-wrap: anywhere; }
+.delegation-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.delegation-actions:empty { display: none; }
+.strip-action { border: 1px solid var(--border-strong); border-radius: 5px; background: var(--bg); color: var(--text); cursor: pointer; font: inherit; font-size: .6875rem; padding: 3px 9px; white-space: nowrap; }
+.strip-action:hover:not(:disabled) { background: var(--bg-hover); }
+.strip-action:disabled { color: var(--text-muted); cursor: default; }
+.strip-action.strip-primary { background: var(--accent); border-color: var(--accent-strong); color: var(--on-accent); font-weight: 600; }
+.strip-action.strip-primary:hover:not(:disabled) { background: var(--accent-strong); }
+.strip-action.strip-primary:disabled { background: var(--bg-muted); border-color: var(--border-strong); color: var(--text-muted); }
+.strip-action.strip-danger { border-color: var(--danger-border); color: var(--danger-text); }
+.delegation-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border); }
+.delegation-warning { flex: 1 1 220px; color: var(--warn-text); }
+.delegation-output { margin-top: 6px; }
+.delegation-output summary { cursor: pointer; color: var(--text-secondary); }
+.delegation-output pre { margin: 6px 0 0; padding: 8px; max-height: 220px; overflow: auto; border-radius: 5px; background: var(--bg-muted); font-family: var(--font-mono); font-size: .6875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.delegation-strip > .form-error { margin-top: 6px; }
+.delegation-leftover { margin: 6px 0; font-size: .75rem; color: var(--text-muted); overflow-wrap: anywhere; }
+/* 인박스 카드 안의 띠는 카드 바탕 위에 선다 */
+.inbox-item > .delegation-strip { margin: 8px 0 0; background: var(--bg); }
+
+/* 맡기기·거두기 — 속성 줄의 끝. 대화 알약(.issue-conv-more)과 같은 무게의 조용한 단추다 */
+.detail-delegate { display: inline-flex; align-items: center; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: 99px; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: .75rem; white-space: nowrap; }
+.detail-delegate:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.detail-delegate:disabled { color: var(--text-muted); cursor: default; }
+
+/* 목록 줄의 맡김 표식 — 둘째 줄에서는 글자뿐이라(.item-main > .item-meta의 덮어쓰기) 색으로만 갈린다 */
+.axis-chip-delegated { border-color: var(--accent-border-soft); background: var(--accent-bg); color: var(--accent-text); }
+.item-main > .item-meta > .axis-chip-delegated { color: var(--accent-text); font-weight: 600; }
+
+/* 홈의 맡긴 일 한 줄 */
+.home-delegations .home-card-head { margin-bottom: 0; flex-wrap: wrap; }
+.home-delegation-counts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: .75rem; color: var(--text-secondary); }
+.home-delegation-count { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.home-delegation-notes { margin: 8px 0 0; padding: 0; list-style: none; font-size: .75rem; color: var(--warn-text); }
+.home-delegation-notes li + li { margin-top: 2px; }
+
+/* 코드 칸 머리 위의 안내 — 이 대화는 worktree에서 돈다 */
+.code-worktree-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--warn-bg); color: var(--warn-text); font-size: .6875rem; }
+.code-worktree-note button { margin-left: auto; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--bg); color: var(--text); cursor: pointer; font: inherit; padding: 2px 8px; white-space: nowrap; }
+
+/* 설정의 체크 한 줄 */
+.settings-check { display: flex; align-items: center; gap: 7px; margin: 4px 0 12px; font-size: .8125rem; color: var(--text); cursor: pointer; }
+.settings-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
