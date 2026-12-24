@@ -7,13 +7,16 @@ import type { AgentAdapter, PreflightResult } from '../runner/types'
 import type { AgentSession, SessionDeps, TurnSink } from '../runner/session/types'
 import { HOST_ENV, type ProcessEnvSpec } from '../wsl/env'
 import { SUMMARY_RULES } from './prompt'
+import type { SummaryTarget } from './target'
 
 const TIMEOUT_MS = 120_000
 
 export interface SummaryRequest {
-  agentKind: AgentKind
+  /** 누가 어느 모델로 쓰나 — 대화를 한 agent가 아닐 수 있다 (FR-19, `summaryTargetOf`) */
+  target: SummaryTarget
+  /** 그 대화의 workspace — 실행 파일을 여기 기준으로 찾는다(workspace 예외 → 앱 기본값 → PATH) */
   workspaceId: string
-  /** 대화의 작업 디렉토리 — 실행 파일과 실행 환경을 정할 때만 쓴다. 요약은 거기서 돌지 않는다(FR-10) */
+  /** 대화의 작업 디렉토리 — claude의 실행 환경(WSL)을 정할 때만 쓴다. 요약은 거기서 돌지 않는다(FR-10) */
   cwd: string
   material: string
 }
@@ -33,8 +36,6 @@ export interface SummaryAskerDeps {
   sessionDeps: SessionDeps
   /** 요약이 도는 빈 폴더 */
   emptyDir: string
-  claudeModel: () => string
-  opencodeModel: (workspaceId: string) => string | null
 }
 
 function claudeArgs(model: string): string[] {
@@ -65,10 +66,10 @@ export function createSummaryAsker(deps: SummaryAskerDeps): SummaryAsker {
   const live = new Set<AgentSession>()
   let stopped = false
 
-  async function askClaude(executable: string, env: ProcessEnvSpec, material: string): Promise<string> {
+  async function askClaude(executable: string, env: ProcessEnvSpec, model: string, material: string): Promise<string> {
     const out = await deps.runCliIn(env)({
       executable,
-      args: claudeArgs(deps.claudeModel()),
+      args: claudeArgs(model),
       stdin: material,
       cwd: env.kind === 'wsl' ? wslUncOf(env.distro, '/tmp') : deps.emptyDir,
       timeoutMs: TIMEOUT_MS
@@ -80,8 +81,7 @@ export function createSummaryAsker(deps: SummaryAskerDeps): SummaryAsker {
     )
   }
 
-  async function askOpencode(executable: string, pre: PreflightResult, request: SummaryRequest): Promise<string> {
-    const model = deps.opencodeModel(request.workspaceId)
+  async function askOpencode(executable: string, pre: PreflightResult, model: string | null, material: string): Promise<string> {
     const id = randomUUID()
     const session = await deps.opencode.openSession({
       conversationId: `summary-${id}`, instanceId: id, agentKind: 'opencode', executable,
@@ -110,7 +110,7 @@ export function createSummaryAsker(deps: SummaryAskerDeps): SummaryAsker {
     const timer = setTimeout(() => { timedOut = true; session.dispose('kill') }, TIMEOUT_MS)
     try {
       const end = await session.runTurn(
-        { runId: id, prompt: `${SUMMARY_RULES}\n\n${request.material}`, model, effort: null }, sink
+        { runId: id, prompt: `${SUMMARY_RULES}\n\n${material}`, model, effort: null }, sink
       )
       if (timedOut) throw new Error(`${TIMEOUT_MS / 1000}초 안에 끝나지 않았습니다`)
       if (end.kind === 'died' || end.status === 'failed' || failed || text === null) {
@@ -125,12 +125,16 @@ export function createSummaryAsker(deps: SummaryAskerDeps): SummaryAsker {
 
   return {
     async ask(request) {
-      const pre = await deps.preflight(request.agentKind, request.workspaceId, request.cwd)
+      const { target } = request
+      // OpenCode의 요약은 늘 Windows의 빈 폴더에서 돈다 — 대화의 작업 디렉토리로 물으면 WSL repo의 대화가
+      // "WSL repo에서는 OpenCode를 아직 쓸 수 없습니다"에 막힌다. 요약은 repo에서 돌지 않는다 (FR-20)
+      const place = target.agentKind === 'opencode' ? deps.emptyDir : request.cwd
+      const pre = await deps.preflight(target.agentKind, request.workspaceId, place)
       if (!pre.ok || !pre.executable) throw new Error(pre.reason ?? '실행 파일을 찾을 수 없습니다')
       mkdirSync(deps.emptyDir, { recursive: true })
-      return request.agentKind === 'opencode'
-        ? askOpencode(pre.executable, pre, request)
-        : askClaude(pre.executable, deps.envOfCwd(request.workspaceId, request.cwd), request.material)
+      return target.agentKind === 'opencode'
+        ? askOpencode(pre.executable, pre, target.model, request.material)
+        : askClaude(pre.executable, deps.envOfCwd(request.workspaceId, request.cwd), target.model, request.material)
     },
     stop() {
       stopped = true

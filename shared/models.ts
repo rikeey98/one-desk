@@ -401,6 +401,19 @@ export const SESSION_IDLE_MAX_MINUTES = 120
 /** 인박스의 AI 요약을 쓰는 Claude 모델의 기본값 (docs/sdlc/inbox-summary/ FR-12) */
 export const DEFAULT_SUMMARY_MODEL = 'haiku'
 
+/** 인박스의 AI 요약을 누가 쓰나 (docs/sdlc/inbox-summary/ FR-17). `same`은 그 대화를 한 agent다 */
+export type SummaryAgent = 'same' | AgentKind
+export const SUMMARY_AGENTS: readonly SummaryAgent[] = ['same', 'claude-code', 'opencode']
+
+/** 인박스 요약의 설정 — 앱 전체에 하나다 (FR-17·18). 저장은 셋을 함께 받는다 */
+export interface SummarySettings {
+  agent: SummaryAgent
+  /** 앱 탭의 `요약 모델`과 같은 값. 비어 있지 않다 — 정하지 않았으면 기본값이다 */
+  claudeModel: string
+  /** OpenCode로 고른 동안에만 쓴다. 비었으면 그 대화가 속한 workspace의 OpenCode 기본 모델이다 */
+  opencodeModel: string
+}
+
 /** 정보 탭의 "폴더 열기"가 열 수 있는 대상. 경로가 아니라 이름이다 (spec NFR-3) */
 export type RevealTarget = 'data' | 'logs'
 

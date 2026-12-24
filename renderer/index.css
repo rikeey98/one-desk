@@ -500,6 +500,14 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .inbox-summary dd { flex: 1; min-width: 0; max-width: 75ch; margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .inbox-summary-note { margin-top: 4px; font-size: .6875rem; color: var(--text-muted); }
 .inbox-summary-note.inbox-stale { color: var(--warn-text); }
+/* 요약에 쓸 agent와 모델 (docs/sdlc/inbox-summary/ FR-17·18). 도구 줄의 다른 칸과 같은 높이·글자 크기다.
+   모델 칸은 ModelField가 그리는 label(.settings-field)이라 두 클래스로 설정 화면의 규칙을 이긴다. */
+.inbox-summary-picker { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.inbox-summary-picker select, .inbox-summary-picker .settings-field input { height: 26px; margin: 0; padding: 0 8px; border: 1px solid var(--border-control); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: .75rem; font-weight: 400; }
+.inbox-summary-model { display: inline-flex; }
+.inbox-summary-picker .settings-field { display: inline-flex; flex-direction: row; margin: 0; max-width: none; }
+.inbox-summary-picker .settings-field input { width: 14em; }
+.inbox-summary-warning { font-size: .6875rem; color: var(--warn-text); }
 .inbox-summarize-all { border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text); cursor: pointer; font: inherit; font-size: .6875rem; padding: 3px 9px; }
 
 .inbox-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

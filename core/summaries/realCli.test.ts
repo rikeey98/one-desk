@@ -11,6 +11,7 @@ import { HOST_ENV } from '../wsl/env'
 import { killGroup, killGroupSync } from '../wsl/kill'
 import { createSummaryAsker } from './ask'
 import { cleanSummary, summaryMaterial } from './prompt'
+import type { SummaryTarget } from './target'
 
 /**
  * 진짜 CLI로 요약 한 번 — `ONE_DESK_REAL_CLI=1 pnpm test core/summaries/realCli`. 모델을 실제로 부른다.
@@ -35,14 +36,15 @@ async function summarize(agentKind: AgentKind): Promise<string> {
     runCliIn,
     opencode: opencodeAdapter,
     sessionDeps: { onError: console.error, killGroup, killGroupSync },
-    emptyDir,
-    claudeModel: () => 'haiku',
-    opencodeModel: () => opencodeModel
+    emptyDir
   })
   const material = summaryMaterial(turns)
   const startedAt = Date.now()
   try {
-    const text = cleanSummary(await asker.ask({ agentKind, workspaceId: 'w', cwd: emptyDir, material })) ?? ''
+    const target: SummaryTarget = agentKind === 'opencode'
+      ? { agentKind, model: opencodeModel ?? null }
+      : { agentKind, model: 'haiku' }
+    const text = cleanSummary(await asker.ask({ target, workspaceId: 'w', cwd: emptyDir, material })) ?? ''
     console.log(`${agentKind}: 자료 ${material.length}자, ${((Date.now() - startedAt) / 1000).toFixed(1)}초\n${text}`)
     return text
   } finally {

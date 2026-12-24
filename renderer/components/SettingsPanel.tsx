@@ -1075,8 +1075,9 @@ export function SettingsPanel({
                 <h3>인박스 AI 요약</h3>
                 {summaryModelError && <div role="alert" className="form-error">{summaryModelError}</div>}
                 <p className="settings-hint">
-                  Claude Code 대화를 요약할 때 쓰는 모델입니다. 비우면 haiku를 씁니다. OpenCode 대화는 그 워크스페이스의
-                  OpenCode 기본 모델로 요약합니다. 요약은 인박스에서 버튼을 누를 때만 씁니다.
+                  Claude Code로 요약할 때 쓰는 모델입니다. 비우면 haiku를 씁니다. OpenCode 대화는 그 워크스페이스의
+                  OpenCode 기본 모델로 요약합니다. 요약은 인박스에서 버튼을 누를 때만 씁니다. 모든 대화를 한 agent로
+                  요약하려면 인박스의 AI 요약 보기에서 요약 agent를 고르세요.
                 </p>
                 {summaryModel !== null && (
                   <>

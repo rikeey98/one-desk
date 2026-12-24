@@ -235,3 +235,38 @@ describe('SettingRepository — 맡긴 이슈의 모델 (docs/sdlc/delegated-iss
       .toEqual({ agentKind: 'claude-code', model: 'haiku', effort: null })
   })
 })
+
+describe('SettingRepository — 인박스 요약의 agent와 모델 (docs/sdlc/inbox-summary/ FR-17·18)', () => {
+  let db6: Database
+  let settings6: ReturnType<typeof createSettingRepository>
+
+  beforeEach(() => {
+    db6 = makeTestDb()
+    settings6 = createSettingRepository(db6, HOME)
+  })
+
+  it('정하지 않았으면 대화의 agent 그대로이고 claude는 기본 모델이다', () => {
+    expect(settings6.summarySettings()).toEqual({ agent: 'same', claudeModel: 'haiku', opencodeModel: '' })
+  })
+
+  it('셋을 한 번에 쓰고 다듬어 읽는다 — 새 저장소에서도 읽힌다', () => {
+    expect(settings6.setSummarySettings({ agent: 'opencode', claudeModel: ' sonnet ', opencodeModel: '  inhouse/free ' }))
+      .toEqual({ agent: 'opencode', claudeModel: 'sonnet', opencodeModel: 'inhouse/free' })
+    expect(createSettingRepository(db6, HOME).summarySettings())
+      .toEqual({ agent: 'opencode', claudeModel: 'sonnet', opencodeModel: 'inhouse/free' })
+  })
+
+  it('claude 모델은 앱 탭의 "요약 모델"과 같은 값이다 — 어느 쪽에서 써도 다른 쪽이 읽는다', () => {
+    settings6.setSummaryModel('opus')
+    expect(settings6.summarySettings().claudeModel).toBe('opus')
+    settings6.setSummarySettings({ agent: 'same', claudeModel: '', opencodeModel: '' })
+    expect(settings6.summaryModel()).toBe('haiku')
+  })
+
+  it('모르는 agent는 쓰지 못하고, 저장된 값이 망가졌으면 대화의 agent 그대로로 읽는다', () => {
+    expect(() => settings6.setSummarySettings({ agent: 'gemini' as never, claudeModel: 'haiku', opencodeModel: '' }))
+      .toThrow('알 수 없는 요약 agent입니다')
+    db6.insert(appSetting).values({ key: 'summary.agent', value: 'gemini' }).run()
+    expect(settings6.summarySettings().agent).toBe('same')
+  })
+})

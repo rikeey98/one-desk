@@ -6,6 +6,7 @@ import { createWorkspaceRepository } from '../db/repositories/workspace'
 import type { Database } from '../db/open'
 import type { SummaryRequest } from './ask'
 import { createSummaryService } from './service'
+import type { SummaryTarget } from './target'
 
 describe('대화 요약 서비스 (docs/sdlc/inbox-summary/)', () => {
   let db: Database
@@ -14,12 +15,14 @@ describe('대화 요약 서비스 (docs/sdlc/inbox-summary/)', () => {
   let asked: Array<SummaryRequest & { resolve: (text: string) => void; reject: (err: Error) => void }>
   let service: ReturnType<typeof createSummaryService>
   const onChange = vi.fn()
+  let targetOf: (turn: { agentKind: string; workspaceId: string }) => SummaryTarget
 
   beforeEach(() => {
     db = makeTestDb()
     ws = createWorkspaceRepository(db).create({ name: 'ws' }).id
     runs = createRunRepository(db)
     asked = []
+    targetOf = () => ({ agentKind: 'claude-code', model: 'haiku' })
     onChange.mockClear()
     service = createSummaryService({
       rows: createSummaryRepository(db),
@@ -28,6 +31,7 @@ describe('대화 요약 서비스 (docs/sdlc/inbox-summary/)', () => {
         ask: (request) => new Promise((resolve, reject) => { asked.push({ ...request, resolve, reject }) }),
         stop: vi.fn()
       },
+      target: (turn) => targetOf(turn),
       onChange,
       onError: () => {}
     })
@@ -63,6 +67,23 @@ describe('대화 요약 서비스 (docs/sdlc/inbox-summary/)', () => {
     await settle()
     expect(digest(root)).toMatchObject({ summary: { text: '한 일: 고쳤다', newerTurns: 0 }, job: { state: 'idle' } })
     expect(onChange).toHaveBeenCalledTimes(2)
+  })
+
+  it('띄우는 순간의 설정으로 누가 쓸지 정한다 — 마지막 턴의 agent와 workspace를 넘긴다 (FR-19·21)', async () => {
+    const root = turn('첫 지시', '답')
+    const seen: Array<{ agentKind: string; workspaceId: string }> = []
+    targetOf = (t) => { seen.push({ agentKind: t.agentKind, workspaceId: t.workspaceId }); return { agentKind: 'opencode', model: 'inhouse/free' } }
+
+    service.request([root])
+    expect(asked[0]).toMatchObject({ target: { agentKind: 'opencode', model: 'inhouse/free' }, workspaceId: ws, cwd: '/repo' })
+    expect(seen).toEqual([{ agentKind: 'claude-code', workspaceId: ws }])
+
+    // 도는 중에 설정이 바뀌어도 이미 띄운 요약은 그대로다
+    targetOf = () => ({ agentKind: 'claude-code', model: 'sonnet' })
+    asked[0]!.resolve('한 일: 가')
+    await settle()
+    service.request([root])
+    expect(asked[1]!.target).toEqual({ agentKind: 'claude-code', model: 'sonnet' })
   })
 
   it('요약한 뒤 끝난 턴만 센다 — 도는 턴은 아직 할 말이 없다. 다시 요약하면 0이 된다', async () => {

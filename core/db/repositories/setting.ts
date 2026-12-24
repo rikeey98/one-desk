@@ -1,7 +1,10 @@
 import { eq } from 'drizzle-orm'
 import type { Database } from '../open'
 import { appSetting } from '../schema'
-import { DEFAULT_SUMMARY_MODEL, SESSION_IDLE_MAX_MINUTES, type AgentKind, type AgentPaths, type DelegationModel } from '@shared/models'
+import {
+  DEFAULT_SUMMARY_MODEL, SESSION_IDLE_MAX_MINUTES, SUMMARY_AGENTS,
+  type AgentKind, type AgentPaths, type DelegationModel, type SummaryAgent, type SummarySettings
+} from '@shared/models'
 
 /** 동시 실행 상한을 담는 키 */
 export const CONCURRENCY_LIMIT_KEY = 'run.concurrencyLimit'
@@ -48,6 +51,9 @@ export const DEFAULT_SESSION_IDLE_MINUTES = 10
 
 /** 인박스의 AI 요약을 쓰는 Claude 모델 (docs/sdlc/inbox-summary/ FR-12) */
 export const SUMMARY_MODEL_KEY = 'summary.model.claude'
+/** 요약을 누가 쓰나와 OpenCode로 고른 동안의 모델 (docs/sdlc/inbox-summary/ FR-17·18) */
+export const SUMMARY_AGENT_KEY = 'summary.agent'
+export const SUMMARY_MODEL_OPENCODE_KEY = 'summary.model.opencode'
 
 export function isValidIdleMinutes(n: unknown): n is number {
   return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= SESSION_IDLE_MAX_MINUTES
@@ -209,6 +215,30 @@ export function createSettingRepository(db: Database, homeDir: string) {
       db.insert(appSetting).values({ key: SUMMARY_MODEL_KEY, value })
         .onConflictDoUpdate({ target: appSetting.key, set: { value } }).run()
       return this.summaryModel()
+    },
+
+    /** 인박스 요약의 설정 (FR-17·18). 저장된 agent가 망가졌으면 기본값(`same`)이다 — 모르는 값으로 엉뚱한 CLI를 띄우지 않는다 */
+    summarySettings(): SummarySettings {
+      const agent = readPath(SUMMARY_AGENT_KEY)
+      return {
+        agent: SUMMARY_AGENTS.includes(agent as SummaryAgent) ? agent as SummaryAgent : 'same',
+        claudeModel: this.summaryModel(),
+        opencodeModel: readPath(SUMMARY_MODEL_OPENCODE_KEY) ?? ''
+      }
+    },
+
+    /** 셋을 함께 받는다 — 부분 갱신을 받지 않는다. 모델 이름은 검증하지 않는다(`summaryModel`과 같은 이유) */
+    setSummarySettings(value: SummarySettings): SummarySettings {
+      if (!SUMMARY_AGENTS.includes(value.agent)) throw new Error(`알 수 없는 요약 agent입니다: ${String(value.agent)}`)
+      db.transaction((tx) => {
+        for (const [key, raw] of [
+          [SUMMARY_AGENT_KEY, value.agent], [SUMMARY_MODEL_KEY, value.claudeModel], [SUMMARY_MODEL_OPENCODE_KEY, value.opencodeModel]
+        ] as const) {
+          const v = raw.trim()
+          tx.insert(appSetting).values({ key, value: v }).onConflictDoUpdate({ target: appSetting.key, set: { value: v } }).run()
+        }
+      })
+      return this.summarySettings()
     },
 
     /** 터미널 셸 경로(FR-11). 비었으면 null — 기본 셸을 쓴다. 파일이 있는지는 core가 본다(저장소는 파일시스템을 모른다) */

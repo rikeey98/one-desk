@@ -1418,6 +1418,29 @@ describe('core.workspaces.checkAgents', () => {
       })
     }, 30_000)
 
+    it('요약 agent를 OpenCode로 고르면 claude로 한 대화도 OpenCode가 요약한다 — 되돌리면 다시 대화의 agent다 (inbox-summary FR-17·19)', async () => {
+      await withV2({ ONE_DESK_FAKE_OPENCODE_VERSION: '2.3.2' }, async (core, ws, dataDir) => {
+        // PATH의 진짜 claude가 아니라 가짜로 — 대화도, "대화의 agent"로 되돌린 뒤의 요약도 이것이 받는다
+        core.workspaces.updatePaths({ id: ws, claudePath: FAKE_AGENT, opencodePath: join(dataDir, 'fake-opencode.mjs') })
+        const run = await finished(core, (await core.execution.start({
+          workspaceId: ws, agentKind: 'claude-code', cwd: dataDir, permission: 'read_only', userPrompt: 'x', context: []
+        })).id)
+        const summarized = async (): Promise<string> => {
+          core.inbox.summarize([run.id])
+          await vi.waitFor(() => expect(core.inbox.digests([run.id])[0]!.job.state).not.toBe('running'), { timeout: 15_000 })
+          expect(core.inbox.digests([run.id])[0]!.job).toEqual({ state: 'idle' })
+          return core.inbox.digests([run.id])[0]!.summary!.text
+        }
+
+        expect(core.settings.setSummarySettings({ agent: 'opencode', claudeModel: 'haiku', opencodeModel: '' }).agent).toBe('opencode')
+        expect(await summarized()).toContain('가짜 OpenCode 2.x가 처리했습니다')
+
+        core.settings.setSummarySettings({ agent: 'same', claudeModel: 'haiku', opencodeModel: '' })
+        expect(await summarized()).not.toContain('OpenCode')
+        expect(core.runs.list(ws)).toHaveLength(1)
+      })
+    }, 30_000)
+
     it('확인할 수 있는 2.x — 조회가 사설 서버로 가고, 읽기 전용 run이 2.x의 명령으로 돈다', async () => {
       await withV2({ ONE_DESK_FAKE_OPENCODE_VERSION: '2.3.2' }, async (core, ws, dataDir) => {
         expect((await core.workspaces.checkAgents(ws)).opencode.ok).toBe(true)

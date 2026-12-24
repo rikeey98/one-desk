@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { launchApp } from './driver'
 import { waitConvStatus } from './dock'
 
@@ -60,12 +60,36 @@ describe('인박스 요약', () => {
     expect(sent.stdin).toContain('만료 검사를 고쳐줘')
     expect(sent.args[sent.args.indexOf('--tools') + 1]).toBe('')
     expect(sent.cwd.toLowerCase()).not.toContain(app.repoDir.toLowerCase())
+    // 고르지 않았으면 대화의 agent가 기본 요약 모델로 쓴다
+    const modelOf = (): string => {
+      const { args } = JSON.parse(readFileSync(capture, 'utf8')) as { args: string[] }
+      return args[args.indexOf('--model') + 1] ?? ''
+    }
+    expect(modelOf()).toBe('haiku')
+
+    // 요약에 쓸 agent와 모델을 인박스에서 고른다 (FR-17·18) — 그 뒤의 요약이 그 모델로 뜬다
+    const agent = app.page.getByLabel('요약 agent', { exact: true })
+    expect(await agent.inputValue()).toBe('same')
+    expect(await app.page.getByLabel('요약 모델', { exact: true }).count()).toBe(0)
+    await agent.selectOption('claude-code')
+    const model = app.page.getByLabel('요약 모델', { exact: true })
+    expect(await model.inputValue()).toBe('haiku')
+    await app.page.getByText('모든 대화의 지시와 답을 Claude Code에 보냅니다').waitFor({ state: 'visible' })
+    await model.fill('sonnet')
+    await model.press('Enter')
+    await shot('inbox-ai-picker')
+    await card().getByRole('button', { name: '다시 요약' }).click()
+    await vi.waitFor(() => expect(modelOf()).toBe('sonnet'), { timeout: 15_000, interval: 100 })
+    await card().getByRole('button', { name: '다시 요약' }).waitFor({ state: 'visible' })
 
     // 대화에는 턴이 늘지 않았고, 앱을 다시 켜도 요약과 고른 보기가 남는다
     await app.relaunch()
     await openInbox()
     await card().getByText('만료 검사를 고쳤다.').waitFor({ state: 'visible' })
     expect(await card().getByText(/\d턴/).count()).toBe(0)
+    // 고른 agent와 모델은 앱 설정이라 다시 켜도 남는다
+    await vi.waitFor(async () => expect(await app.page.getByLabel('요약 agent', { exact: true }).inputValue()).toBe('claude-code'), { timeout: 10_000 })
+    expect(await app.page.getByLabel('요약 모델', { exact: true }).inputValue()).toBe('sonnet')
   })
 
   it('요약이 실패하면 이유를 말하고 원문이 남는다', async () => {

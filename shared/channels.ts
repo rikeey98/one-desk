@@ -79,6 +79,8 @@ export const CHANNELS = {
   settingsSetSessionIdleMinutes: 'settings:setSessionIdleMinutes',
   settingsGetSummaryModel: 'settings:getSummaryModel',
   settingsSetSummaryModel: 'settings:setSummaryModel',
+  settingsGetSummarySettings: 'settings:getSummarySettings',
+  settingsSetSummarySettings: 'settings:setSummarySettings',
   settingsGetDelegationModel: 'settings:getDelegationModel',
   settingsSetDelegationModel: 'settings:setDelegationModel',
   /** WSL (docs/sdlc/wsl-support/ FR-4·12·27) */

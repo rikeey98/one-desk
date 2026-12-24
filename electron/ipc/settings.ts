@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import { CHANNELS } from '@shared/channels'
 import type { Core } from '@core/index'
-import type { AgentPaths, DelegationModel, GlobalRoots } from '@shared/models'
+import type { AgentPaths, DelegationModel, GlobalRoots, SummarySettings } from '@shared/models'
 
 export function registerSettingHandlers(core: Core) {
   ipcMain.handle(CHANNELS.settingsGetGlobalRoots, () => core.settings.globalRoots())
@@ -24,6 +24,8 @@ export function registerSettingHandlers(core: Core) {
   ipcMain.handle(CHANNELS.settingsSetSessionIdleMinutes, (_e, minutes: number) => core.settings.setSessionIdleMinutes(minutes))
   ipcMain.handle(CHANNELS.settingsGetSummaryModel, () => core.settings.summaryModel())
   ipcMain.handle(CHANNELS.settingsSetSummaryModel, (_e, model: string) => core.settings.setSummaryModel(model))
+  ipcMain.handle(CHANNELS.settingsGetSummarySettings, () => core.settings.summarySettings())
+  ipcMain.handle(CHANNELS.settingsSetSummarySettings, (_e, value: SummarySettings) => core.settings.setSummarySettings(value))
   ipcMain.handle(CHANNELS.settingsGetDelegationModel, () => core.settings.delegationModel())
   ipcMain.handle(CHANNELS.settingsSetDelegationModel, (_e, value: DelegationModel | null) => core.settings.setDelegationModel(value))
   // WSL (docs/sdlc/wsl-support/ FR-4·12·27) — core 호출 한 줄씩

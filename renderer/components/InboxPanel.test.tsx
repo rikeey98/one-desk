@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InboxPanel } from './InboxPanel'
-import type { DelegationView, InboxDigest, Repo, Run, Workspace } from '@shared/models'
+import type { DelegationView, InboxDigest, Repo, Run, SummarySettings, Workspace } from '@shared/models'
 import type { OneDeskClient } from '@shared/client'
 import { ClientProvider } from '../client/ClientProvider'
 import { WORKTREE, fakeDelegations, makeDelegation } from './delegation.testkit'
@@ -36,8 +36,8 @@ function run(over: Partial<Run>): Run {
   }
 }
 
-function renderPanel(items: Run[], over: Partial<Parameters<typeof InboxPanel>[0]> = {}) {
-  const props = {
+function renderPanelProps(items: Run[], over: Partial<Parameters<typeof InboxPanel>[0]> = {}) {
+  return {
     items,
     workspaces,
     reposByWorkspace: {} as ReposByWorkspace,
@@ -45,6 +45,8 @@ function renderPanel(items: Run[], over: Partial<Parameters<typeof InboxPanel>[0
     delegations: {},
     digests: new Map(),
     onSummarize: vi.fn(),
+    summarySettings: null as SummarySettings | null,
+    onSummarySettings: vi.fn(),
     error: null,
     onReview: vi.fn(),
     onOpenConversation: vi.fn(),
@@ -53,6 +55,10 @@ function renderPanel(items: Run[], over: Partial<Parameters<typeof InboxPanel>[0
     onMakeIssue: vi.fn(),
     ...over
   }
+}
+
+function renderPanel(items: Run[], over: Partial<Parameters<typeof InboxPanel>[0]> = {}) {
+  const props = renderPanelProps(items, over)
   render(<InboxPanel {...props} />)
   return props
 }
@@ -172,7 +178,7 @@ describe('InboxPanel', () => {
         <InboxPanel
           items={[run(over)]}
           workspaces={workspaces}
-          digests={new Map()} onSummarize={vi.fn()} reposByWorkspace={{}} homeWorkspaceId={null} delegations={{}}
+          digests={new Map()} onSummarize={vi.fn()} summarySettings={null} onSummarySettings={vi.fn()} reposByWorkspace={{}} homeWorkspaceId={null} delegations={{}}
           error={null}
           onReview={vi.fn()}
           onOpenConversation={vi.fn()}
@@ -379,7 +385,7 @@ describe('보기와 정렬 (docs/sdlc/inbox-views/)', () => {
   it('다시 마운트해도 보기·정렬·접힘이 남는다 (FR-3·14)', async () => {
     const { unmount } = render(
       <InboxPanel
-        items={items} digests={new Map()} onSummarize={vi.fn()} workspaces={workspaces} reposByWorkspace={repos} homeWorkspaceId={null} delegations={{}} error={null}
+        items={items} digests={new Map()} onSummarize={vi.fn()} summarySettings={null} onSummarySettings={vi.fn()} workspaces={workspaces} reposByWorkspace={repos} homeWorkspaceId={null} delegations={{}} error={null}
         onReview={vi.fn()} onOpenConversation={vi.fn()} onRestart={vi.fn()} onCloseIssue={vi.fn()} onMakeIssue={vi.fn()}
       />
     )
@@ -405,7 +411,7 @@ describe('InboxPanel — 맡긴 이슈의 띠 (docs/sdlc/delegated-issues/ FR-42
       <ClientProvider client={{ delegations: fake } as unknown as OneDeskClient}>
         <InboxPanel
           items={items} workspaces={workspaces} reposByWorkspace={{}} homeWorkspaceId={null} delegations={delegations}
-          digests={new Map()} onSummarize={vi.fn()} error={null}
+          digests={new Map()} onSummarize={vi.fn()} summarySettings={null} onSummarySettings={vi.fn()} error={null}
           onReview={vi.fn()} onOpenConversation={vi.fn()} onRestart={vi.fn()} onCloseIssue={vi.fn()} onMakeIssue={vi.fn()}
         />
       </ClientProvider>
@@ -441,7 +447,7 @@ describe('InboxPanel — 맡긴 이슈의 띠 (docs/sdlc/delegated-issues/ FR-42
         <InboxPanel
           items={[run({ id: 'c1', contextItems: [{ type: 'issue', id: 'i1', label: '맡긴 것' }, { type: 'issue', id: 'i9', label: '곁다리' }] })]}
           workspaces={workspaces} reposByWorkspace={{}} homeWorkspaceId={null} delegations={{ c1: REVIEW }}
-          digests={new Map()} onSummarize={vi.fn()} error={null}
+          digests={new Map()} onSummarize={vi.fn()} summarySettings={null} onSummarySettings={vi.fn()} error={null}
           onReview={vi.fn()} onOpenConversation={vi.fn()} onRestart={vi.fn()} onCloseIssue={onCloseIssue} onMakeIssue={vi.fn()}
         />
       </ClientProvider>
@@ -456,5 +462,31 @@ describe('InboxPanel — 맡긴 이슈의 띠 (docs/sdlc/delegated-issues/ FR-42
   it('맡김이 없으면 카드는 예전 그대로다', () => {
     renderPanel([run({ id: 'c1' })])
     expect(screen.queryByRole('group', { name: '맡김' })).toBeNull()
+  })
+})
+
+describe('요약에 쓸 agent와 모델 (docs/sdlc/inbox-summary/ FR-17·18)', () => {
+  const SAME: SummarySettings = { agent: 'same', claudeModel: 'haiku', opencodeModel: '' }
+  const toAi = () => userEvent.click(screen.getByRole('button', { name: 'AI 요약' }))
+
+  it('원문 보기에는 없고, AI 요약일 때만 선다 — 설정을 읽기 전에도 없다', async () => {
+    const { rerender, props } = (() => {
+      const props = renderPanelProps([run({})], { summarySettings: SAME })
+      return { ...render(<InboxPanel {...props} />), props }
+    })()
+    expect(screen.queryByRole('combobox', { name: '요약 agent' })).toBeNull()
+    await toAi()
+    expect(screen.getByRole('combobox', { name: '요약 agent' })).toHaveValue('same')
+
+    rerender(<InboxPanel {...props} summarySettings={null} />)
+    expect(screen.queryByRole('combobox', { name: '요약 agent' })).toBeNull()
+  })
+
+  it('고르면 지금 설정에 그 값만 바꿔 App에 넘긴다', async () => {
+    const props = renderPanelProps([run({})], { summarySettings: SAME })
+    render(<InboxPanel {...props} />)
+    await toAi()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '요약 agent' }), 'OpenCode')
+    expect(props.onSummarySettings).toHaveBeenCalledWith({ agent: 'opencode', claudeModel: 'haiku', opencodeModel: '' })
   })
 })

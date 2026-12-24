@@ -13,6 +13,7 @@ import { useRuns } from './hooks/useRuns'
 import { useRepos } from './hooks/useRepos'
 import { useQueue } from './hooks/useQueue'
 import { useInbox } from './hooks/useInbox'
+import { useSummarySettings } from './hooks/useSummarySettings'
 import { useInboxRepos } from './hooks/useInboxRepos'
 import { delegationsByConversation, useDelegations } from './hooks/useDelegations'
 import { useMcpStatus } from './hooks/useMcpStatus'
@@ -97,6 +98,7 @@ export default function App() {
   const [limitError, setLimitError] = useState<string | null>(null)
   // 목록은 인박스가 열려 있을 때만 다시 읽는다 — 배지는 push된 건수로 세운다.
   const { items: inboxItems, digests: inboxDigests, counts: inboxCounts, error: inboxError } = useInbox(view === 'inbox')
+  const summary = useSummarySettings(view === 'inbox')
   const mcpStatus = useMcpStatus()
   const planUsage = usePlanUsage()
   // Sidebar와 RunPanel이 각자 useWorkspaces()를 부르면 서로의 상태를 모른다 — Sidebar에서
@@ -718,11 +720,13 @@ export default function App() {
               workspaces={workspaces}
               digests={inboxDigests}
               onSummarize={summarizeConversations}
+              summarySettings={summary.settings}
+              onSummarySettings={summary.save}
               reposByWorkspace={inboxRepos}
               delegations={inboxDelegations}
               homeWorkspaceId={homeId}
               // 방금 누른 행동의 오류 → 목록을 못 읽음 → repo를 못 읽음(묶음이 `기타`로 가는 이유) 순이다
-              error={inboxActionError ?? inboxError ?? inboxReposError}
+              error={inboxActionError ?? summary.error ?? inboxError ?? inboxReposError}
               onReview={reviewConversation}
               onOpenConversation={openConversation}
               onRestart={restart}

@@ -4,7 +4,7 @@ import type { OneDeskClient, Unsubscribe } from '@shared/client'
 import type { Workspace, Repo, Issue, Memo, Run, QueueSnapshot, InboxCounts, InboxDigest, McpStatus, PlanUsage, ItemChange, IssueUpdateResult, MemoUpdateResult, Asset, AssetUpdateResult, GlobalRoots, AgentPaths, CommandListResult, AgentStatuses, AgentProbes, AgentModelChoices, AppInfo, ConfigFile, AssetBody, FileSearchResult, ReportData, HomeSummary, FileTreeResult, FileOpenResult, FileSaveResult, FileProbeResult, TerminalSession, TerminalTab, TerminalShellOption, TerminalData, TerminalExit, TerminalShellSetting, WslDistros } from '@shared/models'
 import type { RunEvent } from '@shared/events'
 import type { IntegrationProgress } from '@shared/models'
-import type { HomeConversationPlace, Proposal, Drawing, DrawingSummary, SaveSceneResult, ScheduleFireView, SchedulePreview, ScheduleView, DelegationModel, DelegationPolicy, DelegationView, EndDelegationResult, WorktreeChanges } from '@shared/models'
+import type { HomeConversationPlace, Proposal, Drawing, DrawingSummary, SaveSceneResult, ScheduleFireView, SchedulePreview, ScheduleView, SummarySettings, DelegationModel, DelegationPolicy, DelegationView, EndDelegationResult, WorktreeChanges } from '@shared/models'
 
 /**
  * ipcRenderer.invoke가 실패하면 Electron이 오류를
@@ -137,6 +137,8 @@ const client: OneDeskClient = {
     setSessionIdleMinutes: (minutes) => call<number>(CHANNELS.settingsSetSessionIdleMinutes, minutes),
     summaryModel: () => call<string>(CHANNELS.settingsGetSummaryModel),
     setSummaryModel: (model) => call<string>(CHANNELS.settingsSetSummaryModel, model),
+    summarySettings: () => call<SummarySettings>(CHANNELS.settingsGetSummarySettings),
+    setSummarySettings: (value) => call<SummarySettings>(CHANNELS.settingsSetSummarySettings, value),
     delegationModel: () => call<DelegationModel | null>(CHANNELS.settingsGetDelegationModel),
     setDelegationModel: (value) => call<DelegationModel | null>(CHANNELS.settingsSetDelegationModel, value)
   },

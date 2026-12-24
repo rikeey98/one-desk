@@ -689,9 +689,18 @@ workspace를 사이드바와 따로 고른다(App의 `settingsWorkspaceId`). **�
   repo가 아니라 빈 폴더다(WSL은 `/tmp`).
 - 모델은 앱 탭의 `요약 모델`(claude, 기본 haiku)이고 OpenCode는 workspace 기본 모델이다. OpenCode에는 도구를 전부 끄는 길이 없어
   읽기 전용으로 돈다.
+- **누가 요약하나는 인박스에서 고른다** (spec §5, 2026-12-24 — FR-8 "그 대화를 한 agent가 쓴다"를 기본값으로 내렸다). `AI 요약`일 때 도구
+  줄의 `요약 agent`(`대화의 agent` | `Claude Code` | `OpenCode`)와, 하나로 골랐을 때만 서는 `요약 모델` 칸이다. 앱 전체에 하나이고
+  `app_setting`에 남는다(`summary.agent` · `summary.model.claude` · `summary.model.opencode` — claude 모델은 앱 탭의 칸과 **같은 값**이다).
+  판정은 순수 함수 `core/summaries/target.ts`의 `summaryTargetOf` 한 자리다. **`대화의 agent`에서는 OpenCode 요약 모델을 보지 않는다** —
+  칸이 보이지 않는 동안 그 값이 결과를 바꾸면 안 되고, 기본값의 동작이 개정 전과 같아야 한다. OpenCode의 실행 파일은 대화의 작업
+  디렉토리가 아니라 빈 폴더로 묻는다 — 대화의 cwd로 물으면 WSL repo의 대화가 "WSL repo에서는 OpenCode를 쓸 수 없습니다"에 막힌다.
+  하나로 고르면 **모든 대화의 지시와 답이 그 provider로 간다**(도구 줄이 그렇게 말한다). `InboxPanel`의 `summarySettings`·
+  `onSummarySettings`는 필수 prop이고 App의 `useSummarySettings`가 인박스를 열 때마다 읽는다.
 - 가짜 claude는 `--output-format json`이면 요약 한 줄만 낸다(`ONE_DESK_FAKE_SUMMARY=fail`·`_MS`, 받은 것은 `ONE_DESK_SUMMARY_CAPTURE`).
-  진짜는 `ONE_DESK_REAL_CLI=1 pnpm test core/summaries/realCli`다. App·인박스를 그리는 테스트의 가짜 클라이언트에 `runs.inboxDigests`가,
-  설정을 그리는 테스트에 `settings.summaryModel`이 있어야 한다.
+  진짜는 `ONE_DESK_REAL_CLI=1 pnpm test core/summaries/realCli`다. App·인박스를 그리는 테스트의 가짜 클라이언트에 `runs.inboxDigests`와
+  `settings.summarySettings`가, 설정을 그리는 테스트에 `settings.summaryModel`이 있어야 한다. Claude의 `요약 모델` 칸은 제안 목록이 붙어
+  역할이 `combobox`다 — 테스트는 역할이 아니라 이름(`getByLabelText('요약 모델')`)으로 잡는다.
 
 **이슈를 앱에 맡긴다 — 맡긴 이슈는 이슈마다 따로 만든 git worktree에서 저절로 돈다** (`docs/sdlc/delegated-issues/`, 2026-12-23). **첫 실행에
 마이그레이션 `0017`이 돈다** — 테이블 셋(`delegation` · `worktree` · `delegation_policy`)과 `repo.setup_command` 하나(백필 없음). 이슈 상세의
@@ -1614,7 +1623,7 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/opencode-acp/` | `opencode acp` 첫 실측 — intent와 `probes/`. Orca가 OpenCode를 띄우는 방식, ACP가 주는 것, 권한 물음이 빠짐없이 오는가·편집 전 내용·세 버전의 차이. **구현 없음** |
 | `docs/sdlc/agent-sessions/` | 대화마다 떠 있는 agent 프로세스(claude는 stream-json 입력, OpenCode는 `acp`) — intent·spec·plan과 `probes/`. claude 양방향 모드 실측(spec §0-1·§0-2 — `init`은 입력 뒤·턴마다, `@`는 여전히 권한 밖에서 펼친다, 비용은 프로세스 누적, `interrupt` 뒤 프로세스가 산다), acp 실측(§0-3·§0-4 — 취소·`session/load`·MCP·프로젝트 `default_agent` 구멍과 `mode=build`, 2.x의 하위 에이전트는 턴 밖에서 답한다, 2.x는 떠 있는 채 설정을 다시 읽는다), `probes/fake-model-server.cjs`(모델만 가짜로 바꿔 로그인·한도 없이 진짜 CLI를 돌린다), 서명과 상태(§2), 턴의 끝·성패(FR-3·4), 멈추기·내리기·앱 종료(FR-8~10), 권한과 MCP 토큰의 턴 게이트(FR-12~17), ACP 번역(FR-20), 뒤집는 결정(§5), 우려(§6), 기본값을 고른 결정(§7). plan §6에 단계별 구현 기록·변이 표·진짜 CLI 확인 |
 | `docs/sdlc/model-picker/` | agent · 모델 · effort 풍선(Orca와 같은 모양) — spec. Orca에서 본 것(§0), claude `initialize`로 모델 목록을 얻는 실측(§2), 알약 하나와 풍선(FR-1~9), 목록의 출처와 열 때만 묻는 이유·계정 정보(FR-10~13), 도는 턴의 실제 모델(FR-14·15), 뒤집은 결정(§5), 우려(§6), 변이와 완료 증명(§7) |
-| `docs/sdlc/inbox-summary/` | 인박스의 원문 · AI 요약 — spec. 실측 시간과 값(§0), 카드(FR-1~6), 누를 때만·별도 실행·빈 폴더·자르고 이스케이프하는 규칙(FR-7~16), 버린 안(§3), OpenCode의 읽기 전용과 한계(§4) |
+| `docs/sdlc/inbox-summary/` | 인박스의 원문 · AI 요약 — spec. 실측 시간과 값(§0), 카드(FR-1~6), 누를 때만·별도 실행·빈 폴더·자르고 이스케이프하는 규칙(FR-7~16), 버린 안(§3), OpenCode의 읽기 전용과 한계(§4), 요약할 agent와 모델을 인박스에서 고르는 개정(§5 — FR-17~22) |
 | `docs/sdlc/integration-test/` | 설정의 연동 테스트 — spec. 실제 대화와 같은 `runs.start`(FR-1), 단계와 알림을 내는 자리(FR-3·4), 경고와 소요 시간(FR-5), 로그에 싣지 않는 것(FR-7), 뒤집을 수 있는 결정과 한계(§4) |
 | `docs/sdlc/delegated-issues/` | 맡긴 이슈와 이슈마다의 worktree — intent·spec·plan. git worktree 실측(spec 0-1 — 쥔 채 지우면 실패하면서 내용을 지운다, 임시 색인으로 세기), 저장한 단계 넷과 파생한 단계 여섯(§2·FR-35), 맡길 수 있는 조건(FR-6), 디스패처의 두 순수 함수와 한 번만 시작하기(FR-25~31), 닫기의 순서와 `dirty` 되묻기(FR-20~23), 가드와 MCP 제외(FR-8·NFR), 자동 모델·workspace 정책·준비 명령(FR-32~34), 띠의 단계별 표(§5), 우려(§6), 뒤집을 수 있는 결정(§8). plan에 0단계 실측·변이 표·완료 증명 |
 | `docs/backlog.md` | **백로그** — 설계를 바꾸지 않고 할 수 있는데 아직 손대지 않은 작업. 착수하면 `docs/sdlc/<기능>/`로 뗀다 |

@@ -22,7 +22,7 @@ import type {
 } from './models'
 import type { Proposal, AcceptIssueProposal } from './models'
 import type {
-  DelegationModel, DelegationPolicy, DelegationPolicyInput, DelegationView, EndDelegationInput, EndDelegationResult, WorktreeChanges
+  SummarySettings, DelegationModel, DelegationPolicy, DelegationPolicyInput, DelegationView, EndDelegationInput, EndDelegationResult, WorktreeChanges
 } from './models'
 import type {
   Drawing, DrawingSummary, DrawingListQuery, CreateDrawingInput, SaveSceneInput, SaveSceneResult
@@ -269,6 +269,10 @@ export interface OneDeskClient {
     summaryModel(): Promise<string>
     /** 비우면 기본값으로 돌아간다. 저장된 값을 돌려준다 */
     setSummaryModel(model: string): Promise<string>
+    /** 인박스 요약을 누가 어느 모델로 쓰나 — 앱 전체에 하나 (docs/sdlc/inbox-summary/ FR-17·18) */
+    summarySettings(): Promise<SummarySettings>
+    /** 셋을 함께 받는다. 모르는 agent면 던진다. 저장된 값을 돌려준다 */
+    setSummarySettings(value: SummarySettings): Promise<SummarySettings>
     /** 맡긴 이슈를 돌리는 모델 (docs/sdlc/delegated-issues/ FR-32). 정하지 않았으면 null — 그동안 아무것도 꺼내지 않는다 */
     delegationModel(): Promise<DelegationModel | null>
     /** 셋을 한 번에 받는다. 모델이 비면 던진다. null이면 지운다 */

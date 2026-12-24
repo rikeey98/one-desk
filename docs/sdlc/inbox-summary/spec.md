@@ -28,13 +28,14 @@ claude 2.1.330, `-p --output-format json --model haiku --tools "" --strict-mcp-c
 ## 2. 요약을 쓰는 일
 
 - **FR-7** 사람이 누를 때만 돈다. 턴이 끝나거나 인박스를 여는 것으로는 돌지 않는다.
-- **FR-8** 그 대화를 한 agent가 쓴다. 실행 파일·실행 환경(WSL)은 실행과 같은 판정(`preflightFor`·`envOfCwd`)이다.
+- **FR-8** 그 대화를 한 agent가 쓴다(기본값 — 인박스에서 하나로 고를 수 있다, §5 FR-17). 실행 파일·실행 환경(WSL)은 실행과 같은 판정(`preflightFor`·`envOfCwd`)이다.
 - **FR-9** 대화를 잇지 않는 별도 실행이다 — run 행·슬롯·도크·원래 세션에 아무것도 남지 않는다. claude는 도구 없이(`--tools ""`),
   세션 저장 없이 띄운다. OpenCode는 `acp` 세션 하나를 읽기 전용·MCP 없이 열고 끝나면 내린다.
 - **FR-10** 작업 디렉토리는 repo가 아니라 빈 폴더다(`<dataDir>/summaries`, WSL은 `/tmp`) — repo의 지시 파일과 훅이 끼지 않는다.
 - **FR-11** 넘기는 것은 시작한 턴의 지시·최종 답·실패 이유뿐이다. 지시 2,000자, 답 4,000자, 전체 60,000자를 넘으면 자른다: 첫 턴과
   최근 턴을 남기고 뺀 수를 적는다. 전부 이스케이프한다 — claude는 프롬프트의 `@경로`를 도구 권한 밖에서 펼친다(input-triggers §6).
-- **FR-12** 모델: claude는 앱 탭의 `요약 모델`(기본 `haiku`), OpenCode는 workspace의 OpenCode 기본 모델.
+- **FR-12** 모델: claude는 앱 탭의 `요약 모델`(기본 `haiku`), OpenCode는 workspace의 OpenCode 기본 모델(OpenCode로 고르고 모델을
+  정하면 그것 — §5 FR-18·19).
 - **FR-13** 동시에 둘까지, 같은 대화는 하나만. 앱을 끄면 기다리는 것은 버리고 도는 OpenCode 프로세스는 트리째 끝낸다.
 - **FR-14** 저장은 `conversation_summary` 한 행(뿌리 run, cascade): 글 · 어느 턴까지인가 · 만든 때. 도는 중·실패는 메모리에만 있다.
 - **FR-15** 시작과 끝에 인박스 알림을 낸다. 화면은 그것으로 다시 읽는다 — 인박스를 떠났다 와도 `요약하는 중`이 맞다.
@@ -48,8 +49,40 @@ claude 2.1.330, `-p --output-format json --model haiku --tools "" --strict-mcp-c
 
 ## 4. 뒤집을 수 있는 결정과 한계
 
-1. 요약 모델 설정은 claude만이다. OpenCode용 칸은 두지 않았다.
+1. ~~요약 모델 설정은 claude만이다. OpenCode용 칸은 두지 않았다.~~ 2026-12-24에 뒤집었다(§5) — 인박스에서 agent와 모델을 고른다.
 2. OpenCode의 요약에는 읽기 도구가 있다(권한 단계의 가장 좁은 것이 읽기 전용이다). 쓰지 말라고 말하고 빈 폴더에서 돈다.
    OpenCode 자신의 세션 목록에는 요약 세션이 남는다. 실행 직전 확인을 못 하는 2.0.18은 읽기 전용이 막혀 요약도 실패한다.
 3. 요약은 틀릴 수 있다 — 원문 보기가 기본인 이유다.
 4. posix에서 앱을 끄면 도는 claude 요약은 스스로 끝날 때까지(상한 2분) 남는다.
+
+## 5. 개정 (2026-12-24) — 요약할 agent와 모델을 인박스에서 고른다
+
+출처: 대화 — "인박스에서 agent선택과 모델선택을 만들고 선택된 걸로 모든 대화를 각각 요약하게 할수도 있어?", 권고안(기본은 대화의
+agent 그대로)에 "그렇게 하고싶어". FR-8의 "그 대화를 한 agent가 쓴다"와 FR-12, §4의 1을 고친다. 요약에 넘기는 자료(FR-11)는 그대로다.
+
+- **FR-17** `AI 요약`일 때 도구 줄에 `요약 agent`: `대화의 agent` | `Claude Code` | `OpenCode`. 기본은 `대화의 agent`(FR-8 그대로)다.
+  앱 전체에 하나이고 앱 설정에 남는다(`summary.agent`) — 보기 취향이 아니라 "누가 요약하나"라 localStorage가 아니다.
+- **FR-18** agent를 하나로 고르면 그 옆에 `요약 모델` 칸이 선다. 값은 agent마다 따로다: claude는 앱 탭의 `요약 모델`과 **같은 값**
+  (`summary.model.claude`, 기본 `haiku`), OpenCode는 새 값(`summary.model.opencode`). 자유 입력이고 Enter나 포커스가 떠날 때 저장한다.
+  `대화의 agent`일 때는 칸이 없다.
+- **FR-19** 무엇으로 요약하나는 순수 함수 하나(`core/summaries/target.ts`의 `summaryTargetOf`)다: agent는 고른 것, `대화의 agent`면 그
+  대화의 마지막 턴의 것. 모델은 그 agent의 요약 모델이고, OpenCode의 것이 비었으면 그 대화가 속한 workspace의 OpenCode 기본 모델,
+  그것도 없으면 CLI의 기본 모델이다. **`대화의 agent`에서는 OpenCode 요약 모델을 쓰지 않는다** — 그때는 칸이 보이지 않으므로
+  보이지 않는 값이 결과를 바꾸면 안 되고, 기본값의 동작이 개정 전과 한 글자도 다르지 않아야 한다.
+- **FR-20** 고른 agent의 실행 파일은 그 대화의 workspace 기준으로 찾는다(workspace 예외 → 앱 기본값 → PATH). claude는 그 대화의
+  작업 디렉토리의 실행 환경을 따르고(WSL repo의 대화는 WSL 안의 claude), OpenCode는 늘 Windows다 — 요약은 repo에서 돌지 않으므로
+  "WSL repo에서는 OpenCode를 쓸 수 없다"가 걸리지 않는다.
+- **FR-21** 고른 것은 그 뒤에 누르는 `요약하기` · `다시 요약` · `모두 요약`에 쓰인다. 이미 쓴 요약은 바뀌지 않는다. 도는 중에 바꿔도
+  이미 띄운 요약은 그대로 끝난다.
+- **FR-22** agent를 하나로 고르면 **모든 대화의 지시와 답이 그 agent의 provider로 넘어간다** — `대화의 agent`에서는 사내 모델로 한
+  대화가 밖으로 나가지 않았다. 고른 동안 도구 줄이 한 줄로 말한다.
+
+하지 않은 것: 요약을 어느 모델이 썼는지 카드에 보이기(`conversation_summary`에 컬럼이 필요하다), effort · variant 고르기, OpenCode
+모델의 목록 제안(자유 입력이다 — `provider/model`을 그대로 적는다).
+
+**구현 (2026-12-24).** 판정 `core/summaries/target.ts`, 설정 `core/db/repositories/setting.ts`의 `summarySettings` · `setSummarySettings`,
+화면 `renderer/components/SummaryPicker.tsx`(`InboxPanel`의 도구 줄), 배선 `renderer/hooks/useSummarySettings.ts`. 마이그레이션은 없다.
+모델 칸은 설정 화면과 같은 `ModelField`라 claude는 별칭 제안이 붙는다. 변이 17개(판정 2 · 실행기 2 · 서비스 1 · 저장소 2 · core 배선 1 ·
+App 배선 2 · 패널 1 · 칸 5 · 훅 1)를 돌려 전부 잡혔다. `e2e/inbox-summary.e2e.ts`가 고른 모델이 실제 CLI 인자(`--model sonnet`)로 가는
+것과 다시 켠 뒤에도 남는 것을 본다. **재지 않은 것**: 진짜 OpenCode로 claude 대화를 요약하기(가짜 CLI의 core 통합 테스트로만 봤다 —
+e2e에서는 두 agent 자리가 모두 가짜 claude라 OpenCode로 골라 볼 수 없다), 사내 모델의 요약 시간.

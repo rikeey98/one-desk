@@ -13,6 +13,7 @@ import { createAssetService } from './assets/service'
 import { createSummaryRepository } from './db/repositories/summary'
 import { createSummaryAsker } from './summaries/ask'
 import { createSummaryService } from './summaries/service'
+import { summaryTargetOf } from './summaries/target'
 import { readAssetBody } from './assets/body'
 import { createCommandService } from './commands/service'
 import { createAgentProbeService } from './agent/service'
@@ -88,7 +89,7 @@ import type { RunEvent } from '@shared/events'
 import type {
   AcceptIssueProposal, AgentKind, AgentPaths, Drawing, InboxCounts, InboxDigest, Issue, ItemChange, Proposal, McpStatus, PlanUsage, QueueSnapshot, Repo, Run,
   Schedule, ScheduleFire, ScheduleFireView, ScheduleInput, SchedulePreview, ScheduleView,
-  DelegationModel, DelegationPolicy, DelegationPolicyInput, DelegationView, EndDelegationInput, EndDelegationResult, WorktreeChanges,
+  SummarySettings, DelegationModel, DelegationPolicy, DelegationPolicyInput, DelegationView, EndDelegationInput, EndDelegationResult, WorktreeChanges,
   CliTestInput, TerminalCreateInput, TerminalData, TerminalExit, TerminalOpenInput, TerminalTabInput, TerminalTabRef,
   TerminalShellSetting, Workspace
 } from '@shared/models'
@@ -746,10 +747,11 @@ export function createCore(opts: CoreOptions) {
       runCliIn,
       opencode: adapters.opencode,
       sessionDeps: { onError, killGroup, killGroupSync },
-      emptyDir: join(opts.dataDir, 'summaries'),
-      claudeModel: () => settings.summaryModel(),
-      opencodeModel: (workspaceId) => workspaceOf(workspaceId)?.defaultModelOpencode ?? null
+      emptyDir: join(opts.dataDir, 'summaries')
     }),
+    target: (turn) => summaryTargetOf(
+      settings.summarySettings(), turn.agentKind, workspaceOf(turn.workspaceId)?.defaultModelOpencode ?? null
+    ),
     onChange: emitInbox,
     onError
   })
@@ -1070,6 +1072,9 @@ export function createCore(opts: CoreOptions) {
 
       summaryModel: (): string => settings.summaryModel(),
       setSummaryModel: (model: string): string => settings.setSummaryModel(model),
+      /** 인박스 요약을 누가 어느 모델로 쓰나 (`docs/sdlc/inbox-summary/` FR-17·18). 검증은 저장소가 한다 */
+      summarySettings: (): SummarySettings => settings.summarySettings(),
+      setSummarySettings: (value: SummarySettings): SummarySettings => settings.setSummarySettings(value),
 
       /** CLI 기본 경로 — workspace가 비워 둔 agent에 쓴다 (`docs/sdlc/agent-path-default/`). */
       agentPaths: (): AgentPaths => settings.agentPaths(),

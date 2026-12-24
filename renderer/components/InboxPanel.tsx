@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { inboxCategory, CATEGORY_LABELS, type InboxCategory } from '@shared/inbox'
 import { titleOf } from '@shared/conversationTitle'
-import type { DelegationView, InboxDigest, Run, Workspace } from '@shared/models'
+import type { DelegationView, InboxDigest, Run, SummarySettings, Workspace } from '@shared/models'
 import { conversationIdOf } from '../conversation'
 import { previewOf } from '../itemPreview'
 import {
@@ -11,6 +11,7 @@ import {
 } from '../inboxView'
 import { Markdown } from './Markdown'
 import { DelegationStrip } from './DelegationStrip'
+import { SummaryPicker } from './SummaryPicker'
 import { useDelegationEnd } from '../hooks/useDelegations'
 import { IconArrowDown, IconChevronRight } from './icons'
 
@@ -234,7 +235,7 @@ function InboxGroup({ groupKey, label, name, title, count, needsAnswer, level, c
 
 export function InboxPanel({
   items, digests, workspaces, reposByWorkspace, homeWorkspaceId, delegations, error,
-  onReview, onOpenConversation, onRestart, onCloseIssue, onMakeIssue, onSummarize
+  onReview, onOpenConversation, onRestart, onCloseIssue, onMakeIssue, onSummarize, summarySettings, onSummarySettings
 }: {
   items: Run[]
   digests: InboxDigests
@@ -254,6 +255,12 @@ export function InboxPanel({
    * 지워도 조용히 컴파일되고, 확인 대기인 맡김이 인박스에서 보통 완료 카드로만 보인다.
    */
   delegations: Record<string, DelegationView>
+  /**
+   * 요약을 누가 어느 모델로 쓰나 (`docs/sdlc/inbox-summary/` FR-17). 읽기 전에는 null이고 그동안 칸을 그리지 않는다.
+   * **둘 다 필수다** — 선택이면 App의 한 줄을 지워도 조용히 컴파일되고 고르는 칸이 사라지거나 골라도 저장되지 않는다.
+   */
+  summarySettings: SummarySettings | null
+  onSummarySettings: (next: SummarySettings) => void
   error: string | null
 } & ItemActions) {
   // 보기·정렬·접힘은 보기 취향이라 이 장비에 남는다 (FR-3·14). 인박스는 화면을 옮길 때마다 다시 마운트되므로 저장소에서 연다.
@@ -374,6 +381,7 @@ export function InboxPanel({
               </button>
             ))}
           </div>
+          {view.content === 'ai' && summarySettings && <SummaryPicker settings={summarySettings} onChange={onSummarySettings} />}
           {view.content === 'ai' && pendingSummaries.length > 0 && (
             <button
               type="button"

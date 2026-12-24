@@ -4,6 +4,7 @@ import type { SummaryRepository } from '../db/repositories/summary'
 import type { ErrorSink } from '../errors'
 import type { SummaryAsker } from './ask'
 import { cleanSummary, isSummarizable, summaryMaterial } from './prompt'
+import type { SummaryTarget } from './target'
 
 const CONCURRENCY = 2
 
@@ -12,6 +13,8 @@ export interface SummaryServiceDeps {
   /** 뿌리 id → 턴(오래된 순). 없는 대화는 키가 없다 */
   conversations: (rootRunIds: readonly string[]) => Map<string, Run[]>
   asker: SummaryAsker
+  /** 그 대화를 누가 어느 모델로 요약하나 — 띄우는 순간의 설정으로 정한다 (FR-19·21) */
+  target: (turn: Pick<Run, 'agentKind' | 'workspaceId'>) => SummaryTarget
   /** 도는 중·끝·실패가 바뀌었다 */
   onChange: () => void
   onError: ErrorSink
@@ -30,7 +33,7 @@ export function createSummaryService(deps: SummaryServiceDeps) {
     const last = turns.at(-1)
     if (!last) throw new Error('요약할 턴이 없습니다')
     const answer = await deps.asker.ask({
-      agentKind: last.agentKind, workspaceId: last.workspaceId, cwd: last.cwd, material: summaryMaterial(turns)
+      target: deps.target(last), workspaceId: last.workspaceId, cwd: last.cwd, material: summaryMaterial(turns)
     })
     if (stopped) return
     const text = cleanSummary(answer)

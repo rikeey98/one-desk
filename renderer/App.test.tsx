@@ -15,7 +15,7 @@ import { conversationIdOf } from './conversation'
 import App from './App'
 import { POLISH_PROMPT } from './components/ReportPanel'
 import type { OneDeskClient } from '@shared/client'
-import type { DelegationModel, DelegationView, ScheduleFireView, ScheduleView } from '@shared/models'
+import type { DelegationModel, DelegationView, ScheduleFireView, ScheduleView, SummarySettings } from '@shared/models'
 import { WORKTREE, fakeDelegations, makeDelegation } from './components/delegation.testkit'
 import type {
   CreateIssueInput, CreateMemoInput, CreateRepoInput, CreateWorkspaceInput,
@@ -332,6 +332,9 @@ function makeClient(runsOver: Record<string, unknown> = {}, seed: Seed = {}): On
     settings: {
       summaryModel: vi.fn(async () => 'haiku'),
       setSummaryModel: vi.fn(async (m: string) => m),
+      // 인박스가 열리면 요약에 쓸 agent와 모델을 읽는다 (inbox-summary FR-17)
+      summarySettings: vi.fn(async (): Promise<SummarySettings> => ({ agent: 'same', claudeModel: 'haiku', opencodeModel: '' })),
+      setSummarySettings: vi.fn(async (value: SummarySettings) => value),
       // 설정 앱 탭이 맡긴 이슈의 자동 모델을 읽는다 (delegated-issues FR-32)
       delegationModel: vi.fn(async () => null),
       setDelegationModel: vi.fn(async (m: DelegationModel | null) => m),
@@ -697,6 +700,24 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '요약하기' }))
     expect(client.runs.summarize).toHaveBeenCalledWith(['i1'])
     expect(await screen.findByRole('alert')).toHaveTextContent('요약을 맡기지 못했습니다')
+  })
+
+  it('인박스에서 요약 agent를 고르면 앱 설정에 저장하고, 저장이 실패하면 이유를 말하며 저장된 값으로 되돌린다 (inbox-summary FR-17)', async () => {
+    const client = makeClient({}, { inbox: [makeRun({ id: 'i1', userPrompt: '첫째 지시' })] })
+    renderApp(client)
+    await openInbox()
+    await userEvent.click(await screen.findByRole('button', { name: 'AI 요약' }))
+    const agent = await screen.findByRole('combobox', { name: '요약 agent' })
+    expect(agent).toHaveValue('same')
+
+    await userEvent.selectOptions(agent, 'OpenCode')
+    expect(client.settings.setSummarySettings).toHaveBeenCalledWith({ agent: 'opencode', claudeModel: 'haiku', opencodeModel: '' })
+    expect(agent).toHaveValue('opencode')
+
+    client.settings.setSummarySettings = vi.fn().mockRejectedValue(new Error('설정을 쓰지 못했습니다'))
+    await userEvent.selectOptions(agent, 'Claude Code')
+    expect(await screen.findByRole('alert')).toHaveTextContent('설정을 쓰지 못했습니다')
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '요약 agent' })).toHaveValue('same'))
   })
 
   it('인박스가 repo를 못 읽으면 그 이유가 인박스에 보인다 — 묶음이 전부 기타로 가는 까닭을 숨기지 않는다 (inbox-views FR-17)', async () => {
