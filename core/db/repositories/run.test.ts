@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { inArray } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { makeTestDb } from './testing'
 import { createWorkspaceRepository } from './workspace'
 import { createRepoRepository } from './repo'
@@ -424,22 +424,54 @@ describe('RunRepository', () => {
       })
     }
 
-    it('종료된 run 중 확인하지 않은 것만 담는다', () => {
+    it('확인하지 않은 끝난 run과, 지금 돌거나 기다리는 run을 담는다', () => {
       const done = finished('succeeded')
       const failed = finished('failed')
       const stopped = finished('interrupted')
       // 앱이 재시작하며 취소한 대기 run — 사용자가 취소한 것이 아니므로 알려야 한다.
       const dropped = finished('canceled')
-      // 아직 도는 중인 run은 인박스가 아니다.
+      // 도는 것과 기다리는 것도 인박스에 온다 (docs/sdlc/inbox-views/ spec §6)
       const running = runs.create(baseInput())
       runs.markStarted(running.id)
+      const waiting = runs.create(baseInput())
 
       const ids = runs.inbox().map((r) => r.id)
       expect(ids).toContain(done.id)
       expect(ids).toContain(failed.id)
       expect(ids).toContain(stopped.id)
       expect(ids).toContain(dropped.id)
-      expect(ids).not.toContain(running.id)
+      expect(ids).toContain(running.id)
+      expect(ids).toContain(waiting.id)
+    })
+
+    it('도는 것과 기다리는 것은 배지가 세지 않는다', () => {
+      const running = runs.create(baseInput())
+      runs.markStarted(running.id)
+      runs.create(baseInput())
+
+      expect(runs.inbox()).toHaveLength(2)
+      expect(runs.inboxCounts().total).toBe(0)
+    })
+
+    /**
+     * 도는 것이 맨 위(가장 최근에 시작한 것부터), 그다음 기다리는 것(가장 최근에 보낸 것부터), 그 아래가 끝난 것이다
+     * (spec §6 FR-21). 화면의 `최신 먼저`가 이 순서를 그대로 쓰고 `오래된 먼저`가 정확히 뒤집는다.
+     */
+    it('도는 것 → 기다리는 것 → 끝난 것 순이고, 그 안은 최신순이다', () => {
+      const done = finished('succeeded')
+      const runA = runs.create(baseInput())
+      const waitA = runs.create(baseInput())
+      const runB = runs.create(baseInput())
+      const waitB = runs.create(baseInput())
+      runs.markStarted(runA.id)
+      runs.markStarted(runB.id)
+      // 먼저 보낸 A가 슬롯을 늦게 얻었다 — 도는 것의 기준은 보낸 때가 아니라 시작한 때다
+      db.update(run).set({ createdAt: 100, startedAt: 2000 }).where(eq(run.id, runA.id)).run()
+      db.update(run).set({ createdAt: 200, startedAt: 1000 }).where(eq(run.id, runB.id)).run()
+      db.update(run).set({ createdAt: 1000 }).where(eq(run.id, waitA.id)).run()
+      db.update(run).set({ createdAt: 2000 }).where(eq(run.id, waitB.id)).run()
+
+      expect(runs.inbox().map((r) => r.id)).toEqual([runA.id, runB.id, waitB.id, waitA.id, done.id])
     })
 
     it('확인한 run은 목록에서 빠진다', () => {
@@ -603,13 +635,59 @@ describe('RunRepository', () => {
       expect(runs.inboxCounts().total).toBe(0)
     })
 
-    it('마지막 턴이 아직 돌고 있으면 인박스에 없다', () => {
+    it('마지막 턴이 아직 돌고 있으면 그 턴으로 한 줄이다', () => {
       const first = runs.create(baseInput())
       succeed(first.id)
       const second = runs.create({ ...baseInput(), parentRunId: first.id })
       runs.markStarted(second.id)
 
+      expect(runs.inbox().map((r) => r.id)).toEqual([second.id])
+      expect(runs.inbox()[0]!.status).toBe('running')
+    })
+
+    /**
+     * 대표 턴은 가장 최근 턴(예약)이지만 **지금 일하는 것은 그 앞의 도는 턴이다** (spec §6 FR-20). 예약을 보이면 대화록은
+     * 실행 중인데 인박스만 기다린다고 한다 — 도크 목록의 점이 겪은 것과 같다.
+     */
+    it('도는 턴 뒤에 예약이 걸려 있으면 도는 턴을 보인다', () => {
+      const first = runs.create(baseInput())
+      runs.markStarted(first.id)
+      runs.create({ ...baseInput(), parentRunId: first.id })
+
+      expect(runs.inbox().map((r) => r.id)).toEqual([first.id])
+    })
+
+    it('앞 턴이 실패했어도 새 턴이 돌고 있으면 실행 중이고 배지는 세지 않는다', () => {
+      const first = runs.create(baseInput())
+      fail(first.id)
+      const second = runs.create({ ...baseInput(), parentRunId: first.id })
+      runs.markStarted(second.id)
+
+      expect(runs.inbox().map((r) => r.id)).toEqual([second.id])
+      expect(runs.inboxCounts().total).toBe(0)
+    })
+
+    /**
+     * 끝낸 대화(뿌리에 확인 표시가 있다)라도 **턴이 돌고 있으면 보인다** — 끝내기는 도는 턴을 멈추지 않는다
+     * (agent-sessions FR-9의 4). 턴이 끝나면 확인된 대화라 목록에서 내려간다.
+     */
+    it('확인 표시가 있는 대화도 턴이 도는 동안에는 보이고, 끝나면 내려간다', () => {
+      const first = runs.create(baseInput())
+      runs.markStarted(first.id)
+      runs.close(first.id)
+      expect(runs.get(first.id).reviewedAt).toBeTypeOf('number')
+
+      expect(runs.inbox().map((r) => r.id)).toEqual([first.id])
+
+      succeed(first.id)
       expect(runs.inbox()).toHaveLength(0)
+    })
+
+    it('확인 표시가 있는 대화의 턴이 슬롯을 기다리는 동안에도 보인다', () => {
+      const waiting = runs.create(baseInput())
+      runs.close(waiting.id)
+
+      expect(runs.inbox().map((r) => r.id)).toEqual([waiting.id])
     })
 
     it('건수도 대화 단위로 센다', () => {

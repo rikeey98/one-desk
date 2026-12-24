@@ -168,7 +168,16 @@ describe('InboxPanel', () => {
         expected: ['대화 열기', '다시 실행', '이슈로 만들기', '보관', '관련 이슈 닫기']
       },
       { category: '중단됨', over: { status: 'interrupted' }, expected: ['대화 열기', '다시 실행', '보관'] },
-      { category: '대기 중 취소됨', over: { status: 'canceled', externalSessionId: null }, expected: ['대화 열기', '다시 실행', '보관'] }
+      { category: '대기 중 취소됨', over: { status: 'canceled', externalSessionId: null }, expected: ['대화 열기', '다시 실행', '보관'] },
+      // 도는 대화에는 내리는 버튼이 없다 (inbox-views spec §6 FR-24) — 확인함·보관은 뿌리에 확인 표시를 찍어 그 턴의 결과가
+      // 인박스에 오지 않게 한다. 이슈를 닫는 것도 일이 끝난 뒤의 일이다.
+      { category: '실행 중', over: { status: 'running', endedAt: null, exitCode: null }, expected: ['대화 열기'] },
+      { category: '대기 중', over: { status: 'pending', startedAt: null, endedAt: null, exitCode: null }, expected: ['대화 열기'] },
+      {
+        category: '실행 중 (이슈 첨부)',
+        over: { status: 'running', endedAt: null, exitCode: null, contextItems: [{ type: 'issue', id: 'i1', label: '버그' }] },
+        expected: ['대화 열기']
+      }
     ]
 
     // 첫 실패에서 멈추면 나머지 카테고리의 상태를 못 본다 — 전부 모아서 한 번에 단언한다.
@@ -198,6 +207,50 @@ describe('InboxPanel', () => {
     }
 
     expect(mismatches).toEqual([])
+  })
+})
+
+describe('도는 대화 (docs/sdlc/inbox-views/ spec §6)', () => {
+  const live = run({ id: 'live', status: 'running', userPrompt: '도는 지시', startedAt: Date.UTC(2026, 11, 24, 3, 0), endedAt: null, exitCode: null })
+  const waiting = run({ id: 'wait', status: 'pending', userPrompt: '기다리는 지시', startedAt: null, endedAt: null, exitCode: null, createdAt: Date.UTC(2026, 11, 24, 4, 0) })
+  const done = run({ id: 'done', userPrompt: '끝난 지시', endedAt: Date.UTC(2026, 11, 24, 2, 0) })
+  const card = (text: string) => screen.getByText(text).closest<HTMLElement>('li.inbox-item')!
+
+  it('칩이 실행 중·대기 중이고 색은 그 상태의 것이다', () => {
+    renderPanel([live, waiting])
+    expect(within(card('도는 지시')).getByText('실행 중')).toHaveClass('status', 'status-running')
+    expect(within(card('기다리는 지시')).getByText('대기 중')).toHaveClass('status', 'status-pending')
+  })
+
+  it('머리의 시각은 시작한 때·보낸 때이고 무엇인지 말한다 — 끝난 대화는 예전 그대로다', () => {
+    renderPanel([live, waiting, done])
+    const stamp = (text: string) => card(text).querySelector('.inbox-when')!.textContent
+    expect(stamp('도는 지시')).toBe(`${new Date(live.startedAt!).toLocaleString('ko-KR')} 시작`)
+    expect(stamp('기다리는 지시')).toBe(`${new Date(waiting.createdAt).toLocaleString('ko-KR')} 보냄`)
+    expect(stamp('끝난 지시')).toBe(new Date(done.endedAt!).toLocaleString('ko-KR'))
+  })
+
+  it('대화 열기는 그 턴을 넘긴다', async () => {
+    const { onOpenConversation } = renderPanel([live])
+    await userEvent.click(screen.getByRole('button', { name: '대화 열기' }))
+    expect(onOpenConversation).toHaveBeenCalledWith(live)
+  })
+
+  it('상태별에서는 중단됨과 완료 사이에 실행 중 · 대기 중 묶음이 선다', async () => {
+    renderPanel([done, waiting, live, run({ id: 'cut', status: 'interrupted' })])
+    await userEvent.click(screen.getByRole('button', { name: '상태별' }))
+    expect([...document.querySelectorAll('.inbox-group-head')].map((b) => b.getAttribute('aria-label')))
+      .toEqual(['중단됨 묶음', '실행 중 묶음', '대기 중 묶음', '완료 · 미확인 묶음'])
+  })
+
+  it('모두 요약은 도는 대화를 빼고 센다 — 곧 턴이 늘어 요약이 낡는다. 카드의 요약하기는 남는다', async () => {
+    const digestOf = (conversationId: string): InboxDigest =>
+      ({ conversationId, title: conversationId, turns: 2, summarizable: true, summary: null, job: { state: 'idle' } })
+    const { onSummarize } = renderPanel([live, done], { digests: new Map([['live', digestOf('live')], ['done', digestOf('done')]]) })
+    await userEvent.click(screen.getByRole('button', { name: 'AI 요약' }))
+    await userEvent.click(screen.getByRole('button', { name: '모두 요약 (1건)' }))
+    expect(onSummarize).toHaveBeenCalledWith(['done'])
+    expect(within(card('도는 지시')).getByRole('button', { name: '요약하기' })).toBeInTheDocument()
   })
 })
 

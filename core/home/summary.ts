@@ -31,7 +31,7 @@ export interface HomeSources {
   issues(workspaceId: string): Issue[]
   /** 최신순(`runs.list`) */
   runs(workspaceId: string): Run[]
-  /** 미확인 대화의 대표 턴, 끝난 시각 최신 먼저(`runs.inbox`) */
+  /** 인박스 목록(`runs.inbox`) — 도는 대화의 턴이 앞에 오고, 그 뒤가 미확인 대화의 대표 턴(끝난 시각 최신 먼저). 할 일은 배지 칸으로 거른다 */
   inbox(): Run[]
   /** 돌고 있는 턴의 메모리 스냅샷(`live.ts`) — 없으면 null */
   live(runId: string): LiveSnapshot | null

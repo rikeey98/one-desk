@@ -8,7 +8,7 @@ import type {
   Permission, InboxCounts
 } from '@shared/models'
 import { RUN_EVENT_WINDOW, type RunEvent, type RunUsage } from '@shared/events'
-import { INBOX_RULES, inboxCategory, representativeTurn } from '@shared/inbox'
+import { INBOX_RULES, inboxCategory, inboxTurn } from '@shared/inbox'
 import { readEventTail } from './logTail'
 
 /** db.transaction()의 콜백이 받는 runner. db와 같은 쿼리 빌더 API를 갖는다. */
@@ -117,15 +117,17 @@ function foldUsage(row: typeof run.$inferSelect): RunUsage | null {
 
 export function createRunRepository(db: Database) {
   /**
-   * 인박스에 들어올 수 있는 상태 (설계 §4).
-   * canceled가 들어 있는 이유: 3a부터 앱이 재시작하며 대기 중이던 run을 취소한다.
+   * 인박스에는 **모든 상태**가 온다 — 끝난 대화와, 지금 돌거나 기다리는 대화 (`docs/sdlc/inbox-views/` spec §6,
+   * 2026-12-24. 예전에는 끝난 넷만 걸렀다 — 설계 §4).
+   *
+   * canceled에 대해: 3a부터 앱이 재시작하며 대기 중이던 run을 취소한다.
    * 사용자가 스스로 취소한 턴은 대화를 대표하지 않는다 — 그 대화에 다른 활성 턴이
    * 없으면 execution.cancel이 뿌리에 reviewedAt을 찍어 대화째 빠지고, 있으면 그 턴의
    * 결과가 대화를 대표한다(`docs/sdlc/conversation-fixes/` spec FR-8, 시작하지 못한
    * 취소는 `representativeTurn`이 건너뛴다). 타임아웃은 canceled가 아니라 failed다
-   * (FR-10). 그래서 여기 남는 canceled는 앱이 취소한 것뿐이다.
+   * (FR-10). 그래서 인박스에 남는 canceled는 앱이 취소한 것뿐이다.
    */
-  const INBOX_STATUSES: RunStatus[] = ['succeeded', 'failed', 'interrupted', 'canceled']
+  const ONGOING: RunStatus[] = ['running', 'pending']
 
   /**
    * 아직 살아 있는 id와 **지금의 이름**.
@@ -261,14 +263,26 @@ export function createRunRepository(db: Database) {
   }
 
   /**
-   * 미확인 대화마다 **대표 턴** 하나씩을 골라낸다. `inbox()`와 `inboxCounts()`가
-   * "대화별로 묶어 대표 턴을 고른다"는 같은 규칙을 공유하는 자리다 — 따로
+   * 지금 돌거나 기다리는 턴이 있는 대화의 뿌리 id들 (`docs/sdlc/inbox-views/` spec §6 FR-19).
+   *
+   * **뿌리의 확인 표시를 보지 않는다** — 끝낸 대화도 턴이 도는 동안에는 "지금 도는 대화"다(끝내기는 도는 턴을 멈추지
+   * 않는다). 목록만 이것을 쓴다: 배지는 끝나지 않은 턴을 세지 않으므로 `inboxCounts`에는 필요 없다.
+   */
+  function ongoingRootIds(): string[] {
+    const rows = db.select({ id: run.id, rootRunId: run.rootRunId }).from(run)
+      .where(inArray(run.status, ONGOING)).all()
+    return rows.map((r) => r.rootRunId ?? r.id)
+  }
+
+  /**
+   * 대화마다 **인박스가 보일 턴** 하나씩을 골라낸다. `inbox()`와 `inboxCounts()`가
+   * "대화별로 묶어 턴 하나를 고른다"는 같은 규칙을 공유하는 자리다 — 따로
    * 짜면 배지와 목록이 어긋날 수 있다 (설계 §5).
    *
-   * 대표 턴은 "마지막으로 만든 턴"이 아니다. 시작하지 못하고 취소된 예약은 건너뛴다
-   * — 그러지 않으면 2턴의 실패가 3턴 예약의 canceled에 가려 배지에서 빠진다
-   * (`docs/sdlc/conversation-fixes/` spec FR-1·FR-2). 규칙은 `shared/inbox.ts`의
-   * `representativeTurn` 하나이고 renderer의 도크 목록도 그것을 쓴다.
+   * 고르는 규칙은 `shared/inbox.ts`의 `inboxTurn` 하나다: 도는 턴, 없으면 기다리는 턴, 없으면
+   * 대표 턴(`representativeTurn` — renderer의 도크 목록도 그것을 쓴다). 대표 턴은 "마지막으로
+   * 만든 턴"이 아니다. 시작하지 못하고 취소된 예약은 건너뛴다 — 그러지 않으면 2턴의 실패가
+   * 3턴 예약의 canceled에 가려 배지에서 빠진다 (`docs/sdlc/conversation-fixes/` spec FR-1·FR-2).
    *
    * **컬럼은 호출자가 고른다.** `inbox()`는 화면에 그릴 전체 run이 필요하지만
    * `inboxCounts()`는 세기만 하면 되므로, `select`로 필요한 컬럼만 읽게 한다
@@ -285,11 +299,11 @@ export function createRunRepository(db: Database) {
     const rows = select(rootIds)
 
     const rootOf = new Set(rootIds)
-    // 최신순으로 들어오므로 대화별 목록도 최신순이다 — representativeTurn의 입력 순서다.
+    // 최신순으로 들어오므로 대화별 목록도 최신순이다 — inboxTurn의 입력 순서다.
     const turnsOf = new Map<string, T[]>()
     for (const row of rows) {
       const key = row.rootRunId ?? row.id
-      // 뿌리가 이미 확인된 대화의 턴이 섞여 들어올 수 있다 — 걸러낸다.
+      // 고르지 않은 대화의 턴이 섞여 들어올 수 있다 — 걸러낸다.
       if (!rootOf.has(key)) continue
       const list = turnsOf.get(key)
       if (list) list.push(row)
@@ -297,8 +311,8 @@ export function createRunRepository(db: Database) {
     }
     const picked: T[] = []
     for (const turns of turnsOf.values()) {
-      const turn = representativeTurn(turns)
-      if (turn && INBOX_STATUSES.includes(turn.status)) picked.push(turn)
+      const turn = inboxTurn(turns)
+      if (turn) picked.push(turn)
     }
     return picked
   }
@@ -307,22 +321,28 @@ export function createRunRepository(db: Database) {
   const byLatest = [desc(run.createdAt), desc(sql`rowid`)] as const
 
   /**
-   * 지금 사용자의 손이 필요한 대화만 모은다 (설계 §5).
+   * 아직 내리지 않은 대화와, 지금 돌거나 기다리는 대화를 모은다 (설계 §5, `docs/sdlc/inbox-views/` spec §6).
    *
    * **단위는 run이 아니라 대화다.** 미확인 판정은 root run의 reviewedAt으로
-   * 하고, 보여줄 내용은 그 대화의 대표 턴(`representativeTurn` — 시작하지 못하고 취소된
-   * 턴을 건너뛴 가장 최근 턴)에서 가져온다. 턴마다 한 줄씩
+   * 하고, 보여줄 내용은 그 대화의 턴 하나(`inboxTurn` — 도는 턴, 없으면 기다리는 턴, 없으면 시작하지
+   * 못하고 취소된 턴을 건너뛴 가장 최근 턴)에서 가져온다. 턴마다 한 줄씩
    * 쌓이면 긴 대화 하나가 인박스를 덮어버린다.
    *
    * 모든 workspace를 가로지른다 — 어디에 쌓였는지는 사이드바 배지가 보여준다.
+   *
+   * **순서**(FR-21): 도는 것(최근에 시작한 것부터) → 기다리는 것(최근에 보낸 것부터) → 끝난 것(최근에 끝난 것부터).
+   * 화면의 `최신 먼저`가 이 순서를 쓰고 `오래된 먼저`가 정확히 뒤집는다.
    */
   function inbox(): Run[] {
-    const rootIds = unreviewedRootIds()
+    // 확인 표시가 있는 대화는 턴이 도는 동안에만 온다 — 끝나면 `ongoingRootIds`에서 빠져 스스로 내려간다
+    const rootIds = [...new Set([...unreviewedRootIds(), ...ongoingRootIds()])]
     const items = lastTurnsOf(rootIds, (ids) => db.select().from(run)
       .where(or(inArray(run.rootRunId, ids), inArray(run.id, ids)))
       .orderBy(...byLatest).all())
-    // endedAt만으로는 같은 밀리초에 끝난 항목들의 순서가 흔들린다.
-    const sorted = [...items].sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+    const rank = (r: Run['status']) => r === 'running' ? 0 : r === 'pending' ? 1 : 2
+    const at = (r: typeof items[number]) => (r.status === 'running' ? r.startedAt : r.status === 'pending' ? r.createdAt : r.endedAt) ?? 0
+    // 안정 정렬이다 — 같은 밀리초의 항목은 읽은 순서(만든 순서의 역순)가 가른다.
+    const sorted = [...items].sort((a, b) => rank(a.status) - rank(b.status) || at(b) - at(a))
     return hydrate(sorted)
   }
 

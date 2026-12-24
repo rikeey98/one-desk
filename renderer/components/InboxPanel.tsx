@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { inboxCategory, CATEGORY_LABELS, type InboxCategory } from '@shared/inbox'
+import { inboxCategory, isOngoing, CATEGORY_LABELS, type InboxCategory } from '@shared/inbox'
 import { titleOf } from '@shared/conversationTitle'
 import type { DelegationView, InboxDigest, Run, SummarySettings, Workspace } from '@shared/models'
 import { conversationIdOf } from '../conversation'
 import { previewOf } from '../itemPreview'
 import {
-  groupByStatus, groupByWorkspace, readInboxCollapsed, readInboxView, sortInbox, sourceLabel, summaryLines, wantsSummary,
+  groupByStatus, groupByWorkspace, isOngoingRun, readInboxCollapsed, readInboxView, sortInbox, sourceLabel, stampOf, summaryLines,
+  wantsSummary,
   writeInboxCollapsed, writeInboxView,
   type InboxContent, type InboxDigests, type InboxMode, type InboxOrder, type InboxView, type ReposByWorkspace
 } from '../inboxView'
@@ -25,8 +26,20 @@ function when(ms: number | null): string {
   return ms === null ? '' : new Date(ms).toLocaleString('ko-KR')
 }
 
-/** 카테고리마다 다음 수를 미리 제시한다 (설계 §5). */
-function shows(category: InboxCategory, action: 'open' | 'restart' | 'confirm' | 'archive' | 'makeIssue'): boolean {
+/** 카드 머리의 시각 — 끝나지 않은 턴은 `… 시작`·`… 보냄` (`stampOf`) */
+function stamp(run: Run): string {
+  const { at, suffix } = stampOf(run)
+  return suffix === null ? when(at) : `${when(at)} ${suffix}`
+}
+
+/**
+ * 카테고리마다 다음 수를 미리 제시한다 (설계 §5).
+ *
+ * **도는 대화에는 `대화 열기`뿐이다** (`docs/sdlc/inbox-views/` spec §6 FR-24). 확인함·보관은 뿌리에 확인 표시를 찍는데, 그
+ * 표시는 새 턴을 만들 때만 지워진다 — 도는 중에 찍으면 그 턴의 결과가 인박스에 오지 않는다.
+ */
+function shows(category: InboxCategory, action: 'open' | 'restart' | 'confirm' | 'archive' | 'makeIssue' | 'closeIssue'): boolean {
+  if (isOngoing(category)) return action === 'open'
   switch (action) {
     // 대화창이 로그와 이어서 실행을 함께 주므로 "대화 열기" 하나로 충분하다
     // (설계 §5 — 옛 "로그 보기"·"이어서 실행" 두 조건의 합집합). dropped라고
@@ -42,6 +55,8 @@ function shows(category: InboxCategory, action: 'open' | 'restart' | 'confirm' |
     case 'confirm': return category === 'done'
     case 'archive': return category !== 'done'
     case 'makeIssue': return category === 'failed'
+    // 이슈가 붙으면 끝난 대화 어디서나 닫을 수 있다 — 도는 대화만 뺀다(일이 끝나지 않았다)
+    case 'closeIssue': return true
   }
 }
 
@@ -149,7 +164,7 @@ function InboxItem({ run, digest, content, showCategory, source, delegation, act
         {/* 전역 목록이라 어느 workspace 것인지가 없으면 맥락이 사라진다. */}
         {source !== null && <span className="inbox-ws">{source}</span>}
         {digest && digest.turns > 1 && <span className="inbox-turns">{digest.turns}턴</span>}
-        <span className="inbox-when">{when(run.endedAt)}</span>
+        <span className="inbox-when">{stamp(run)}</span>
       </div>
       {/* 제목이 이 지시에서 온 것이면 바로 아래 줄과 같은 글이다. 요약은 지시를 대신하므로 그때는 늘 제목이 선다 (FR-2) */}
       {digest && (!original || digest.title !== titleOf(run)) && <div className="inbox-title">{digest.title}</div>}
@@ -174,7 +189,7 @@ function InboxItem({ run, digest, content, showCategory, source, delegation, act
         {shows(category, 'makeIssue') && (
           <button type="button" onClick={() => actions.onMakeIssue(run)}>이슈로 만들기</button>
         )}
-        {issueIds.map((id) => (
+        {shows(category, 'closeIssue') && issueIds.map((id) => (
           <button key={id} type="button" onClick={() => actions.onCloseIssue(run, id)}>
             관련 이슈 닫기
           </button>
@@ -267,7 +282,9 @@ export function InboxPanel({
   const [view, setView] = useState<InboxView>(readInboxView)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(readInboxCollapsed)
   const actions: ItemActions = { onReview, onOpenConversation, onRestart, onCloseIssue, onMakeIssue, onSummarize }
+  // 도는 대화는 뺀다 — 곧 턴이 늘어 방금 쓴 요약이 낡는다. 카드의 `요약하기`로는 맡길 수 있다 (spec §6 FR-25)
   const pendingSummaries = items
+    .filter((run) => !isOngoingRun(run))
     .map((run) => digests.get(conversationIdOf(run)))
     .filter((d) => d !== undefined && wantsSummary(d))
     .map((d) => d!.conversationId)
@@ -397,7 +414,7 @@ export function InboxPanel({
             className="inbox-order"
             data-order={view.order}
             aria-label={`정렬: ${ORDER_LABELS[view.order]}`}
-            title="누르면 순서를 뒤집습니다 — 기준은 대화가 끝난 시각"
+            title="누르면 순서를 뒤집습니다 — 기준은 대화가 끝난 시각이고, 도는 대화는 가장 최신으로 칩니다"
             onClick={() => changeView({ ...view, order: view.order === 'desc' ? 'asc' : 'desc' })}
           >
             <IconArrowDown width="12" height="12" />

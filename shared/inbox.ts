@@ -8,20 +8,36 @@ import type { RunStatus } from './models'
  * 확인이 **같은 표**와 **같은 대표 턴 규칙**을 봐야 한다. 따로 두면 "배지엔 안 잡히는데
  * 자동 확인도 안 되는" 칸이 조용히 생긴다 (docs/sdlc/conversation-lifecycle/ spec
  * FR-1·FR-3, docs/sdlc/conversation-fixes/ spec FR-1·FR-4).
+ *
+ * **`running`·`queued`는 끝나지 않은 대화다** (`docs/sdlc/inbox-views/` spec §6, 2026-12-24 — 3b 설계 §4의 "인박스는
+ * 끝난 것만"을 사용자가 뒤집었다). 인박스가 workspace를 넘어 "지금 무엇이 도는가"도 보이게 하려는 것이다.
  */
-export type InboxCategory = 'needs-answer' | 'done' | 'failed' | 'interrupted' | 'dropped'
+export type InboxCategory = 'needs-answer' | 'done' | 'failed' | 'interrupted' | 'dropped' | 'running' | 'queued'
 
 /** 표를 도는 테스트가 카테고리를 옮겨 적지 않도록 목록을 여기서 준다. */
 export const CATEGORIES = [
-  'needs-answer', 'done', 'failed', 'interrupted', 'dropped'
+  'needs-answer', 'done', 'failed', 'interrupted', 'dropped', 'running', 'queued'
 ] as const satisfies readonly InboxCategory[]
 
+/** 이름은 턴의 상태 이름(`renderer/runStatus.ts`)과 같은 말이어야 한다 — 도크의 점과 인박스의 칩이 같은 턴을 다르게 부르면 안 된다 */
 export const CATEGORY_LABELS: Record<InboxCategory, string> = {
   'needs-answer': '답변 필요',
   done: '완료 · 미확인',
   failed: '실패',
   interrupted: '중단됨',
-  dropped: '대기 중 취소됨'
+  dropped: '대기 중 취소됨',
+  running: '실행 중',
+  queued: '대기 중'
+}
+
+/**
+ * 끝나지 않은 대화의 카테고리 — 턴이 돌거나(슬롯·앞 턴을) 기다린다. 턴이 끝나면 다른 카테고리가 되어 스스로 떠난다.
+ * 그래서 `INBOX_RULES`의 불변식(아래)이 이 둘을 뺀 나머지에만 걸린다.
+ */
+export const ONGOING_CATEGORIES = ['running', 'queued'] as const satisfies readonly InboxCategory[]
+
+export function isOngoing(category: InboxCategory): boolean {
+  return (ONGOING_CATEGORIES as readonly InboxCategory[]).includes(category)
 }
 
 /** 카테고리 하나에 걸린 인박스 규칙. */
@@ -40,8 +56,9 @@ export interface InboxRule {
  * 세되 열면 확인된다"로 바꾸면서(intent 결정, 2026-09-27) 칸을 둘로 넓혔다. **표를
  * 둘로 나누지 말 것** — 두 곳에 적으면 어느 쪽에도 안 걸리는 카테고리가 생기고, 그
  * 대화는 인박스 목록에만 영원히 남는다. 부정 관계가 풀린 자리는 `inbox.test.ts`의
- * 불변식 둘이 지킨다: 배지에 세지 않는 것은 반드시 열면 확인되고, 열어 봐도 남는 것은
- * 답변 필요 하나뿐이다.
+ * 불변식 둘이 지킨다: **끝난 대화 중** 배지에 세지 않는 것은 반드시 열면 확인되고, 열어 봐도
+ * 남는 것은 답변 필요 하나뿐이다. 도는 대화(`ONGOING_CATEGORIES`)는 두 칸이 다 false여도
+ * 남지 않는다 — 턴이 끝나면 카테고리가 바뀐다.
  *
  * 2026-09-23의 "실패는 열어 봐도 남는다"로 되돌리려면 failed·interrupted의
  * `clearsOnView` 둘만 바꾼다.
@@ -57,7 +74,12 @@ export const INBOX_RULES: Record<InboxCategory, InboxRule> = {
   // 끝났고 답도 나왔다. 읽는 것 말고 할 일이 없다.
   done: { badge: false, clearsOnView: true },
   // 앱이 재시작하며 내린 예약이다. 알 필요는 있어도 손을 댈 것은 없다.
-  dropped: { badge: false, clearsOnView: true }
+  dropped: { badge: false, clearsOnView: true },
+  // 돌고 있다. 손댈 것이 없으니 배지가 아니고, 열었다고 확인 표시를 찍으면 이 턴의 결과가 인박스에 오지 않는다 —
+  // 확인 표시는 새 턴을 만들 때만 지워진다(`create(parentRunId)`).
+  running: { badge: false, clearsOnView: false },
+  // 슬롯이나 앞 턴을 기다린다. 실행 중과 같다.
+  queued: { badge: false, clearsOnView: false }
 }
 
 /**
@@ -83,9 +105,29 @@ export function representativeTurn<T extends { status: RunStatus; startedAt: num
     ?? turnsLatestFirst[0]
 }
 
+/**
+ * **인박스가 대화마다 보이는 턴** (`docs/sdlc/inbox-views/` spec §6 FR-20) — 도는 턴, 없으면 기다리는 턴, 없으면 대표 턴.
+ *
+ * 대표 턴만 쓰면 도는 턴 뒤에 걸린 예약이 대화를 `대기 중`으로 만든다. 대화록은 실행 중인데 인박스만 기다린다고 하게
+ * 된다 — 도크 목록의 점이 `conv.active ?? conv.state`를 그리는 것과 같은 이유다. **배지는 달라지지 않는다**: 끝나지 않은
+ * 턴은 어느 쪽이든 배지에 세지 않는다.
+ *
+ * 입력은 최신순이고 `representativeTurn`과 같은 두 필드만 요구한다.
+ */
+export function inboxTurn<T extends { status: RunStatus; startedAt: number | null }>(
+  turnsLatestFirst: readonly T[]
+): T | undefined {
+  return turnsLatestFirst.find((t) => t.status === 'running')
+    ?? turnsLatestFirst.find((t) => t.status === 'pending')
+    ?? representativeTurn(turnsLatestFirst)
+}
+
 export function inboxCategory(
   run: { status: RunStatus; needsAnswer: boolean }
 ): InboxCategory {
+  // 끝나지 않은 턴은 상태가 먼저다 — `done`으로 떨어지면 카드에 `확인함`이 선다.
+  if (run.status === 'running') return 'running'
+  if (run.status === 'pending') return 'queued'
   // needsAnswer가 먼저다. succeeded로 끝나도 agent가 질문하고 멈춘 것일 수 있다.
   if (run.needsAnswer) return 'needs-answer'
   if (run.status === 'failed') return 'failed'

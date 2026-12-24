@@ -127,6 +127,20 @@ describe('buildHomeSummary — 할 일 (FR-3)', () => {
     expect(s.todos).toEqual([])
   })
 
+  // 인박스 목록에는 도는 대화도 온다 (inbox-views spec §6) — 홈의 할 일과 배지는 그것을 세지 않는다
+  it('도는 대화와 기다리는 대화는 인박스 목록에 있어도 할 일이 아니다', () => {
+    const src = sources({
+      workspaces: [ws('a')],
+      runs: [
+        run('live', 'a', { status: 'running', endedAt: null, resultText: null }),
+        run('wait', 'a', { status: 'pending', startedAt: null, endedAt: null, resultText: null })
+      ]
+    })
+    expect(src.inbox().map((r) => r.id).sort()).toEqual(['live', 'wait'])
+    expect(buildHomeSummary(src, input).todos).toEqual([])
+    expect(homeCount(src, { now: NOW })).toBe(0)
+  })
+
   it('정리 안 됨·오래 안 본은 workspace마다 한 줄이고 앞 세 제목을 싣는다 — 0이면 줄이 없다', () => {
     const s = buildHomeSummary(sources({
       workspaces: [ws('a'), ws('b')],

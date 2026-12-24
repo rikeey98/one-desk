@@ -1,6 +1,11 @@
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { launchApp } from './driver'
 import { waitConvStatus } from './dock'
+
+/** 있으면 화면을 라이트·다크로 남긴다 — 사람이 눈으로 볼 캡처다 */
+const OUT = process.env['ONE_DESK_CAPTURE_DIR']
 
 const PROMPT = '인박스 확인용 지시'
 
@@ -160,5 +165,64 @@ describe('결과 인박스', () => {
     // 정렬을 뒤집으면 이름이 지금 순서를 말한다
     await sort.click()
     await page.getByRole('button', { name: '정렬: 오래된 먼저' }).waitFor({ state: 'visible', timeout: 5_000 })
+  })
+
+  /**
+   * **도는 대화도 인박스에 온다** (`docs/sdlc/inbox-views/` spec §6). 단위 테스트가 못 보는 것 — 턴이 시작하고 끝날 때 core가
+   * 내는 인박스 알림으로 **화면을 벗어나지 않고** 카드가 바뀌는 것.
+   */
+  it('도는 대화가 실행 중으로 뜨고 대화 열기만 있으며, 끝나면 그 자리에서 완료 · 미확인이 된다', async () => {
+    const app = await launchApp({ env: { ONE_DESK_FAKE_DELAY_MS: '7000' } })
+    const page = app.page
+
+    await page.getByPlaceholder('새 workspace 이름…').fill('live-ws')
+    await page.getByPlaceholder('새 workspace 이름…').press('Enter')
+    const wsButton = page.getByRole('button', { name: /^live-ws$/ })
+    await wsButton.waitFor({ state: 'visible', timeout: 10_000 })
+    await wsButton.click()
+
+    await page.getByRole('button', { name: 'repo 등록' }).click()
+    await page.getByPlaceholder('repo 이름').fill('샘플')
+    await page.getByPlaceholder('/절대/경로').fill(app.repoDir)
+    await page.getByRole('button', { name: '추가' }).click()
+    await page.getByRole('button', { name: '샘플 맥락에 담기' })
+      .waitFor({ state: 'visible', timeout: 10_000 })
+
+    await page.getByPlaceholder(/무엇을 시킬지/).fill('도는 중에 볼 지시')
+    await page.getByRole('button', { name: '실행', exact: true }).click()
+    await waitConvStatus(page, '도는 중에 볼 지시', 'running')
+
+    const inboxLink = page.getByRole('navigation').getByRole('button', { name: /인박스/ })
+    await inboxLink.click()
+    const card = page.locator('.inbox-item').filter({ hasText: '도는 중에 볼 지시' })
+    await card.locator('.status.status-running').waitFor({ state: 'visible', timeout: 5_000 })
+    expect(await card.locator('.status').textContent()).toBe('실행 중')
+    expect(await card.locator('.inbox-ws').textContent()).toBe('live-ws · 샘플')
+    expect(await card.locator('.inbox-when').textContent()).toMatch(/ 시작$/)
+    // 내리는 버튼이 없다 — 도는 중에 확인 표시를 찍으면 이 턴의 결과가 인박스에 오지 않는다
+    expect(await card.getByRole('button').allTextContents()).toEqual(['대화 열기'])
+    // 배지는 손이 필요한 것만 센다
+    expect(await inboxLink.locator('.badge').count()).toBe(0)
+
+    if (OUT) {
+      mkdirSync(OUT, { recursive: true })
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme })
+        await page.waitForTimeout(250)
+        await page.screenshot({ path: join(OUT, `inbox-running-${colorScheme}.png`) })
+      }
+      await page.emulateMedia({ colorScheme: 'light' })
+      await page.getByRole('group', { name: '인박스 보기' }).getByRole('button', { name: '상태별' }).click()
+      await page.getByRole('button', { name: '실행 중 묶음', exact: true }).waitFor({ state: 'visible', timeout: 5_000 })
+      await page.screenshot({ path: join(OUT, 'inbox-running-status-light.png') })
+      await page.getByRole('group', { name: '인박스 보기' }).getByRole('button', { name: '시간순' }).click()
+    }
+
+    // 인박스에 머문 채로 턴이 끝난다 — 같은 카드가 완료 · 미확인이 되고 확인함이 선다
+    await card.locator('.status.status-succeeded').waitFor({ state: 'visible', timeout: 20_000 })
+    expect(await card.locator('.status').textContent()).toBe('완료 · 미확인')
+    expect(await card.locator('.inbox-when').textContent()).not.toMatch(/시작$/)
+    expect(await card.getByRole('button').allTextContents()).toEqual(['대화 열기', '확인함'])
+    expect(await page.locator('.inbox-item').count()).toBe(1)
   })
 })

@@ -1,4 +1,4 @@
-import { CATEGORY_LABELS, inboxCategory, type InboxCategory } from '@shared/inbox'
+import { CATEGORY_LABELS, inboxCategory, isOngoing, type InboxCategory } from '@shared/inbox'
 import type { InboxDigest, Repo, Run, Workspace } from '@shared/models'
 import { repoOfCwd } from '@shared/repoPath'
 
@@ -26,13 +26,32 @@ export type ReposByWorkspace = Readonly<Record<string, readonly Repo[]>>
 export const MISSING_WORKSPACE = '(사라진 workspace)'
 export const OTHER_REPO = '기타'
 
+/** 끝나지 않은 턴인가 — 돌거나 기다린다 (spec §6) */
+export function isOngoingRun(run: Pick<Run, 'status' | 'needsAnswer'>): boolean {
+  return isOngoing(inboxCategory(run))
+}
+
 /**
  * 끝난 시각으로 정렬한다 (FR-2). 최신 먼저는 안정 정렬이라 같은 시각은 core가 준 순서 그대로이고, 오래된 먼저는 그 결과를
  * **정확히 뒤집는다** — 같은 시각끼리의 순서까지 뒤집혀 정렬 버튼을 두 번 누르면 제자리다.
+ *
+ * **도는 대화는 가장 최신으로 친다** (spec §6 FR-21) — 끝난 시각이 없다고 0으로 치면 지금 벌어지는 일이 가장 오래된 일
+ * 밑에 깔린다. 그들끼리는 core가 준 순서(도는 것 → 기다리는 것) 그대로다.
  */
 export function sortInbox(items: readonly Run[], order: InboxOrder): Run[] {
-  const latestFirst = [...items].sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+  const ended = items.filter((r) => !isOngoingRun(r)).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+  const latestFirst = [...items.filter(isOngoingRun), ...ended]
   return order === 'desc' ? latestFirst : latestFirst.reverse()
+}
+
+/**
+ * 카드 머리의 시각 (spec §6 FR-23). 끝난 턴은 끝난 시각 그대로이고, 끝나지 않은 턴은 무엇의 시각인지 말을 붙인다 —
+ * 말이 없으면 도는 턴의 시작 시각이 끝난 시각으로 읽힌다.
+ */
+export function stampOf(run: Run): { at: number | null; suffix: '시작' | '보냄' | null } {
+  if (run.status === 'running') return { at: run.startedAt, suffix: '시작' }
+  if (run.status === 'pending') return { at: run.createdAt, suffix: '보냄' }
+  return { at: run.endedAt, suffix: null }
 }
 
 /**
@@ -137,10 +156,13 @@ export function groupByWorkspace(
 }
 
 /**
- * 상태별 묶음의 순서 (FR-10) — 손이 필요한 것이 위다. 배지가 세는 셋(답변 필요·실패·중단됨)이 먼저 온다. 정렬과 무관하게
+ * 상태별 묶음의 순서 (FR-10) — 손이 필요한 것이 위다. 배지가 세는 셋(답변 필요·실패·중단됨)이 먼저 오고, 그다음이 지금
+ * 도는 것(spec §6 FR-22), 그 아래가 읽기만 하면 되는 것이다. 정렬과 무관하게
  * 고정이다. **모든 카테고리를 담아야 한다** — 빠진 카테고리의 대화는 상태별 보기에서 사라진다(`inboxView.test`가 지킨다).
  */
-export const STATUS_ORDER: readonly InboxCategory[] = ['needs-answer', 'failed', 'interrupted', 'done', 'dropped']
+export const STATUS_ORDER: readonly InboxCategory[] = [
+  'needs-answer', 'failed', 'interrupted', 'running', 'queued', 'done', 'dropped'
+]
 
 export interface StatusGroup {
   /** `status:<카테고리>` */
@@ -167,7 +189,10 @@ export function groupByStatus(items: readonly Run[], order: InboxOrder): StatusG
 /** 대화 id → 정리. 아직 못 읽은 대화는 키가 없다 */
 export type InboxDigests = ReadonlyMap<string, InboxDigest>
 
-/** `모두 요약`이 맡길 대화인가 — 요약이 없거나 낡았고, 지금 쓰는 중이 아니다 (inbox-summary FR-6) */
+/**
+ * `모두 요약`이 맡길 대화인가 — 요약이 없거나 낡았고, 지금 쓰는 중이 아니다 (inbox-summary FR-6). 도는 대화를 빼는 것은
+ * 부르는 쪽이 한다(`InboxPanel` — 여기는 정리만 본다).
+ */
 export function wantsSummary(digest: InboxDigest): boolean {
   return digest.summarizable && digest.job.state !== 'running' && (digest.summary === null || digest.summary.newerTurns > 0)
 }

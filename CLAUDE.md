@@ -372,11 +372,27 @@ workspace 이름 그대로이고 펼친 목록과 동시에 서지 않아 같은
 보기 세 칸(`인박스 보기` 그룹)과 정렬 버튼(`정렬: 최신 먼저`/`정렬: 오래된 먼저` — 기준은 대표 턴의 `endedAt`, 오래된 먼저는 최신 먼저를
 **정확히 뒤집은** 순서)이다. 기본은 시간순 · 최신 먼저로 예전 화면 그대로이고(`.inbox-list > li.inbox-item`), 시간순 카드의 소속이
 `workspace · repo`로 넓어졌다. workspace별은 workspace → repo 두 단이고 묶음 순서는 정렬한 목록에서 첫 항목이 나온 순(`기타`는 workspace
-안 맨 아래), 상태별은 답변 필요 → 실패 → 중단됨 → 완료·미확인 → 대기 중 취소됨 고정이다. 묶음 머리의 이름은 `<이름> 묶음`
+안 맨 아래), 상태별은 답변 필요 → 실패 → 중단됨 → 실행 중 → 대기 중 → 완료·미확인 → 대기 중 취소됨 고정이다. 묶음 머리의 이름은 `<이름> 묶음`
 (`회사 · api 묶음`)이고 접힘·보기·정렬은 이 장비의 localStorage에 남는다. 판정은 전부 `renderer/inboxView.ts`의 순수 함수다. **항목의 repo는
 그 run의 workspace에 등록된 repo에서만 찾는다**(`repoOfItem`) — 인박스는 workspace를 넘는 목록이라 App이 `useInboxRepos`로 workspace마다
 `repos.list`를 읽어 `InboxPanel`의 필수 prop `reposByWorkspace`로 내린다(인박스가 열려 있을 때만). 경로로 repo를 찾는 것은
 `conversation.ts`의 `repoOfCwd` 한 함수이고 도크 구획·코드 칸이 같이 쓴다.
+
+**도는 대화도 인박스에 온다** (`docs/sdlc/inbox-views/` spec §6, 2026-12-24 — 3b 설계 §4의 "인박스는 끝난 것만"을 사용자가 뒤집었다).
+마이그레이션·IPC 채널 없음 — `runs.inbox()`의 목록이 늘 뿐이다. 턴이 돌거나(`running`) 기다리는(`pending`) 대화는 **뿌리의 확인 표시와
+무관하게** 목록에 오고(끝낸 대화도 턴이 도는 동안에는 보인다 — 저장소의 `ongoingRootIds`), 카드는 `shared/inbox.ts`의 `inboxTurn`이
+고른 턴이다: 도는 턴, 없으면 기다리는 턴, 없으면 대표 턴. 인박스 카테고리가 둘 늘었다 — `running`(`실행 중`) · `queued`(`대기 중`).
+- **둘 다 배지에 세지 않고 열어도 확인되지 않는다.** 확인 표시는 새 턴을 **만들 때만** 지워지므로 도는 중에 찍으면 그 턴의 결과가
+  인박스에 오지 않는다. 그래서 카드의 행동이 **`대화 열기` 하나**다(`InboxPanel`의 `shows` — `확인함`·`보관`·`관련 이슈 닫기`가 없다).
+  `inboxCategory`가 끝나지 않은 턴을 `done`으로 떨어뜨리면 `확인함`이 서고 이 약속이 깨진다.
+- **`INBOX_RULES`의 불변식 둘은 끝난 카테고리에만 걸린다**(`ONGOING_CATEGORIES`·`isOngoing`) — 도는 대화는 두 칸이 다 false여도
+  목록에 영원히 남지 않는다: 턴이 끝나면 카테고리가 바뀐다.
+- **순서는 core가 정한다**: 도는 것(최근에 시작한 것부터) → 기다리는 것(최근에 보낸 것부터) → 끝난 것. 화면의 `sortInbox`는 끝나지 않은
+  것을 core가 준 순서 그대로 맨 위에 두고(끝난 시각이 없다고 0으로 치면 맨 아래로 간다), `오래된 먼저`가 그것을 정확히 뒤집는다.
+- 카드 머리의 시각은 `… 시작`·`… 보냄`이다(`stampOf`). `모두 요약`은 도는 대화를 빼고 센다. 진행(지금 도는 도구)은 보이지 않는다 —
+  턴의 시작과 끝에 core가 이미 내는 인박스 알림으로만 다시 읽는다.
+- **인박스가 비었다고 가정하는 e2e는 도는 턴이 없을 때만 맞다** — `처리할 결과가 없습니다`와 `.inbox-item` 개수를 보는 시나리오는 턴이
+  끝난 뒤에 인박스를 연다. 홈의 할 일은 달라지지 않는다(`badgeRuns`가 배지 칸으로 거른다).
 
 **WSL2 안의 repo를 WSL 안의 claude로 돌린다** (`docs/sdlc/wsl-support/`). **첫 실행에 마이그레이션 `0011`이 돈다** —
 `repo.agent_env` 하나(기본 `host`, 백필 없음). repo 탭의 라디오 `claude 실행 환경`(`Windows` | `WSL`, Windows에서만 보인다)이
@@ -1025,7 +1041,7 @@ describe("턴 도중 죽은 프로세스는 종료 코드가 0이어도 failed�
 
 **그 함정은 e2e에는 해당하지 않는다 — `e2e/driver.ts`가 `ONE_DESK_AGENT_LAUNCHER`로 node를 물린다.** 그래서 **e2e의 run은 두 플랫폼에서 똑같이 성공한다.** 위 항목이 말하는 "항상 `failed`"는 `ONE_DESK_AGENT_PATH`만 세우는 **단위 테스트**(`core/index.test.ts`)의 이야기다. 둘을 섞으면 반대 방향으로 두 번 틀린다: 단위 테스트에 `succeeded`를 못 박으면 macOS에서만 초록이고, e2e에서 "어차피 실패하니까"로 판단을 건너뛰면 실제로는 성공하는 경로를 검증하지 못한다. **단위 테스트에서 run 결과에 기대는 단언은 카테고리를 실제 행에서 다시 계산해 쓴다**(`core/index.test.ts`의 "run이 끝나면 인박스 카운트를 push한다"가 그 모양이다).
 
-**배지가 세는 것과 열었을 때 자동 확인되는 것은 `INBOX_RULES` 한 표의 두 칸이다** (`shared/inbox.ts`, `docs/sdlc/conversation-fixes/` FR-4). core의 `inboxCounts()`는 `badge` 칸을, renderer의 `Dock`은 `clearsOnView` 칸을 본다 — 표를 두 곳에 적으면 **어느 쪽에도 안 걸리는 카테고리**가 생겨 그 대화는 인박스 목록에만 영원히 남는다. `shared/`에 둔 이유가 이것이다. 예전의 한 칸짜리 `ACTIONABLE`에서는 두 판정이 서로의 부정이었지만 **이제 아니다** — 실패·중단은 배지에 세면서 열면 확인된다(2026-09-27 결정). 부정 관계가 풀린 자리는 `inbox.test.ts`의 불변식 둘이 지킨다: 배지에 세지 않는 것은 반드시 열면 확인되고, 열어 봐도 남는 것은 답변 필요 하나뿐이다. **표를 다시 한 칸으로 접지 말 것.** 같은 파일의 `representativeTurn`이 **대화의 상태를 정하는 한 함수**다 — 시작하지 못하고 취소된 턴을 건너뛴 가장 최근 턴이고, core의 인박스·배지(`lastTurnsOf`)와 renderer의 도크 목록(`Conversation.state`)이 같이 쓴다. 따로 적으면 배지와 도크가 다른 턴을 본다. `inboxCategory`·`representativeTurn`이 `Run`이 아니라 `{ status, needsAnswer }`·`{ status, startedAt }`만 받는 것도 의도다 — `inboxCounts`의 슬림한 select가 그대로 들어가야 `assembled_prompt`를 나르지 않는다.
+**배지가 세는 것과 열었을 때 자동 확인되는 것은 `INBOX_RULES` 한 표의 두 칸이다** (`shared/inbox.ts`, `docs/sdlc/conversation-fixes/` FR-4). core의 `inboxCounts()`는 `badge` 칸을, renderer의 `Dock`은 `clearsOnView` 칸을 본다 — 표를 두 곳에 적으면 **어느 쪽에도 안 걸리는 카테고리**가 생겨 그 대화는 인박스 목록에만 영원히 남는다. `shared/`에 둔 이유가 이것이다. 예전의 한 칸짜리 `ACTIONABLE`에서는 두 판정이 서로의 부정이었지만 **이제 아니다** — 실패·중단은 배지에 세면서 열면 확인된다(2026-09-27 결정). 부정 관계가 풀린 자리는 `inbox.test.ts`의 불변식 둘이 지킨다: **끝난 대화 중** 배지에 세지 않는 것은 반드시 열면 확인되고, 열어 봐도 남는 것은 답변 필요 하나뿐이다(도는 대화의 `running`·`queued`는 예외다 — 위 "도는 대화도 인박스에 온다" 절). **표를 다시 한 칸으로 접지 말 것.** 같은 파일의 `representativeTurn`이 **대화의 상태를 정하는 한 함수**다 — 시작하지 못하고 취소된 턴을 건너뛴 가장 최근 턴이고, core의 인박스·배지(`lastTurnsOf`)와 renderer의 도크 목록(`Conversation.state`)이 같이 쓴다. 따로 적으면 배지와 도크가 다른 턴을 본다. `inboxCategory`·`representativeTurn`이 `Run`이 아니라 `{ status, needsAnswer }`·`{ status, startedAt }`만 받는 것도 의도다 — `inboxCounts`의 슬림한 select가 그대로 들어가야 `assembled_prompt`를 나르지 않는다.
 
 **자동 확인을 `Dock`의 `selected`나 마운트 effect에 걸지 말 것.** `pickedId`가 null이면 `selected`는 `openConversations[0]`으로 떨어지므로, **도크를 열기만 해도** 최근 대화가 조용히 인박스에서 내려간다 — 사용자는 그 대화를 본 적이 없다. 목록 줄의 클릭 핸들러(`pick`)에만 건다. 되살리면 `Dock.test`의 "마운트만으로는 찍지 않는다"·"focusConversationId로 열려도 찍지 않는다"가 빨개진다.
 
@@ -1601,7 +1617,7 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/dock-repo-sections/` | 도크 대화 목록의 repo 구획과 사이드바 거름 — spec·plan. 대화의 repo를 뿌리 cwd로 정하는 이유(FR-1), 구획이 하나면 머리가 없는 이유(FR-5), 거름이 보기만 바꾸는 이유(FR-9), 머리를 대문자로 쓰지 않는 이유(NFR-2) |
 | `docs/sdlc/code-editor/` | 코드 칸(터미널 · 변경사항 · 파일) — intent 하나, spec·plan은 첫 사이클(틀 + 파일 칸), `terminal-spec.md`·`terminal-plan.md`는 둘째(터미널 — repo당 셸 하나, 앱 종료의 동기 트리 종료, 렌더러는 repo id만, 출력 이어 붙이기 규칙, node-pty 사전 빌드와 패키징). git diff로 가는 결정(intent), 배치 시안(안 A로 구현했다가 안 B — 창 오른쪽 전체 높이로 바꿈, spec §0), 버튼을 앱 제목 줄의 OS 창 단추 왼쪽으로 옮긴 것과 사이클 순서 변경(spec §0·FR-1), 목록 안의 파일만 읽고 쓰는 이유(spec §3-4), 명시적 저장과 해시 충돌(FR-17·19), 줄바꿈·BOM 되살리기(FR-18), 닫기 확인(FR-21), 우려와 승인(§4). plan에 변이 결과와 번들 크기 |
 | `docs/sdlc/terminal-tabs/` | 터미널 탭과 셸 고르기 — intent·spec·plan. 평평한 `Map<tabId, Shell>`을 고른 비교(spec §2-3), 키 등록부와 렌더러가 경로를 못 넘기는 이유(§2-1·FR-12), Git Bash 찾기(FR-10), 상한(FR-3), 띄우는 중 끝내기(FR-19), 탭마다 pidfile(FR-21), 뒤집을 수 있는 결정 여덟(§0-B). plan에 변이 표·완료 증명·달라진 것 |
-| `docs/sdlc/inbox-views/` | 인박스의 보기(시간순 · workspace별 · 상태별)와 정렬 — spec·plan. 시간 기준과 정확한 역순(spec FR-2), 묶음 순서가 정렬을 따르는 이유(FR-7)와 상태별 고정 순서(FR-10), 그 workspace의 repo만 보는 이유(FR-6), repo를 App이 읽어 필수 prop으로 내리는 이유(FR-16). plan에 변이 결과 |
+| `docs/sdlc/inbox-views/` | 인박스의 보기(시간순 · workspace별 · 상태별)와 정렬 — spec·plan. 시간 기준과 정확한 역순(spec FR-2), 묶음 순서가 정렬을 따르는 이유(FR-7)와 상태별 고정 순서(FR-10), 그 workspace의 repo만 보는 이유(FR-6), repo를 App이 읽어 필수 prop으로 내리는 이유(FR-16). plan에 변이 결과. 도는 대화도 인박스에 오는 개정(spec §6 — FR-19~26: 확인 표시와 무관하게 오는 이유, `inboxTurn`, 순서, 배지에 세지 않고 열어도 남는 두 카테고리, 카드의 행동이 하나인 이유) |
 | `docs/sdlc/wsl-support/` | WSL2 안의 repo를 WSL 안의 claude로 — intent·spec·plan. UNC를 저장하는 이유(spec §0), spawn 변환 한 자리와 필수 인자(FR-8·9), 런처와 그룹 종료(FR-10·18), 브리지가 Windows에 남는 이유와 인자 파일(FR-21·22), WSL 판정 캐시 규칙(FR-13), 실측을 건너뛴 결정과 그래서 어느 쪽이든 되게 만든 두 자리(§4-A), 첫 실측이 찾은 `--`의 셸 해석과 고친 뒤의 결과(§4-B), 둘째 실측 — 로그인 셸 판정·터미널 세션 종료·cmd.exe 없는 브리지(§4-C). plan의 "달라진 것" |
 | `docs/sdlc/wsl-repo-setup/` | WSL repo를 등록 폼에서 한 번에, WSL 설정을 WSL 탭에 — spec. 대화상자가 `\\wsl$`를 시작 폴더로 받지 않는 실측(§0), wsl-support FR-5를 뒤집은 등록 동선(FR-1~6), 탭 규칙의 예외인 WSL 탭과 절의 순서(FR-7·8), 렌더러가 뜻만 넘기는 시작 폴더(FR-11~13), WSL VM을 깨우지 않는 이유(§5의 1), 캡처로 고친 것과 변이 결과(§6) |
 | `docs/sdlc/linux-launch-env/` | 리눅스 패키지가 사용자의 `LD_LIBRARY_PATH`에 깨지지 않게 (RHEL, `XML_SetHashSalt`) — spec. 원인 실측(§0 — Electron이 시스템 libexpat을 직접 쓰고 AppRun이 사용자의 값을 이어 붙인다), 막아야 할 자리 셋(§1), 실행 껍데기·되돌리기·브리지 env·릴리스 확인(FR-1~7)과 버린 안, 대가(§3), 배포판 하한과 RHEL 7을 Electron 자신이 막는 실측(§4), 변이와 WSL 실측(§5) |

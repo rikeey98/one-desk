@@ -4,7 +4,7 @@ import type { Repo, Run, Workspace } from '@shared/models'
 import {
   summaryLines,
   DEFAULT_INBOX_VIEW, groupByStatus, groupByWorkspace, readInboxCollapsed, readInboxView, repoOfItem, sortInbox, sourceLabel,
-  STATUS_ORDER, writeInboxCollapsed, writeInboxView, type ReposByWorkspace
+  stampOf, STATUS_ORDER, writeInboxCollapsed, writeInboxView, type ReposByWorkspace
 } from './inboxView'
 
 function makeRun(over: Partial<Run> & { id: string }): Run {
@@ -60,6 +60,43 @@ describe('sortInbox (docs/sdlc/inbox-views/ FR-2)', () => {
     const before = ids(items)
     sortInbox(items, 'asc')
     expect(ids(items)).toEqual(before)
+  })
+
+  /**
+   * 도는 대화는 끝난 시각이 없다 (spec §6 FR-21). 0으로 치면 `최신 먼저`에서 맨 아래로 간다 — 지금 벌어지는 일이 가장
+   * 오래된 일 밑에 깔린다. 가장 최신으로 치고, 그들끼리는 core가 준 순서(도는 것 → 기다리는 것)다.
+   */
+  describe('도는 대화 (spec §6 FR-21)', () => {
+    const live = [
+      makeRun({ id: 'run-new', status: 'running', startedAt: 200, endedAt: null }),
+      makeRun({ id: 'run-old', status: 'running', startedAt: 100, endedAt: null }),
+      makeRun({ id: 'wait', status: 'pending', startedAt: null, endedAt: null }),
+      ...items
+    ]
+
+    it('최신 먼저면 끝난 것 위에 core가 준 순서 그대로 선다', () => {
+      expect(ids(sortInbox(live, 'desc'))).toEqual(['run-new', 'run-old', 'wait', 'b', 'c1', 'c2', 'a'])
+      // 끝난 것 사이에 섞여 와도 위로 모인다
+      expect(ids(sortInbox([items[0]!, live[2]!, items[3]!, live[0]!], 'desc'))).toEqual(['wait', 'run-new', 'b', 'a'])
+    })
+
+    it('오래된 먼저는 그것을 정확히 뒤집는다 — 도는 것이 맨 아래다', () => {
+      expect(ids(sortInbox(live, 'asc'))).toEqual(['a', 'c2', 'c1', 'b', 'wait', 'run-old', 'run-new'])
+    })
+  })
+})
+
+describe('카드 머리의 시각 (spec §6 FR-23)', () => {
+  it('끝난 턴은 끝난 시각이고 말이 붙지 않는다', () => {
+    expect(stampOf(makeRun({ id: 'a', endedAt: 30 }))).toEqual({ at: 30, suffix: null })
+  })
+
+  it('도는 턴은 시작한 시각에 `시작`이 붙는다', () => {
+    expect(stampOf(makeRun({ id: 'a', status: 'running', startedAt: 20, endedAt: null }))).toEqual({ at: 20, suffix: '시작' })
+  })
+
+  it('기다리는 턴은 보낸 시각에 `보냄`이 붙는다', () => {
+    expect(stampOf(makeRun({ id: 'a', status: 'pending', startedAt: null, endedAt: null, createdAt: 10 }))).toEqual({ at: 10, suffix: '보냄' })
   })
 })
 
@@ -156,8 +193,10 @@ describe('groupByWorkspace (FR-6·7)', () => {
 })
 
 describe('groupByStatus (FR-10)', () => {
-  it('묶음 순서는 정렬과 무관하게 답변 필요 → 실패 → 중단됨 → 완료·미확인 → 대기 중 취소됨이고, 빈 카테고리는 없다', () => {
+  it('묶음 순서는 정렬과 무관하게 답변 필요 → 실패 → 중단됨 → 실행 중 → 대기 중 → 완료·미확인 → 대기 중 취소됨이고, 빈 카테고리는 없다', () => {
     const items = [
+      makeRun({ id: 'live', status: 'running', startedAt: 95, endedAt: null }),
+      makeRun({ id: 'wait', status: 'pending', startedAt: null, endedAt: null }),
       makeRun({ id: 'done', endedAt: 90 }),
       makeRun({ id: 'dropped', status: 'canceled', startedAt: null, endedAt: 80 }),
       makeRun({ id: 'failed-1', status: 'failed', endedAt: 70 }),
@@ -170,13 +209,17 @@ describe('groupByStatus (FR-10)', () => {
         ['status:needs-answer', '답변 필요'],
         ['status:failed', '실패'],
         ['status:interrupted', '중단됨'],
+        ['status:running', '실행 중'],
+        ['status:queued', '대기 중'],
         ['status:done', '완료 · 미확인'],
         ['status:dropped', '대기 중 취소됨']
       ])
     }
     expect(ids(groupByStatus(items, 'desc')[1]!.items)).toEqual(['failed-1', 'failed-2'])
     expect(ids(groupByStatus(items, 'asc')[1]!.items)).toEqual(['failed-2', 'failed-1'])
-    expect(groupByStatus(items, 'desc').map((g) => g.needsAnswer)).toEqual([true, false, false, false, false])
+    expect(groupByStatus(items, 'desc').map((g) => g.needsAnswer)).toEqual([true, false, false, false, false, false, false])
+    expect(ids(groupByStatus(items, 'desc')[3]!.items)).toEqual(['live'])
+    expect(ids(groupByStatus(items, 'desc')[4]!.items)).toEqual(['wait'])
   })
 
   it('순서 표는 모든 카테고리를 담는다 — 카테고리가 늘었는데 표에 없으면 그 대화가 상태별에서 사라진다', () => {
