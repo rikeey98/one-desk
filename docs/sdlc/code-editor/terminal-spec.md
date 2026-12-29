@@ -1,5 +1,7 @@
 # Spec: 코드 칸 — 터미널 (2/3)
 
+> **뒤집힘 (2026-12-29, `docs/sdlc/right-tabs/`)** — FR-1의 제목 줄 단추는 오른쪽 칸의 탭 `터미널`이 됐다.
+
 - Intent: `docs/sdlc/code-editor/intent.md` (승인 2026-10-09)
 - 앞 사이클: `spec.md` · `plan.md` (틀과 파일 칸, 구현 완료 — 칸의 틀·제목 줄 버튼·대상 repo 판정을 그대로 쓴다)
 - 작성자: 권용현 (초안: Claude)

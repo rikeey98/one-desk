@@ -1,12 +1,13 @@
 import { ISSUE_STATUS_LABELS, showsStatusBadge } from '../issueStatus'
 import { useEffect, useMemo, useState } from 'react'
-import { Panel, type PanelMode } from './Panel'
+import { Panel, usePanelCount, type PanelTab } from './Panel'
 import { AddForm } from './AddForm'
 import { IssueDetail } from './IssueDetail'
 import { useDelegations } from '../hooks/useDelegations'
 import { chipDescription } from '../delegationPhase'
 import { TriageCard, type TriagePick } from './TriageCard'
 import { useIssues } from '../hooks/useIssues'
+import { useDetailClose } from '../hooks/useDetailClose'
 import { useClient } from '../client/ClientProvider'
 import type { ContextPicker } from '../context'
 import { ContextPick } from './ContextPick'
@@ -16,7 +17,7 @@ import { groupIssues, nextInQueue, triageQueue } from '../issueGroups'
 import { isStale } from '@shared/issueRules'
 import { AXIS_LABELS, SOURCE_LABELS, KIND_LABELS, type GroupAxis } from '../issueAxes'
 import { ConfirmButton } from './ConfirmButton'
-import { IconChevronRight, IconCollapse, IconIssueState, IconTrash } from './icons'
+import { IconChevronRight, IconIssueState, IconTrash } from './icons'
 import { repoNamesOf } from '../itemPreview'
 import type { IssueConversations } from '../conversation'
 import { splitTitleBody } from '../titleBody'
@@ -35,7 +36,7 @@ function AxisChips({ issue }: { issue: Issue }) {
 }
 
 export function IssuePanel({
-  workspaceId, repoId, repos, context, conversations, layout = 'columns', mode, openId, onOpen,
+  workspaceId, repoId, repos, context, conversations, layout = 'columns', tab, openId, onOpen,
   focusAdd = false, onFocusAddConsumed = () => {}, startTriage = false, onStartTriageConsumed = () => {}
 }: {
   workspaceId: string
@@ -46,10 +47,11 @@ export function IssuePanel({
   /** 이슈의 대화 단추. 패널 창에는 없다 — 창에는 도크가 없다 (docs/sdlc/conversation-issue/ FR-18) */
   conversations?: IssueConversations
   /**
-   * `window`면 패널 창이다 — 목록과 상세가 나란히 서고(FR-7) "새 창으로 열기"가 없다. 기본은 앱 창의 세 칸.
+   * `window`면 패널 창이다 — 목록과 상세가 나란히 서고(FR-7) "새 창으로 열기"가 없다. 기본은 앱 창의 탭이다.
    */
   layout?: 'columns' | 'window'
-  mode: PanelMode
+  /** 오른쪽 칸의 탭 — App만 넘긴다. 패널 창에는 없다 */
+  tab?: PanelTab
   openId: string | null
   onOpen: (id: string) => void
   /** 단축키 Ctrl+I — App만 넘긴다(패널 창에는 단축키가 없다). 추가 칸에 포커스를 주고 치운다 (docs/sdlc/ux-polish/ FR-8) */
@@ -71,6 +73,7 @@ export function IssuePanel({
   // 되어 이 기능의 목적과 반대로 간다. 접는 것은 사용자가 한다.
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(['done']))
 
+  const { closeRef, listRef, requestClose } = useDetailClose(openId, onOpen, tab?.active ?? true)
   const open = openId ? issues.find((i) => i.id === openId) ?? null : null
 
   // 열린 항목이 목록에서 사라졌으면(지워졌거나 필터가 바뀌었으면) 접는다.
@@ -79,6 +82,14 @@ export function IssuePanel({
   useEffect(() => {
     if (openId && loaded && !open) onOpen(openId)
   }, [openId, open, onOpen, loaded])
+  usePanelCount(tab, loaded ? issues.length : null)
+
+  // 단축키는 목록의 추가 칸으로 간다 — 상세가 서 있으면 `목록으로`와 같은 길로 닫는다. 닫지 못했으면(저장 실패 · 충돌) 상세에
+  // 머물고 지시를 치운다 (docs/sdlc/right-tabs/ FR-17).
+  useEffect(() => {
+    if (!focusAdd || openId === null) return
+    void requestClose().then((closed) => { if (!closed) onFocusAddConsumed() })
+  }, [focusAdd])
 
   // 훑기 상태는 IssuePanel이 갖는다 — App.tsx에 올리지 않는다.
   // 다른 컴포넌트가 이 상태를 쓰지 않으므로 App의 openItem 계약이 그대로 남고,
@@ -96,6 +107,10 @@ export function IssuePanel({
     setTriaging(true)
     if (openId !== first.id) onOpen(first.id)
   }
+
+  // 상세를 닫으면 훑기도 끝이다 — 남겨 두면 다음에 연 이슈가 상세가 아니라 훑기 카드로 뜬다. 아래 `startTriage`보다 **앞**이어야
+  // 한다: 홈의 `훑기`는 열린 이슈를 닫으면서 시작하므로, 뒤에 두면 방금 시작한 훑기를 끝낸다.
+  useEffect(() => { if (openId === null) endTriage() }, [openId])
 
   // 홈의 `훑기` (home FR-9) — 목록을 읽은 뒤에만 판단한다(`loaded`). 읽기 전에는 큐가 비어 보여 요청이 그냥 치워진다.
   useEffect(() => {
@@ -181,113 +196,117 @@ export function IssuePanel({
 
   const list = (
     <>
-      <AddForm placeholder="새 이슈 (첫 줄이 제목)" onSubmit={addIssue} multiline focusRequested={focusAdd} onFocusConsumed={onFocusAddConsumed} />
+      <AddForm placeholder="새 이슈 (첫 줄이 제목)" onSubmit={addIssue} multiline focusRequested={focusAdd && openId === null} onFocusConsumed={onFocusAddConsumed} />
 
-      {untriaged > 0 && (
-        // 0건일 때는 그리지 않는다 — 상주하는 잔소리가 된다 (설계 §4).
-        <div className="triage-banner">
-          <span>⚠ 정리 안 됨 <span className="group-count">{untriaged}</span></span>
-          <button type="button" onClick={beginTriage}>훑기</button>
-        </div>
-      )}
-
-      <label className="group-axis">
-        묶기
-        <select
-          aria-label="묶기"
-          value={axis}
-          onChange={(e) => setAxis(e.target.value as GroupAxis)}
-        >
-          {AXES.map((a) => <option key={a} value={a}>{AXIS_LABELS[a]}</option>)}
-        </select>
-      </label>
-
-      {!listError && issues.length === 0 && (
-        <div className="panel-empty">
-          이슈가 없습니다
-          <span className="panel-empty-hint">제목만 적어 던져 두세요. 분류는 나중에 훑기로 몰아서 합니다</span>
-        </div>
-      )}
-
-      {groups.map((group) => {
-        const isCollapsed = collapsed.has(group.key)
-        return (
-          <div key={group.key} className="issue-group">
-            <button
-              type="button"
-              className="group-header"
-              aria-expanded={!isCollapsed}
-              onClick={() => toggleGroup(group.key)}
-            >
-              {/* 화살표는 aria-expanded가 이미 말하는 것이라 장식이다 — CSS가 돌린다. */}
-              <IconChevronRight className="group-chevron" />
-              <span className="group-label">{group.label}</span>
-              {/* 개수는 접혀도 남는다. 안 보여도 있다는 것은 알아야 한다. */}
-              <span className="group-count">{group.issues.length}</span>
-            </button>
-            {!isCollapsed && (
-              <ul className="item-list">
-                {group.issues.map((i) => {
-                  return (
-                    <li key={i.id} className={openId === i.id ? 'item item-active' : 'item'}>
-                      <IconIssueState status={i.status} someday={i.priority === 'someday'} />
-                      {/* 두 줄이다 — 제목이 한 줄을 다 쓰고, 표식은 그 아래 흐린 줄에 선다 (docs/sdlc/item-look/ FR-1). */}
-                      <div className="item-main">
-                        <button
-                          type="button"
-                          className={openId === i.id ? 'item-title item-open' : 'item-title'}
-                          onClick={() => { endTriage(); onOpen(i.id) }}
-                        >
-                          {i.title}
-                        </button>
-                        <span className="item-meta">
-                          {/* 목록의 상태와 축은 읽기 전용이다. 편집은 상세가 맡는다.
-                              여기서 잠기지 않은 update로 쓰면 그 쓰기가 updatedAt을 올려
-                              열려 있는 상세의 기대값만 낡게 만들고, 다음 자동 저장이
-                              사용자 자신의 클릭을 agent의 편집으로 착각한다. */}
-                          {showsStatusBadge(i.status) && (
-                            <span className={`status status-${i.status}`}>{ISSUE_STATUS_LABELS[i.status]}</span>
-                          )}
-                          <AxisChips issue={i} />
-                          {repoId === null && repoNamesOf(i.repoIds, repos) && (
-                            <span className="item-repo">{repoNamesOf(i.repoIds, repos)}</span>
-                          )}
-                          {delegations.has(i.id) && (
-                            // 이름은 `맡김`뿐이다 — 단계는 설명으로 간다(수와 단계를 이름에 넣으면 그것을 잡는 셀렉터가 단계마다 깨진다)
-                            <span
-                              className="axis-chip axis-chip-delegated"
-                              title={chipDescription(delegations.get(i.id)!)}
-                              aria-description={chipDescription(delegations.get(i.id)!)}
-                            >
-                              맡김
-                            </span>
-                          )}
-                          {isStale(i, now) && (
-                            <span className="axis-chip axis-chip-stale" aria-label="오래 방치됨">⚠</span>
-                          )}
-                        </span>
-                      </div>
-                      {/* 평소엔 폭 0으로 접혀 있다가 hover·포커스에 펼쳐진다 (repo 줄과 같은
-                          패턴). DOM에는 항상 있어야 키보드로도 닿는다. */}
-                      <span className="item-actions">
-                        <ConfirmButton
-                          label={<IconTrash />}
-                          className="row-action row-action-danger"
-                          confirmLabel="정말 삭제?"
-                          ariaLabel={`${i.title} 삭제`}
-                          onConfirm={() => void removeIssue(i.id)}
-                        />
-                      </span>
-                      {/* 맨 끝이다 — 삭제가 hover에 펼쳐져도 이 버튼은 움직이지 않는다. */}
-                      {context && <ContextPick chip={{ type: 'issue', id: i.id, label: i.title, repoIds: i.repoIds }} picker={context} place="row" />}
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
+      {/* 추가 칸은 제자리에 있고 이 아래만 스크롤한다 */}
+      <div className="panel-list-rows">
+        {untriaged > 0 && (
+          // 0건일 때는 그리지 않는다 — 상주하는 잔소리가 된다 (설계 §4).
+          <div className="triage-banner">
+            <span>⚠ 정리 안 됨 <span className="group-count">{untriaged}</span></span>
+            <button type="button" onClick={beginTriage}>훑기</button>
           </div>
-        )
-      })}
+        )}
+
+        <label className="group-axis">
+          묶기
+          <select
+            aria-label="묶기"
+            value={axis}
+            onChange={(e) => setAxis(e.target.value as GroupAxis)}
+          >
+            {AXES.map((a) => <option key={a} value={a}>{AXIS_LABELS[a]}</option>)}
+          </select>
+        </label>
+
+        {!listError && issues.length === 0 && (
+          <div className="panel-empty">
+            이슈가 없습니다
+            <span className="panel-empty-hint">제목만 적어 던져 두세요. 분류는 나중에 훑기로 몰아서 합니다</span>
+          </div>
+        )}
+
+        {groups.map((group) => {
+          const isCollapsed = collapsed.has(group.key)
+          return (
+            <div key={group.key} className="issue-group">
+              <button
+                type="button"
+                className="group-header"
+                aria-expanded={!isCollapsed}
+                onClick={() => toggleGroup(group.key)}
+              >
+                {/* 화살표는 aria-expanded가 이미 말하는 것이라 장식이다 — CSS가 돌린다. */}
+                <IconChevronRight className="group-chevron" />
+                <span className="group-label">{group.label}</span>
+                {/* 개수는 접혀도 남는다. 안 보여도 있다는 것은 알아야 한다. */}
+                <span className="group-count">{group.issues.length}</span>
+              </button>
+              {!isCollapsed && (
+                <ul className="item-list">
+                  {group.issues.map((i) => {
+                    return (
+                      <li key={i.id} className={openId === i.id ? 'item item-active' : 'item'}>
+                        <IconIssueState status={i.status} someday={i.priority === 'someday'} />
+                        {/* 두 줄이다 — 제목이 한 줄을 다 쓰고, 표식은 그 아래 흐린 줄에 선다 (docs/sdlc/item-look/ FR-1). */}
+                        <div className="item-main">
+                          <button
+                            type="button"
+                            className={openId === i.id ? 'item-title item-open' : 'item-title'}
+                            data-item-id={i.id}
+                            onClick={() => { endTriage(); onOpen(i.id) }}
+                          >
+                            {i.title}
+                          </button>
+                          <span className="item-meta">
+                            {/* 목록의 상태와 축은 읽기 전용이다. 편집은 상세가 맡는다.
+                                여기서 잠기지 않은 update로 쓰면 그 쓰기가 updatedAt을 올려
+                                열려 있는 상세의 기대값만 낡게 만들고, 다음 자동 저장이
+                                사용자 자신의 클릭을 agent의 편집으로 착각한다. */}
+                            {showsStatusBadge(i.status) && (
+                              <span className={`status status-${i.status}`}>{ISSUE_STATUS_LABELS[i.status]}</span>
+                            )}
+                            <AxisChips issue={i} />
+                            {repoId === null && repoNamesOf(i.repoIds, repos) && (
+                              <span className="item-repo">{repoNamesOf(i.repoIds, repos)}</span>
+                            )}
+                            {delegations.has(i.id) && (
+                              // 이름은 `맡김`뿐이다 — 단계는 설명으로 간다(수와 단계를 이름에 넣으면 그것을 잡는 셀렉터가 단계마다 깨진다)
+                              <span
+                                className="axis-chip axis-chip-delegated"
+                                title={chipDescription(delegations.get(i.id)!)}
+                                aria-description={chipDescription(delegations.get(i.id)!)}
+                              >
+                                맡김
+                              </span>
+                            )}
+                            {isStale(i, now) && (
+                              <span className="axis-chip axis-chip-stale" aria-label="오래 방치됨">⚠</span>
+                            )}
+                          </span>
+                        </div>
+                        {/* 평소엔 폭 0으로 접혀 있다가 hover·포커스에 펼쳐진다 (repo 줄과 같은
+                            패턴). DOM에는 항상 있어야 키보드로도 닿는다. */}
+                        <span className="item-actions">
+                          <ConfirmButton
+                            label={<IconTrash />}
+                            className="row-action row-action-danger"
+                            confirmLabel="정말 삭제?"
+                            ariaLabel={`${i.title} 삭제`}
+                            onConfirm={() => void removeIssue(i.id)}
+                          />
+                        </span>
+                        {/* 맨 끝이다 — 삭제가 hover에 펼쳐져도 이 버튼은 움직이지 않는다. */}
+                        {context && <ContextPick chip={{ type: 'issue', id: i.id, label: i.title, repoIds: i.repoIds }} picker={context} place="row" />}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </>
   )
 
@@ -345,6 +364,9 @@ export function IssuePanel({
           // 같은 id로 onOpen을 부르면 App의 토글이 접는다. 상세가 대기 중인
           // 저장을 먼저 끝낸 뒤에만 부르므로, 접히면서 쓰기를 잃지 않는다.
           onRequestClose={() => { onOpen(open.id) }}
+          closeRef={closeRef}
+          onStuck={tab?.onStuck}
+          visible={tab?.active ?? true}
           delegation={delegations.get(open.id) ?? null}
           onOpenDelegated={conversations
             ? (conversationId) => {
@@ -360,21 +382,16 @@ export function IssuePanel({
     </>
   )
 
-  const expanded = mode.kind === 'expanded'
+  const expanded = !inWindow && openId !== null
   return (
     <Panel
       title="이슈"
       count={issues.length}
-      mode={mode}
+      onBack={expanded ? () => void requestClose() : null}
       window={inWindow}
       action={(
         <>
           {context && open && <ContextPick chip={{ type: 'issue', id: open.id, label: open.title, repoIds: open.repoIds }} picker={context} place="header" />}
-          {expanded && openId && (
-            <button type="button" className="icon-button icon-button-sm" aria-label="축소" title="축소" onClick={() => onOpen(openId)}>
-              <IconCollapse />
-            </button>
-          )}
           {inWindow && <ListToggleButton />}
           {!inWindow && <OpenWindowButton kind="issue" workspaceId={workspaceId} repoId={repoId} />}
         </>
@@ -394,8 +411,8 @@ export function IssuePanel({
         // 패널 창: 목록 | 경계 | 상세 — 목록을 숨기고 폭을 끌어 바꾼다 (item-windows FR-26·27).
         ? <WindowSplit list={list} detail={detail} />
         : (
-            <div className={expanded ? 'panel-split' : undefined}>
-              <div className={expanded ? 'panel-split-list' : undefined}>{list}</div>
+            <div className="panel-split">
+              <div ref={listRef} className="panel-list panel-list-beside">{list}</div>
               {expanded && <div className="panel-split-detail">{detail}</div>}
             </div>
           )}

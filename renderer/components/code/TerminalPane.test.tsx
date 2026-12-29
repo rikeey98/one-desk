@@ -96,13 +96,12 @@ function setup(opts: { tabs?: TerminalTab[]; open?: () => Promise<TerminalTab[]>
       })
     }
   } as unknown as OneDeskClient
-  const onClose = vi.fn()
   const onSendSelection = vi.fn()
   const outer = vi.fn()
   const tree = (
     <ClientProvider client={client}>
       <div onKeyDown={outer}>
-        <TerminalPane workspaceId="w1" repo={repo} onClose={onClose} onSendSelection={onSendSelection} />
+        <TerminalPane workspaceId="w1" repo={repo} onSendSelection={onSendSelection} />
       </div>
     </ClientProvider>
   )
@@ -110,7 +109,7 @@ function setup(opts: { tabs?: TerminalTab[]; open?: () => Promise<TerminalTab[]>
   const emit = (d: TerminalData) => { act(() => { for (const cb of [...listeners.data]) cb(d) }) }
   const exit = (e: TerminalExit) => { act(() => { for (const cb of [...listeners.exit]) cb(e) }) }
   const lastGeneration = () => generation - 1
-  return { client, onClose, onSendSelection, outer, emit, exit, lastGeneration }
+  return { client, onSendSelection, outer, emit, exit, lastGeneration }
 }
 
 const tab = (name: string) => screen.getByRole('tab', { name })
@@ -444,15 +443,6 @@ describe('TerminalPane — 칸', () => {
     await waitFor(() => expect(view.written).toEqual(['pwsh> ']))
     fireEvent.keyDown(screen.getByTestId('xterm'), { key: 'Escape' })
     expect(outer).not.toHaveBeenCalled()
-  })
-
-  it('코드 칸 닫기는 칸만 닫는다 — 셸은 core에서 계속 돈다', async () => {
-    const { client, onClose } = setup()
-    await waitFor(() => expect(view.written).toEqual(['pwsh> ']))
-    await userEvent.click(screen.getByRole('button', { name: '코드 칸 닫기' }))
-    expect(onClose).toHaveBeenCalled()
-    expect(client.terminal.restart).not.toHaveBeenCalled()
-    expect(client.terminal.close).not.toHaveBeenCalled()
   })
 
   it('`대화에 붙이기`는 고른 글이 있을 때만 그 글을 넘기고 선택을 푼다', async () => {

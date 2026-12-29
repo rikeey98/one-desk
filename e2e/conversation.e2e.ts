@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { launchApp } from './driver'
 import { clickRowAction } from './rowAction'
-import { dragDockToMin } from './dock'
+import { lowerWindow } from './dock'
 
 describe('대화', () => {
   it('한 세션에서 세 턴을 주고받고 인박스에는 한 줄만 남는다', async () => {
@@ -167,11 +167,11 @@ describe('대화', () => {
     await expect.poll(() => page.locator('.dock-conv').count(), { timeout: 5_000 }).toBe(1)
 
     // **스크롤은 대화록만 한다** (docs/sdlc/conversation-timeline/ spec FR-41, D7의 핵심 약속).
-    // 도크를 하한까지 끌어내려도 입력 카드는 도크 안에 온전히 남고, 대화록이 바닥에 붙어 있다.
+    // 창을 낮춰도 입력 카드는 도크 안에 온전히 남고, 대화록이 바닥에 붙어 있다.
     // 목록과 대화도 따로 스크롤한다 — .dock-body가 스크롤러가 되면 둘이 한 덩어리로 움직여
     // 대화록을 내릴 때 목록도 함께 올라간다(사용자 실측 보고). jsdom은 레이아웃을 계산하지 않아
     // 단위 테스트로는 잡을 수 없다 — 여기서만 답할 수 있는 질문이다.
-    await dragDockToMin(page)
+    await lowerWindow(app)
 
     // 본문을 **문자열로** 넘긴다. 함수로 쓰면 TS가 이 파일을 node 프로젝트
     // (`tsconfig.node.json`)로 검사하는데 거기엔 DOM lib이 없어서 `document`를 못 찾는다.
@@ -213,7 +213,7 @@ describe('대화', () => {
     const layout = await page.evaluate(measure) as Layout
     expect(layout.bodyOverflows).toBe(false)
     expect(layout.mainOverflows).toBe(false)
-    // 하한(280px)에서는 세 턴이 대화록에 다 들어가지 않는다 — 넘쳐야 위 단언이 의미가 있다.
+    // 낮은 창에서는 세 턴이 대화록에 다 들어가지 않는다 — 넘쳐야 위 단언이 의미가 있다.
     expect(layout.transcriptOverflows).toBe(true)
     expect(layout.cardInside).toBe(true)
     expect(layout.columnGap).toBeLessThanOrEqual(1)

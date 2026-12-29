@@ -5,6 +5,7 @@ import { resolve, dirname, extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from 'playwright-core'
 import { launchApp, type AppSession } from './driver'
+import { openTab } from './dock'
 
 /**
  * main의 탐색 가드 (docs/sdlc/conversation-timeline/ spec FR-24).
@@ -133,6 +134,7 @@ describe('탐색 가드 — 패널 창', () => {
     await page.getByPlaceholder('새 workspace 이름…').press('Enter')
     await page.getByRole('button', { name: 'guard-ws', exact: true }).click()
 
+    await openTab(page, '메모')
     const next = app.electron.waitForEvent('window')
     await page.getByRole('button', { name: '메모 새 창으로 열기', exact: true }).click()
     const win = await next

@@ -222,12 +222,12 @@ describe.skipIf(process.env['ONE_DESK_REAL_WSL'] !== '1')('WSL 실측 (진짜 ws
 
       // 코드 칸 — 트리는 WSL 안의 git, 파일 읽기는 Windows가 UNC로 (FR-25·26)
       await step('4b-code-pane', async () => {
-        await page.getByRole('button', { name: '파일', exact: true }).click()
+        await page.getByRole('tab', { name: '폴더', exact: true }).click()
         const pane = page.getByRole('region', { name: '코드 칸' })
         await pane.locator('.code-tree').getByRole('button', { name: 'README.md', exact: true }).click({ timeout: 30_000 })
         await expect.poll(async () => (await pane.locator('.cm-content').innerText()).includes('hello'), { timeout: 15_000 }).toBe(true)
         await shot('4b-code-pane')
-        await page.getByRole('button', { name: '파일', exact: true }).click()
+        await page.getByRole('tab', { name: '폴더', exact: true }).click()
       })
 
       const terminal = page.getByRole('region', { name: '터미널 칸' })
@@ -249,7 +249,7 @@ describe.skipIf(process.env['ONE_DESK_REAL_WSL'] !== '1')('WSL 실측 (진짜 ws
       }
 
       await step('5-terminal', async () => {
-        await page.getByRole('button', { name: '터미널', exact: true }).click()
+        await page.getByRole('tab', { name: '터미널', exact: true }).click()
         await rows.waitFor({ timeout: 30_000 })
         await waitShellIdle()
         await typeLine('echo "wsl-$((40+2))"; uname -r; pwd')
@@ -335,7 +335,7 @@ describe.skipIf(process.env['ONE_DESK_REAL_WSL'] !== '1')('WSL 실측 (진짜 ws
         return { bgAtClose }
       })
       // 코드 칸을 닫아 대화창을 넓힌다 (셸은 core에서 계속 돈다)
-      await page.getByRole('button', { name: '터미널', exact: true }).click().catch(() => {})
+      await page.getByRole('tab', { name: '터미널', exact: true }).click().catch(() => {})
 
       await step('6-turn-mcp', async () => {
         await page.getByLabel('권한').selectOption('read_only')

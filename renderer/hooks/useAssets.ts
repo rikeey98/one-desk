@@ -14,6 +14,9 @@ export function useAssets(workspaceId: string | null, repoKey = '', repoId: stri
   const client = useClient()
   const [assets, setAssets] = useState<Asset[]>([])
   const [error, setError] = useState<string | null>(null)
+  // 지금 범위의 목록을 한 번이라도 읽었는가 — 패널은 이것이 참일 때만 "열린 항목이 목록에 없다"를 믿는다 (useMemos와 같다)
+  const scope = `${workspaceId ?? ''}|${repoId ?? ''}`
+  const [loadedScope, setLoadedScope] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
     setError(null)
@@ -22,6 +25,8 @@ export function useAssets(workspaceId: string | null, repoKey = '', repoId: stri
       setAssets(await client.assets.list({ workspaceId, repoId }))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLoadedScope(`${workspaceId}|${repoId ?? ''}`)
     }
     // repoKey는 값을 쓰지 않고 의존성으로만 쓴다 — repo가 등록·삭제되면 그 repo의
     // asset도 함께 달라지므로 목록을 다시 읽어야 한다.
@@ -42,5 +47,5 @@ export function useAssets(workspaceId: string | null, repoKey = '', repoId: stri
   // 다른 창에서 쓴 것과 스캔 결과 (docs/sdlc/item-windows/ FR-17·18).
   useItemChanged(workspaceId ?? undefined, 'asset', refresh)
 
-  return { assets, error, refresh, rescan }
+  return { assets, error, refresh, rescan, loaded: loadedScope === scope }
 }

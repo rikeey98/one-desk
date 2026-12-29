@@ -3,6 +3,7 @@ import { render, screen, act, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ClientProvider } from '../client/ClientProvider'
 import { IssueDetail } from './IssueDetail'
+import type { CloseDetail } from '../hooks/useDetailClose'
 import type { Issue, Repo } from '@shared/models'
 import type { OneDeskClient } from '@shared/client'
 import { WORKTREE, fakeDelegations, makeChanges, makeDelegation } from './delegation.testkit'
@@ -44,7 +45,7 @@ function makeClient(over: Partial<OneDeskClient['issues']> = {}, delegations: Pa
 function renderDetail(client: OneDeskClient, issue = makeIssue(), over = {}) {
   const props = {
     issue, repos: [] as Repo[], delegation: null,
-    onChanged: vi.fn(), onDeleted: vi.fn(), onRequestClose: vi.fn(), ...over
+    onChanged: vi.fn(), onDeleted: vi.fn(), onRequestClose: vi.fn(), closeRef: { current: null } as { current: CloseDetail | null }, onStuck: vi.fn(), visible: true, ...over
   }
   render(
     <ClientProvider client={client}>
@@ -182,6 +183,71 @@ describe('IssueDetail', () => {
     )
   })
 
+  it('닫기를 부르면 저장을 끝낸 뒤 닫고 true를 준다 — 목록으로·Esc·단축키가 같은 길을 탄다 (docs/sdlc/right-tabs/ FR-10)', async () => {
+    const client = makeClient()
+    const props = renderDetail(client)
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+
+    await act(async () => { expect(await props.closeRef.current!()).toBe(true) })
+
+    expect(client.issues.updateIfUnchanged).toHaveBeenCalledWith(expect.objectContaining({ body: '원본!' }))
+    expect(props.onRequestClose).toHaveBeenCalledOnce()
+  })
+
+  it('저장이 계속 실패하면 몇 번을 눌러도 닫지 않고, 되면 그 글을 쓰고 닫는다 (right-tabs FR-10)', async () => {
+    const fail = async () => { throw new Error('DB가 잠겼습니다') }
+    const client = makeClient()
+    const save = vi.mocked(client.issues.updateIfUnchanged)
+    const real = save.getMockImplementation()!
+    save.mockImplementation(fail)
+    const props = renderDetail(client)
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+    for (let i = 0; i < 2; i++) await act(async () => { expect(await props.closeRef.current!()).toBe(false) })
+    expect(props.onRequestClose).not.toHaveBeenCalled()
+
+    save.mockImplementation(real)
+    await act(async () => { expect(await props.closeRef.current!()).toBe(true) })
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ body: '원본!' }))
+    expect(props.onRequestClose).toHaveBeenCalledOnce()
+  })
+
+  it('느린 저장을 기다리는 동안 두 번 눌러도 닫기는 한 번이다 — 두 번이면 App의 토글이 다시 연다 (right-tabs FR-10)', async () => {
+    const client = makeClient()
+    const save = vi.mocked(client.issues.updateIfUnchanged)
+    const real = save.getMockImplementation()!
+    let release!: () => void
+    save.mockImplementation(async (input) => { await new Promise<void>((r) => { release = r }); return real(input) })
+    const props = renderDetail(client)
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+    fireEvent.keyDown(screen.getByLabelText('본문'), { key: 'Escape' })
+    fireEvent.keyDown(screen.getByLabelText('본문'), { key: 'Escape' })
+    await act(async () => { await Promise.resolve(); release() })
+    await waitFor(() => expect(props.onRequestClose).toHaveBeenCalled())
+    expect(props.onRequestClose).toHaveBeenCalledOnce()
+  })
+
+  it('충돌이나 오류가 서면 탭에 알리고, 풀리면 거둔다 (right-tabs FR-9)', async () => {
+    const client = makeClient({ updateIfUnchanged: vi.fn(async () => ({ ok: false as const, current: makeIssue({ body: '다른 창', updatedAt: 9 }) })) })
+    const props = renderDetail(client)
+    expect(props.onStuck).not.toHaveBeenCalled()
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+    await act(async () => { await props.closeRef.current!() })
+    expect(props.onStuck).toHaveBeenLastCalledWith(true)
+    await userEvent.click(screen.getByRole('button', { name: '다시 불러오기' }))
+    expect(props.onStuck).toHaveBeenLastCalledWith(false)
+  })
+
+  it('저장하지 못했으면 닫지 않고 오류를 남긴다 (right-tabs FR-10)', async () => {
+    const client = makeClient({ updateIfUnchanged: vi.fn(async () => { throw new Error('DB가 잠겼습니다') }) })
+    const props = renderDetail(client)
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+
+    await act(async () => { expect(await props.closeRef.current!()).toBe(false) })
+
+    expect(props.onRequestClose).not.toHaveBeenCalled()
+    expect(errorAlert()).toHaveTextContent('DB가 잠겼습니다')
+  })
+
   it('Esc로 접다가 난 충돌은 배너로 남고 상세를 닫지 않는다', async () => {
     // 언마운트 flush에 맡기면 setConflict가 이미 사라진 컴포넌트에 떨어져 React가
     // 조용히 버린다 — 배너도 오류도 없이, flush가 이미 소비한 텍스트만 사라진다.
@@ -307,6 +373,20 @@ describe('IssueDetail', () => {
     )
   })
 
+  it('덮어쓴 뒤 닫을 때 충돌했던 옛 글을 다시 쓰지 않는다 (right-tabs FR-10)', async () => {
+    const client = makeClient({
+      updateIfUnchanged: vi.fn(async () => ({ ok: false as const, current: makeIssue({ body: '다른 창', updatedAt: 9 }) })),
+      update: vi.fn(async () => makeIssue({ updatedAt: 10 }))
+    })
+    const props = renderDetail(client)
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+    await act(async () => { await props.closeRef.current!() })
+    await userEvent.click(screen.getByRole('button', { name: '덮어쓰기' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '덮어쓰기' })).toBeNull())
+    await act(async () => { expect(await props.closeRef.current!()).toBe(true) })
+    expect(client.issues.updateIfUnchanged).toHaveBeenCalledTimes(1)
+  })
+
   it('덮어쓰기가 잠금 없는 update를 부른다', async () => {
     const client = makeClient({
       updateIfUnchanged: vi.fn(async () => ({
@@ -393,6 +473,13 @@ describe('IssueDetail 열람 기록', () => {
     const markSeen = vi.fn(async () => {})
     renderDetail(makeClient({ markSeen }), makeIssue({ id: 'i1' }))
     await waitFor(() => expect(markSeen).toHaveBeenCalledWith('i1'))
+  })
+
+  it('숨은 탭에서 마운트되면 봤다고 적지 않는다 — 보일 때 적는다 (right-tabs FR-9)', async () => {
+    const markSeen = vi.fn(async () => {})
+    renderDetail(makeClient({ markSeen }), makeIssue({ id: 'i1' }), { visible: false })
+    await act(async () => {})
+    expect(markSeen).not.toHaveBeenCalled()
   })
 
   it('markSeen이 실패해도 화면은 멀쩡하다', async () => {
@@ -565,7 +652,7 @@ describe('IssueDetail 본문 읽기 (docs/sdlc/item-windows/ FR-20)', () => {
   it('본문이 있으면 마크다운으로 읽힌다 — 상세가 BodyField를 쓴다', () => {
     render(
       <ClientProvider client={makeClient()}>
-        <IssueDetail issue={makeIssue({ body: '## 재현\n\n**로그인**' })} repos={[]} delegation={null} onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={vi.fn()} />
+        <IssueDetail closeRef={{ current: null }} onStuck={undefined} visible issue={makeIssue({ body: '## 재현\n\n**로그인**' })} repos={[]} delegation={null} onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={vi.fn()} />
       </ClientProvider>
     )
     expect(screen.getByRole('heading', { name: '재현' })).toBeInTheDocument()
@@ -655,7 +742,7 @@ describe('IssueDetail 맡기기 (docs/sdlc/delegated-issues/ FR-36)', () => {
     const running = makeDelegation({ phase: 'running', conversationId: 'c1', worktree: WORKTREE })
     const { unmount } = render(
       <ClientProvider client={makeClient()}>
-        <IssueDetail issue={makeIssue()} repos={[]} delegation={running} onOpenDelegated={onOpenDelegated}
+        <IssueDetail closeRef={{ current: null }} onStuck={undefined} visible issue={makeIssue()} repos={[]} delegation={running} onOpenDelegated={onOpenDelegated}
           onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={vi.fn()} />
       </ClientProvider>
     )
@@ -678,7 +765,7 @@ describe('IssueDetail 맡기기 (docs/sdlc/delegated-issues/ FR-36)', () => {
     function rerenderable(client: OneDeskClient, issue: Issue, delegation: ReturnType<typeof makeDelegation> | null) {
       const view = (d: typeof delegation) => (
         <ClientProvider client={client}>
-          <IssueDetail issue={issue} repos={[]} delegation={d} onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={vi.fn()} />
+          <IssueDetail closeRef={{ current: null }} onStuck={undefined} visible issue={issue} repos={[]} delegation={d} onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={vi.fn()} />
         </ClientProvider>
       )
       const { rerender } = render(view(delegation))

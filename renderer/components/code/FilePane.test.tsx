@@ -60,7 +60,7 @@ function makeClient(over: {
   return { client, files, finishRun: (run: Partial<Run>) => act(() => runListener?.({ workspaceId: 'w1', endedAt: 1, ...run } as Run)) }
 }
 
-function renderPane(client: OneDeskClient, props: { openRequest?: OpenRequest | null; onClose?: () => void } = {}) {
+function renderPane(client: OneDeskClient, props: { openRequest?: OpenRequest | null; onOpenRequestConsumed?: () => void } = {}) {
   const store = createCodeBufferStore()
   const guard = createCloseGuard({ saves: createPendingSaves(), buffers: store, close: () => {}, save: client.files.save })
   const view = render(
@@ -70,7 +70,7 @@ function renderPane(client: OneDeskClient, props: { openRequest?: OpenRequest | 
           workspaceId="w1"
           repo={REPO}
           openRequest={props.openRequest ?? null}
-          onClose={props.onClose ?? (() => {})}
+          onOpenRequestConsumed={props.onOpenRequestConsumed ?? (() => {})}
           probeIntervalMs={30}
         />
       </CodeBufferProvider>
@@ -247,10 +247,13 @@ describe('FilePane (docs/sdlc/code-editor/)', () => {
 
   it('대화록에서 온 요청은 그 파일을 그 줄로 열고 폴더를 편다 (FR-23)', async () => {
     const { client } = makeClient()
-    renderPane(client, { openRequest: { path: 'src/b.ts', line: 42, nonce: 1 } })
+    const onOpenRequestConsumed = vi.fn()
+    renderPane(client, { openRequest: { path: 'src/b.ts', line: 42, nonce: 1 }, onOpenRequestConsumed })
 
     expect(await editor('src/b.ts')).toBeInTheDocument()
     expect(screen.getByTestId('goto')).toHaveTextContent('42')
+    // 한 번 쓰면 치운다 — 남으면 탭을 다녀올 때마다 이 파일로 되돌아간다 (docs/sdlc/right-tabs/ plan §0의 1)
+    expect(onOpenRequestConsumed).toHaveBeenCalledOnce()
     expect(await screen.findByRole('button', { name: 'b.ts' })).toHaveAttribute('aria-current', 'true')
   })
 
@@ -287,7 +290,7 @@ describe('FilePane (docs/sdlc/code-editor/)', () => {
       <ClientProvider client={client}>
         <CodeBufferProvider store={store} guard={guard}>
           <div onKeyDown={outer}>
-            <FilePane workspaceId="w1" repo={REPO} openRequest={null} onClose={() => {}} probeIntervalMs={30} />
+            <FilePane workspaceId="w1" repo={REPO} openRequest={null} onOpenRequestConsumed={() => {}} probeIntervalMs={30} />
           </div>
         </CodeBufferProvider>
       </ClientProvider>
@@ -298,14 +301,6 @@ describe('FilePane (docs/sdlc/code-editor/)', () => {
     expect(outer).not.toHaveBeenCalled()
     expect(onDocument).not.toHaveBeenCalled()
     document.removeEventListener('keydown', onDocument)
-  })
-
-  it('닫기 버튼은 onClose를 부른다', async () => {
-    const onClose = vi.fn()
-    const { client } = makeClient()
-    renderPane(client, { onClose })
-    await userEvent.click(screen.getByRole('button', { name: '코드 칸 닫기' }))
-    expect(onClose).toHaveBeenCalled()
   })
 })
 

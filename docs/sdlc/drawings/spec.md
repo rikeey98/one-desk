@@ -1,5 +1,7 @@
 # Spec: repo마다 Excalidraw로 그림을 그린다 — 첫째 사이클
 
+> **뒤집힘 (2026-12-29, `docs/sdlc/right-tabs/`)** — FR-11의 제목 줄 단추는 오른쪽 칸의 탭 `그림판`이 됐다.
+
 - intent: `intent.md` (승인 2026-11-02)
 - 상태: **승인됨** (2026-11-02, 사용자 "추천대로 진행해줘 spec 만들어줘 그리고 개발은 work tree로 개발해" — 앞선 terminal-tabs ·
   agent-proposals와 같이 spec · plan · 구현을 한 번에 맡긴 말이다). 사용자가 뒤집을 수 있는 결정은 §9에 모았다.

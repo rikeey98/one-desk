@@ -3,6 +3,7 @@ import { render, screen, act, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ClientProvider } from '../client/ClientProvider'
 import { MemoDetail } from './MemoDetail'
+import type { CloseDetail } from '../hooks/useDetailClose'
 import type { Memo, Repo } from '@shared/models'
 import type { OneDeskClient } from '@shared/client'
 
@@ -40,7 +41,7 @@ function makeClient(over: Partial<OneDeskClient['memos']> = {}): OneDeskClient {
 function renderDetail(client: OneDeskClient, memo = makeMemo(), over = {}) {
   const props = {
     memo, repos: [] as Repo[],
-    onChanged: vi.fn(), onDeleted: vi.fn(), onRequestClose: vi.fn(), ...over
+    onChanged: vi.fn(), onDeleted: vi.fn(), onRequestClose: vi.fn(), closeRef: { current: null } as { current: CloseDetail | null }, onStuck: vi.fn(), ...over
   }
   render(
     <ClientProvider client={client}>
@@ -133,6 +134,71 @@ describe('MemoDetail', () => {
     expect(client.memos.updateIfUnchanged).toHaveBeenCalledWith(
       expect.objectContaining({ body: '원본!' })
     )
+  })
+
+  it('닫기를 부르면 저장을 끝낸 뒤 닫고 true를 준다 — 목록으로·Esc·단축키가 같은 길을 탄다 (docs/sdlc/right-tabs/ FR-10)', async () => {
+    const client = makeClient()
+    const props = renderDetail(client)
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+
+    await act(async () => { expect(await props.closeRef.current!()).toBe(true) })
+
+    expect(client.memos.updateIfUnchanged).toHaveBeenCalledWith(expect.objectContaining({ body: '원본!' }))
+    expect(props.onRequestClose).toHaveBeenCalledOnce()
+  })
+
+  it('저장이 계속 실패하면 몇 번을 눌러도 닫지 않고, 되면 그 글을 쓰고 닫는다 (right-tabs FR-10)', async () => {
+    const fail = async () => { throw new Error('DB가 잠겼습니다') }
+    const client = makeClient()
+    const save = vi.mocked(client.memos.updateIfUnchanged)
+    const real = save.getMockImplementation()!
+    save.mockImplementation(fail)
+    const props = renderDetail(client)
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+    for (let i = 0; i < 2; i++) await act(async () => { expect(await props.closeRef.current!()).toBe(false) })
+    expect(props.onRequestClose).not.toHaveBeenCalled()
+
+    save.mockImplementation(real)
+    await act(async () => { expect(await props.closeRef.current!()).toBe(true) })
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ body: '원본!' }))
+    expect(props.onRequestClose).toHaveBeenCalledOnce()
+  })
+
+  it('느린 저장을 기다리는 동안 두 번 눌러도 닫기는 한 번이다 — 두 번이면 App의 토글이 다시 연다 (right-tabs FR-10)', async () => {
+    const client = makeClient()
+    const save = vi.mocked(client.memos.updateIfUnchanged)
+    const real = save.getMockImplementation()!
+    let release!: () => void
+    save.mockImplementation(async (input) => { await new Promise<void>((r) => { release = r }); return real(input) })
+    const props = renderDetail(client)
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+    fireEvent.keyDown(screen.getByLabelText('본문'), { key: 'Escape' })
+    fireEvent.keyDown(screen.getByLabelText('본문'), { key: 'Escape' })
+    await act(async () => { await Promise.resolve(); release() })
+    await waitFor(() => expect(props.onRequestClose).toHaveBeenCalled())
+    expect(props.onRequestClose).toHaveBeenCalledOnce()
+  })
+
+  it('충돌이나 오류가 서면 탭에 알리고, 풀리면 거둔다 (right-tabs FR-9)', async () => {
+    const client = makeClient({ updateIfUnchanged: vi.fn(async () => ({ ok: false as const, current: makeMemo({ body: '다른 창', updatedAt: 9 }) })) })
+    const props = renderDetail(client)
+    expect(props.onStuck).not.toHaveBeenCalled()
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+    await act(async () => { await props.closeRef.current!() })
+    expect(props.onStuck).toHaveBeenLastCalledWith(true)
+    await userEvent.click(screen.getByRole('button', { name: '다시 불러오기' }))
+    expect(props.onStuck).toHaveBeenLastCalledWith(false)
+  })
+
+  it('저장하지 못했으면 닫지 않고 오류를 남긴다 (right-tabs FR-10)', async () => {
+    const client = makeClient({ updateIfUnchanged: vi.fn(async () => { throw new Error('DB가 잠겼습니다') }) })
+    const props = renderDetail(client)
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+
+    await act(async () => { expect(await props.closeRef.current!()).toBe(false) })
+
+    expect(props.onRequestClose).not.toHaveBeenCalled()
+    expect(errorAlert()).toHaveTextContent('DB가 잠겼습니다')
   })
 
   it('Esc로 접다가 난 충돌은 배너로 남고 상세를 닫지 않는다', async () => {
@@ -243,6 +309,20 @@ describe('MemoDetail', () => {
     expect(updateIfUnchanged).toHaveBeenLastCalledWith(
       expect.objectContaining({ expectedUpdatedAt: 300 })
     )
+  })
+
+  it('덮어쓴 뒤 닫을 때 충돌했던 옛 글을 다시 쓰지 않는다 (right-tabs FR-10)', async () => {
+    const client = makeClient({
+      updateIfUnchanged: vi.fn(async () => ({ ok: false as const, current: makeMemo({ body: '다른 창', updatedAt: 9 }) })),
+      update: vi.fn(async () => makeMemo({ updatedAt: 10 }))
+    })
+    const props = renderDetail(client)
+    await userEvent.type(screen.getByLabelText('본문'), '!')
+    await act(async () => { await props.closeRef.current!() })
+    await userEvent.click(screen.getByRole('button', { name: '덮어쓰기' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '덮어쓰기' })).toBeNull())
+    await act(async () => { expect(await props.closeRef.current!()).toBe(true) })
+    expect(client.memos.updateIfUnchanged).toHaveBeenCalledTimes(1)
   })
 
   it('덮어쓰기가 잠금 없는 update를 부른다', async () => {
@@ -375,7 +455,7 @@ describe('MemoDetail 본문 읽기 (docs/sdlc/item-windows/ FR-20)', () => {
   it('본문이 있으면 마크다운으로 읽힌다 — 상세가 BodyField를 쓴다', () => {
     render(
       <ClientProvider client={makeClient()}>
-        <MemoDetail memo={makeMemo({ body: '## 절차\n\n**배포**' })} repos={[]} onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={vi.fn()} />
+        <MemoDetail closeRef={{ current: null }} onStuck={undefined} memo={makeMemo({ body: '## 절차\n\n**배포**' })} repos={[]} onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={vi.fn()} />
       </ClientProvider>
     )
     expect(screen.getByRole('heading', { name: '절차' })).toBeInTheDocument()

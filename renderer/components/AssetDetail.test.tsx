@@ -1,8 +1,9 @@
-import { describe, it, expect, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ClientProvider } from '../client/ClientProvider'
 import { AssetDetail } from './AssetDetail'
+import type { CloseDetail } from '../hooks/useDetailClose'
 import type { Asset } from '@shared/models'
 import type { OneDeskClient } from '@shared/client'
 
@@ -28,11 +29,16 @@ function makeClient(over: Record<string, unknown> = {}): OneDeskClient {
   } as unknown as OneDeskClient
 }
 
+const onRequestClose = vi.fn()
+const onStuck = vi.fn()
+const closeRef: { current: CloseDetail | null } = { current: null }
+beforeEach(() => { onRequestClose.mockClear() })
+
 function renderDetail(a: Asset, over: Record<string, unknown> = {}) {
   const client = makeClient(over)
   render(
     <ClientProvider client={client}>
-      <AssetDetail asset={a} onChanged={vi.fn()} onDeleted={vi.fn()} />
+      <AssetDetail asset={a} onChanged={vi.fn()} onDeleted={vi.fn()} onRequestClose={onRequestClose} closeRef={closeRef} onStuck={onStuck} />
     </ClientProvider>
   )
   // 본문이 있으면 읽기(마크다운)로 시작한다 (item-windows FR-21) — 이 파일의 테스트는 편집칸을 다루므로 편집(discovered는 원문 보기)으로 옮긴다.
@@ -50,6 +56,33 @@ describe('AssetDetail', () => {
     expect(await screen.findByText('/tmp/api/SKILL.md')).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: '본문' })).toHaveAttribute('readonly')
     expect(screen.getByRole('textbox', { name: '이름' })).toHaveAttribute('readonly')
+  })
+
+  it('Esc는 저장을 끝낸 뒤 닫기를 청한다 — 이슈·메모 상세와 같다 (docs/sdlc/right-tabs/ FR-10)', async () => {
+    const client = renderDetail(asset({ content: '처음' }))
+    await userEvent.type(screen.getByRole('textbox', { name: '본문' }), '!')
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '본문' }), { key: 'Escape' })
+    await waitFor(() => expect(onRequestClose).toHaveBeenCalledOnce())
+    expect(client.assets.updateIfUnchanged).toHaveBeenCalledWith(expect.objectContaining({ content: '처음!' }))
+  })
+
+  it('닫다가 난 충돌은 배너로 남고 닫지 않는다 (docs/sdlc/right-tabs/ FR-10)', async () => {
+    renderDetail(asset({ content: '처음' }), {
+      updateIfUnchanged: vi.fn().mockResolvedValue({ ok: false, current: asset({ content: '다른 창', updatedAt: 9 }) })
+    })
+    await userEvent.type(screen.getByRole('textbox', { name: '본문' }), '!')
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '본문' }), { key: 'Escape' })
+    expect(await screen.findByText(/그 사이 바뀌었습니다/)).toBeInTheDocument()
+    expect(onRequestClose).not.toHaveBeenCalled()
+    await act(async () => { expect(await closeRef.current!()).toBe(false) })
+  })
+
+  it('저장이 계속 실패하면 몇 번을 눌러도 닫지 않고 탭에 알린다 (right-tabs FR-9·10)', async () => {
+    renderDetail(asset({ content: '처음' }), { updateIfUnchanged: vi.fn(async () => { throw new Error('DB가 잠겼습니다') }) })
+    await userEvent.type(screen.getByRole('textbox', { name: '본문' }), '!')
+    for (let i = 0; i < 2; i++) await act(async () => { expect(await closeRef.current!()).toBe(false) })
+    expect(onRequestClose).not.toHaveBeenCalled()
+    expect(onStuck).toHaveBeenLastCalledWith(true)
   })
 
   it('authored 본문을 고치면 저장된다', async () => {
@@ -137,7 +170,7 @@ describe('AssetDetail 본문 읽기 (docs/sdlc/item-windows/ FR-20)', () => {
   it('discovered 본문은 읽어 온 뒤 마크다운으로 읽힌다', async () => {
     render(
       <ClientProvider client={makeClient({ readBody: vi.fn().mockResolvedValue({ ok: true, content: '# 규칙\n\n**하나**' }) })}>
-        <AssetDetail asset={asset({ source: 'discovered', filePath: '/tmp/a/SKILL.md', content: null, lastSeenAt: 1 })} onChanged={vi.fn()} onDeleted={vi.fn()} />
+        <AssetDetail onRequestClose={vi.fn()} closeRef={{ current: null }} onStuck={undefined} asset={asset({ source: 'discovered', filePath: '/tmp/a/SKILL.md', content: null, lastSeenAt: 1 })} onChanged={vi.fn()} onDeleted={vi.fn()} />
       </ClientProvider>
     )
     expect(await screen.findByRole('heading', { name: '규칙' })).toBeInTheDocument()

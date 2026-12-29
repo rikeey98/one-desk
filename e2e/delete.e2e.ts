@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { launchApp } from './driver'
+import { openTab } from './dock'
 import { clickRowAction } from './rowAction'
 
 /**
@@ -56,6 +57,7 @@ describe('목록에서 삭제', () => {
     await ws.waitFor({ state: 'visible', timeout: 10_000 })
     await ws.click()
 
+    await openTab(page, '메모')
     await page.getByPlaceholder('새 메모 (첫 줄이 제목)').fill('지울 메모')
     await page.getByPlaceholder('새 메모 (첫 줄이 제목)').press('Enter')
     await page.getByRole('button', { name: '지울 메모', exact: true })

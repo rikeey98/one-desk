@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ClientProvider } from '../client/ClientProvider'
 import { AssetPanel } from './AssetPanel'
@@ -38,7 +38,6 @@ function renderPanel(client: OneDeskClient, props: Record<string, unknown> = {})
         repos={[]}
         repoId={null}
         context={{ keys: new Set<string>(), onToggle: vi.fn() }}
-        mode={{ kind: 'normal' }}
         {...props}
       />
     </ClientProvider>
@@ -110,10 +109,38 @@ describe('AssetPanel', () => {
   it('연 asset은 헤더에서 바로 담는다 — 축소하지 않아도 된다', async () => {
     const onToggle = vi.fn()
     renderPanel(makeClient([asset({ name: '알파' })]), {
-      context: { keys: new Set<string>(), onToggle }, mode: { kind: 'expanded' }, openId: 'a1', onOpen: vi.fn()
+      context: { keys: new Set<string>(), onToggle }, openId: 'a1', onOpen: vi.fn()
     })
     await userEvent.click(await screen.findByRole('button', { name: '대화에 담기' }))
     expect(onToggle).toHaveBeenCalledWith({ type: 'asset', id: 'a1', label: '알파' })
+  })
+
+  it('상세를 열었다 닫아도 추가 칸에 쓰던 글이 남는다 — 목록을 언마운트하지 않는다 (docs/sdlc/right-tabs/ FR-7)', async () => {
+    const client = makeClient([asset({ name: '알파' })])
+    const panel = (openId: string | null) => (
+      <ClientProvider client={client}>
+        <AssetPanel workspaceId="w1" repos={[]} repoId={null} openId={openId} onOpen={vi.fn()} />
+      </ClientProvider>
+    )
+    const { rerender } = render(panel(null))
+    await screen.findByText('알파')
+    await userEvent.type(screen.getByPlaceholderText('새 asset 이름…'), '쓰던 이름')
+    rerender(panel('a1'))
+    expect(await screen.findByRole('textbox', { name: '이름' })).toHaveValue('알파')
+    expect(screen.queryByRole('button', { name: '알파' })).toBeNull()
+    rerender(panel(null))
+    expect(screen.getByPlaceholderText('새 asset 이름…')).toHaveValue('쓰던 이름')
+  })
+
+  it('목록을 읽기 전에는 열린 항목을 닫지 않고, 읽었는데 없으면 닫는다 (docs/sdlc/right-tabs/ plan §0의 3)', async () => {
+    let give: (list: Asset[]) => void = () => {}
+    const list = vi.fn(() => new Promise<Asset[]>((resolve) => { give = resolve }))
+    const onOpen = vi.fn()
+    renderPanel(makeClient([], { list }), { openId: 'a1', onOpen })
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    expect(onOpen).not.toHaveBeenCalled()
+    await act(async () => { give([asset({ id: 'other' })]) })
+    expect(onOpen).toHaveBeenCalledWith('a1')
   })
 
   it('workspace가 없으면 목록을 부르지 않는다', async () => {
@@ -217,7 +244,7 @@ describe('AssetPanel — 출처와 필터', () => {
     })
 
     it('열어도 헤더에 담기 버튼이 없다', async () => {
-      renderPanel(makeClient(rows), { mode: { kind: 'expanded' }, openId: 'i1', onOpen: vi.fn() })
+      renderPanel(makeClient(rows), { openId: 'i1', onOpen: vi.fn() })
       await screen.findByLabelText('이름')
       expect(screen.queryByRole('button', { name: '대화에 담기' })).toBeNull()
     })

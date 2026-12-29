@@ -57,7 +57,7 @@ describe('useDebouncedSave', () => {
     expect(save).toHaveBeenCalledTimes(1)
     expect(save).toHaveBeenNthCalledWith(1, 'ab')
 
-    // 재시도하지 않는다 — 실패한 값이 남아 있었다면 타이머가 지날 때 다시 불렸을 것이다.
+    // 저절로 재시도하지 않는다 — 다시 시도하는 것은 flush를 부를 때뿐이다(아래 right-tabs FR-10).
     await act(async () => { await vi.advanceTimersByTimeAsync(600) })
     expect(save).toHaveBeenCalledTimes(1)
 
@@ -114,6 +114,35 @@ describe('useDebouncedSave', () => {
     const { unmount } = renderHook(() => useDebouncedSave(save, 600))
     unmount()
     expect(save).not.toHaveBeenCalled()
+  })
+})
+
+describe('useDebouncedSave — 저장하지 못한 값 (docs/sdlc/right-tabs/ FR-10)', () => {
+  it('다음 flush가 다시 시도하고, 되면 잊는다 — 창 닫기는 막지 않는다', async () => {
+    const saves = createPendingSaves()
+    const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true)
+    const { result } = renderHook(() => useDebouncedSave(save, 600), {
+      wrapper: ({ children }) => <PendingSavesProvider saves={saves}>{children}</PendingSavesProvider>
+    })
+    act(() => { result.current.schedule('쓴 글') })
+    const flush = async () => { let ok = true; await act(async () => { ok = await result.current.flush() }); return ok }
+    expect(await flush()).toBe(false)
+    expect(saves.busy()).toBe(false)
+    expect(await flush()).toBe(false)
+    expect(await flush()).toBe(true)
+    expect(save.mock.calls).toEqual([['쓴 글'], ['쓴 글'], ['쓴 글']])
+    expect(await flush()).toBe(true)
+    expect(save).toHaveBeenCalledTimes(3)
+  })
+
+  it('cancel은 저장하지 못한 값도 버린다', async () => {
+    const save = vi.fn().mockResolvedValue(false)
+    const { result } = renderHook(() => useDebouncedSave(save, 600))
+    act(() => { result.current.schedule('옛 글') })
+    await act(async () => { await result.current.flush() })
+    act(() => { result.current.cancel() })
+    await act(async () => { expect(await result.current.flush()).toBe(true) })
+    expect(save).toHaveBeenCalledTimes(1)
   })
 })
 

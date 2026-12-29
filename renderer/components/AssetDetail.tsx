@@ -1,22 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react'
 import { useClient } from '../client/ClientProvider'
 import { useDebouncedSave } from '../hooks/useDebouncedSave'
 import { ConflictBanner } from './ConflictBanner'
 import { ConfirmButton } from './ConfirmButton'
 import { BodyField } from './BodyField'
+import { useSingleClose, type CloseDetail } from '../hooks/useDetailClose'
+import { useStuck } from './Panel'
 import type { Asset } from '@shared/models'
 
-export function AssetDetail({ asset, onChanged, onDeleted }: {
+export function AssetDetail({ asset, onChanged, onDeleted, onRequestClose, closeRef, onStuck }: {
   asset: Asset
   /** 목록을 다시 읽게 한다 */
   onChanged: () => void
   onDeleted: () => void
+  /** 닫기를 청한다. 대기 중인 저장을 흘려보낸 뒤에만 부른다 — 이슈·메모 상세와 같다 (docs/sdlc/right-tabs/ FR-10) */
+  onRequestClose: () => void
+  closeRef: Ref<CloseDetail>
+  /** 충돌이나 오류가 섰음을 알린다 — 패널 창에는 탭이 없어 받는 곳이 없다 */
+  onStuck: ((stuck: boolean) => void) | undefined
 }) {
   const client = useClient()
   const [name, setName] = useState(asset.name)
   const [body, setBody] = useState(asset.content ?? '')
   const [error, setError] = useState<string | null>(null)
-  const [conflict, setConflict] = useState<Asset | null>(null)
+  const [conflict, setConflictState] = useState<Asset | null>(null)
+  // 닫는 길은 flush를 기다린 뒤 충돌을 봐야 하는데 클로저의 conflict는 그 전 렌더의 값이다 — 판단은 ref가 맡는다(이슈·메모와 같다)
+  const conflictRef = useRef<Asset | null>(null)
+  function setConflict(next: Asset | null) {
+    conflictRef.current = next
+    setConflictState(next)
+  }
   // 낙관적 잠금의 기대값. **성공한 모든 쓰기가 이것을 갱신한다** (설계 §6-2).
   // 안 하면 다음 자동 저장이 낡은 값을 들고 가 자기 자신과 충돌한다.
   const expected = useRef(asset.updatedAt)
@@ -56,6 +69,8 @@ export function AssetDetail({ asset, onChanged, onDeleted }: {
     return true
   }
 
+  useStuck(onStuck, conflict !== null || error !== null)
+
   const bodySave = useDebouncedSave(async (value) => {
     // 배너가 떠 있으면 멈춘다. 계속 재시도하면 결국 덮어쓰기가 되어 잠금이 무의미해진다.
     // 저장하지 못했으면 false다 — 창 닫기가 그것을 보고 닫지 않는다 (item-windows FR-16b).
@@ -71,8 +86,30 @@ export function AssetDetail({ asset, onChanged, onDeleted }: {
     catch (err) { setError(err instanceof Error ? err.message : String(err)); return false }
   })
 
+  const requestClose = useSingleClose(async () => {
+    try {
+      const nameSaved = await nameSave.flush()
+      const bodySaved = await bodySave.flush()
+      if (!nameSaved || !bodySaved) return false
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      return false
+    }
+    if (conflictRef.current) return false
+    onRequestClose()
+    return true
+  })
+  useImperativeHandle(closeRef, () => requestClose)
+
+  // 문서까지 올라가면 상세가 그 자리에서 언마운트되고 흘려보낸 저장의 충돌이 말없이 사라진다 (IssueDetail의 같은 자리)
+  function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== 'Escape') return
+    e.stopPropagation()
+    void requestClose()
+  }
+
   return (
-    <div className="detail">
+    <div className="detail" onKeyDown={handleKeyDown}>
       {conflict && (
         <ConflictBanner
           onReload={() => {
@@ -87,6 +124,9 @@ export function AssetDetail({ asset, onChanged, onDeleted }: {
             onChanged()
           }}
           onOverwrite={() => {
+            // 화면의 글을 통째로 쓴다. 저장하지 못해 남겨 둔 값을 두면 다음 닫기가 그 옛 글을 한 번 더 쓴다
+            bodySave.cancel()
+            nameSave.cancel()
             void (async () => {
               try {
                 // 지금 저장된 값을 기대값으로 삼아 다시 쓴다. 별도의 무보호 갱신을

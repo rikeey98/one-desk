@@ -51,7 +51,6 @@ function renderPanel(memos: Memo[], over: {
         repoId={null}
         repos={over.repos ?? []}
         context={{ keys: new Set(), onToggle: () => {} }}
-        mode={over.expanded ? { kind: 'expanded' } : { kind: 'normal' }}
         openId={over.openId ?? null}
         onOpen={over.onOpen ?? (() => {})}
       />
@@ -59,6 +58,9 @@ function renderPanel(memos: Memo[], over: {
   )
   return mocks
 }
+
+/** 앱 창에서는 상세가 열려 있는 동안 목록이 숨는다. openId를 고정해 두고 목록의 단추를 누르는 테스트는 숨은 것까지 찾는다 */
+const IN_LIST = { hidden: true } as const
 
 describe('MemoPanel 목록 줄', () => {
   it('제목 아래에 본문 미리보기와 repo·날짜가 선다 — 본문이 없으면 미리보기 줄이 없다', async () => {
@@ -115,10 +117,10 @@ describe('MemoPanel 목록 삭제', () => {
     mocks.remove.mockImplementationOnce(async (id: string) => {
       memos.splice(memos.findIndex((m) => m.id === id), 1)
     })
-    await userEvent.click(await screen.findByRole('button', { name: 'A 삭제' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'A 삭제', ...IN_LIST }))
     // 지우기 전에는 접지 않았다 — 마운트 순간(목록이 비어 있을 때) 접던 예전 동작이 이 테스트를 공짜로 통과시켰다
     expect(opened).toEqual([])
-    await userEvent.click(screen.getByRole('button', { name: '정말 삭제?' }))
+    await userEvent.click(screen.getByRole('button', { name: '정말 삭제?', ...IN_LIST }))
     await waitFor(() => expect(opened).toContain('a'))
   })
 

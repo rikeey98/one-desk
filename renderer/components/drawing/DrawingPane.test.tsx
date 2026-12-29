@@ -49,14 +49,13 @@ function setup(initial: DrawingSummary[]) {
     app: { openDrawingWindow: vi.fn(async () => {}) },
     events: { onItemChanged: (cb: (c: ItemChange) => void) => { changed.push(cb); return () => {} } }
   }
-  const onClose = vi.fn()
   render(
     <ClientProvider client={client as unknown as OneDeskClient}>
-      <DrawingPane workspaceId="w1" repo={repo} onClose={onClose} />
+      <DrawingPane workspaceId="w1" repo={repo} />
     </ClientProvider>
   )
   return {
-    client, onClose,
+    client,
     /** 다른 창이 바꿨다 */
     replaceList: (next: DrawingSummary[]) => { list = next; for (const cb of changed) cb({ workspaceId: 'w1', kind: 'drawing' }) }
   }
@@ -161,12 +160,6 @@ describe('그림 칸 (docs/sdlc/drawings/ spec §6)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('저장됨')
     await userEvent.click(screen.getByRole('button', { name: '실패 흉내' }))
     expect(screen.getByRole('status')).toHaveTextContent('그림을 저장하지 못했습니다: 디스크가 꽉 찼습니다')
-  })
-
-  it('코드 칸 닫기', async () => {
-    const { onClose } = setup([])
-    await userEvent.click(screen.getByRole('button', { name: '코드 칸 닫기' }))
-    expect(onClose).toHaveBeenCalled()
   })
 
   it('저장 상태 글자', () => {

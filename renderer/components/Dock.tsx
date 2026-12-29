@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { clock } from '../home/timeline'
 import { useClient } from '../client/ClientProvider'
-import { clampDockHeight, readDockHeight, writeDockHeight, DEFAULT_DOCK_RATIO, DOCK_STEP_PX, MIN_DOCK_PX } from '../dockHeight'
-import { withShortcut } from '../shortcut'
+import { DockFrame } from './DockFrame'
 import { ConversationPanel } from './ConversationPanel'
 import { useProposals } from '../hooks/useProposals'
 import { bannerOf } from '../proposal'
@@ -13,16 +12,12 @@ import { draftKeyOf } from '../store/drafts'
 import { useDraftFilled, useDraftStore } from '../store/DraftContext'
 import { terminalSelectionBlock } from '../code/terminalSelection'
 import { SlotIndicator } from './SlotIndicator'
-import { IconChevronDown, IconCollapse, IconDraw, IconFolder, IconMaximize, IconTerminal } from './icons'
 import { FilePane, type OpenRequest } from './code/FilePane'
 import { TerminalPane } from './code/TerminalPane'
 import { DrawingPane } from './drawing/DrawingPane'
-import { CodePaneContext, useCodePaneSlot, useTitleBarSlot, type CodePaneOpener } from './code/CodePaneContext'
+import { CodePaneContext, useCodePaneSlot, type CodePaneOpener } from './code/CodePaneContext'
 import { paneTarget, worktreeNoteOf } from '../code/target'
-import {
-  clampPaneWidth, PANE_STEP_PX, readPaneKind, readPaneWidth, resetPaneWidth, writePaneKind, writePaneWidth,
-  type PaneKind
-} from '../code/layout'
+import type { PaneKind } from '../code/layout'
 import { conversationIdOf, filterByRepo, groupConversations, repoOfConversation, sectionByRepo, type Conversation } from '../conversation'
 import { readCollapsedSections, writeCollapsedSections } from '../dockSections'
 import { confirmSeen as confirmConversationSeen } from '../conversationSeen'
@@ -30,33 +25,26 @@ import type { ContextChip } from '../context'
 import type { AcceptIssueProposal, QueueSnapshot, Repo, Run, Workspace } from '@shared/models'
 import type { PendingIssue } from '../cwdRule'
 
-/** 코드 칸 폭 경계의 폭(px)과 칸 열의 오른쪽 여백 — CSS `.code-pane-resizer`·`.code-column`과 같다 */
-const PANE_RESIZER_PX = 9
-const PANE_COLUMN_GUTTER_PX = 12
-
-/**
- * 본문 + 칸에 쓸 수 있는 폭 (code-editor FR-4, 안 B). 칸의 자리는 `.app`의 마지막 열이라 앱 창에서 사이드바·경계·
- * 열 여백을 뺀 것이다. 자리가 없으면 창 폭으로 어림한다.
- */
-function availablePaneSpace(slot: HTMLElement | null): number {
-  const app = slot?.parentElement ?? null
-  const sidebar = app?.querySelector<HTMLElement>(':scope > .sidebar') ?? null
-  return (app?.clientWidth ?? window.innerWidth) - (sidebar?.offsetWidth ?? 0) - PANE_RESIZER_PX - PANE_COLUMN_GUTTER_PX
-}
-
 /**
  * 어느 도크인가 (`docs/sdlc/home-conversation/` FR-12·FR-13a). 홈 갈래는 홈 화면 바닥의 도크다 — 펼침을 App이 쥐고(새 대화 카드가 같은
  * 값을 보고 숨는다, FR-13) 접힌 채 시작하며, 입력부는 홈 폴더·읽기 전용에 고정되고 대화 헤더에 이슈 할당이 없다.
  */
 export type DockVariant =
-  | { kind: 'workspace' }
+  | {
+    kind: 'workspace'
+    /** 오른쪽 칸에 열린 도구 탭 — 임자는 App이고 도크는 그 내용만 포털로 그린다 (docs/sdlc/right-tabs/ §3) */
+    pane: PaneKind | null
+    onOpenPane: (kind: PaneKind) => void
+    /** 대화가 보여야 한다 — 좁은 창에서 대화를 덮은 칸을 닫는다 (FR-22) */
+    onReveal: () => void
+  }
   | { kind: 'home'; cwd: string; open: boolean; onOpenChange: (open: boolean) => void }
 
 export function Dock({
   variant, runs, error, workspaceId, workspaces, repos, reposError, queue, queueError, onChangeLimit, chips, onRemoveChip,
   onRunStarted, draftPrompt, draftCwd, selectedRepoId, onClearRepoFilter, focusConversationId, onFocusConsumed, focusReply,
   // 개발 버전: 선택 prop이다 — plan에서 필수로 올리고 App 배선 테스트를 붙인다 (conversation-issue spec §7).
-  draftIssue = null, onClearDraftIssue = () => {}, focusNew = false, onOpenIssue = () => {}, compact, toggleRequest, onToggleConsumed
+  draftIssue = null, onClearDraftIssue = () => {}, focusNew = false, onOpenIssue = () => {}
 }: {
   /**
    * 어느 도크인가 (home-conversation FR-12). **필수다** — 선택이면 App의 한 줄을 지워도 조용히 컴파일되고 홈 도크가 펼친 채
@@ -106,156 +94,27 @@ export function Dock({
   onClearDraftIssue?: () => void
   /** 이슈 상세의 `대화 시작`이 세운다 — 도크를 펼치고 새 대화 칸으로 옮긴다(FR-15). 쓰면 `onFocusConsumed`로 치운다 */
   focusNew?: boolean
-  /**
-   * 상세(이슈·메모·asset)가 열려 있다 (docs/sdlc/ux-polish/ FR-1). 그동안 도크는 **하한 높이**로 내려가 상세가 본문을 쓰고,
-   * 상세가 닫히면 사용자가 끈 높이로 돌아온다 — 저장된 높이는 건드리지 않는다. **필수다** — 선택이면 App의 한 줄을
-   * 지워도 조용히 컴파일된다.
-   */
-  compact: boolean
-  /**
-   * 단축키 Ctrl+J가 세운다 — 헤더 토글과 같은 `toggleOpen`을 타고 `onToggleConsumed`로 치운다 (docs/sdlc/ux-polish/ FR-8).
-   * `focusNew`와 같은 일회성 지시라 필수다 — 선택이면 App의 한 줄을 지워도 조용히 컴파일되고 단축키만 죽는다.
-   */
-  /**
-   * 단축키 Ctrl+J가 세운다 — 헤더 토글과 같은 `toggleOpen`을 타고 `onToggleConsumed`로 치운다 (docs/sdlc/ux-polish/ FR-8).
-   * `focusNew`와 같은 일회성 지시라 필수다 — 선택이면 App의 한 줄을 지워도 조용히 컴파일되고 단축키만 죽는다.
-   */
-  toggleRequest: boolean
-  onToggleConsumed: () => void
   /** 대화 헤더의 `할당된 이슈 열기` — 그 이슈 상세를 연다(FR-21) */
   onOpenIssue?: (issueId: string) => void
 }) {
   const client = useClient()
   const drafts = useDraftStore()
-  // 홈 도크는 펼침을 App이 쥔다(새 대화 카드가 같은 값을 본다 — home-conversation FR-13). workspace 도크는 지금처럼 제 것이다
-  const [ownOpen, setOwnOpen] = useState(true)
-  const open = variant.kind === 'home' ? variant.open : ownOpen
-  const setOpen = (next: boolean) => {
-    if (variant.kind === 'home') variant.onOpenChange(next)
-    else setOwnOpen(next)
+  /** 대화를 보인다 — 홈 도크는 펼치고(펼침은 App이 쥔다), workspace는 대화를 덮은 칸을 치운다 */
+  const reveal = () => {
+    if (variant.kind === 'home') variant.onOpenChange(true)
+    else variant.onReveal()
   }
+  const variantRef = useRef(variant)
+  variantRef.current = variant
   const homeCwd = variant.kind === 'home' ? variant.cwd : null
-  // 최대화 (`docs/sdlc/conversation-timeline/` spec FR-38) — 도크가 본문 전체 높이를 쓰고 세 패널은
-  // CSS로 **숨는다**(언마운트하지 않는다 — 입력 중이던 이슈 본문이 지워지지 않는다). 보기 방식이라
-  // 저장하지 않고, workspace를 바꿔도 남긴다(spec §3).
-  const [maximized, setMaximized] = useState(false)
-  // 도크 높이. 원래 CSS에 34%로 박혀 있어 대화창을 넓힐 방법이 없었다.
-  // 창이 줄면 보이는 높이만 줄인다(아래 shownHeight) — 사용자가 끌어 둔 값은 그대로라 창이 돌아오면 함께 돌아온다.
-  const [height, setHeight] = useState(() => readDockHeight(window.innerHeight))
-  const [viewportHeight, setViewportHeight] = useState(window.innerHeight)
-  useEffect(() => {
-    const onResize = () => { setViewportHeight(window.innerHeight) }
-    window.addEventListener('resize', onResize)
-    return () => { window.removeEventListener('resize', onResize) }
-  }, [])
-  // 상세가 열려 있는 동안의 높이 (ux-polish FR-1, 2026-10-21 개정). 열리면 하한에서 **시작**하되 끌 수 있다 — 저장하지 않고,
-  // 닫으면 끌어 둔 보통 높이(`height`)로 돌아온다. 처음엔 하한에 고정하고 손잡이를 없앴는데 상세를 보며 대화를 넓힐 수 없었다.
-  const [compactHeight, setCompactHeight] = useState(MIN_DOCK_PX)
-  const [wasCompact, setWasCompact] = useState(compact)
-  if (wasCompact !== compact) {
-    // 렌더 중에 맞춘다(workspace 전환과 같은 패턴) — 상세가 열릴 때마다 하한에서 다시 시작한다
-    setWasCompact(compact)
-    if (compact) setCompactHeight(MIN_DOCK_PX)
-  }
-  const drag = useRef<{ startY: number; startHeight: number; compact: boolean } | null>(null)
-  // 코드 칸 (`docs/sdlc/code-editor/` FR-1~FR-7). 열린 종류와 폭은 이 장비에 남는다 — 인박스·설정에 다녀와
-  // 도크가 다시 마운트돼도 열린 채다(FR-4). 칸 안의 연 파일·고친 글은 스토어가 쥔다(FR-20).
-  const [paneKind, setPaneKind] = useState<PaneKind | null>(readPaneKind)
-  const [paneWidth, setPaneWidth] = useState<number | null>(readPaneWidth)
+  const paneKind = variant.kind === 'workspace' ? variant.pane : null
   // 새 대화 칸의 작업 디렉토리 — 입력부가 알린다(FR-6). 이어 가는 대화는 뿌리 cwd를 쓴다
   const [newCwd, setNewCwd] = useState('')
   // 대화록의 `코드 칸에서 열기` (FR-23)
   const [openRequest, setOpenRequest] = useState<OpenRequest | null>(null)
   const openNonce = useRef(0)
-  const paneDrag = useRef<{ startX: number; startWidth: number } | null>(null)
-  // 칸이 그려질 자리 — 앱 창 오른쪽 끝의 위아래 전체 열이다(안 B, 2026-10-10). 상태는 여기 두고 그 자리에 포털로 그린다
+  // 칸이 그려질 자리 — 오른쪽 칸의 도구 자리다. 내용은 여기서 그려 포털로 보낸다
   const paneSlot = useCodePaneSlot()
-  const titleSlot = useTitleBarSlot()
-  const slotRef = useRef(paneSlot)
-  slotRef.current = paneSlot
-
-  // 포인터를 도크 밖으로 끌어도 따라와야 하므로 window에 건다. 드래그 중에만
-  // 붙였다 떼는 이유는 그것 말고는 매 렌더 리스너가 살아 있을 이유가 없어서다.
-  useEffect(() => {
-    function onMove(e: PointerEvent) {
-      const d = drag.current
-      if (!d) return
-      // 위로 끌면(clientY 감소) 대화창이 커진다. 상세가 열린 동안의 끌기는 그동안의 높이만 바꾼다(저장하지 않는다).
-      const next = clampDockHeight(d.startHeight + (d.startY - e.clientY), window.innerHeight)
-      if (d.compact) setCompactHeight(next)
-      else setHeight(next)
-    }
-    function onUp() {
-      const d = drag.current
-      if (!d) return
-      drag.current = null
-      if (!d.compact) setHeight((h) => { writeDockHeight(h); return h })
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    return () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-    }
-  }, [])
-
-  // 코드 칸의 폭 경계. 도크 높이 조절과 같은 모양 — 칸 밖으로 끌어도 따라오게 window에 건다.
-  useEffect(() => {
-    function onMove(e: PointerEvent) {
-      const d = paneDrag.current
-      if (!d) return
-      // 왼쪽으로 끌면(clientX 감소) 칸이 넓어진다. 쓸 수 있는 폭은 본문 + 칸이다.
-      setPaneWidth(clampPaneWidth(d.startWidth + (d.startX - e.clientX), availablePaneSpace(slotRef.current)))
-    }
-    function onUp() {
-      if (!paneDrag.current) return
-      paneDrag.current = null
-      setPaneWidth((w) => { if (w !== null) writePaneWidth(w); return w })
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    return () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-    }
-  }, [])
-
-  function setPane(kind: PaneKind | null) {
-    setPaneKind(kind)
-    writePaneKind(kind)
-  }
-
-  /** 폭 경계의 키보드 — ←는 칸을 넓히고 →는 좁힌다(경계를 그쪽으로 옮긴다) */
-  function onResizerKey(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-    e.preventDefault()
-    const pane = paneSlot?.querySelector<HTMLElement>('.code-box')
-    if (!pane) return
-    const next = clampPaneWidth(
-      pane.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? PANE_STEP_PX : -PANE_STEP_PX),
-      availablePaneSpace(paneSlot)
-    )
-    setPaneWidth(next)
-    writePaneWidth(next)
-  }
-
-  /** 높이 경계의 키보드 — ↑는 도크를 키우고 ↓는 줄인다. 상세가 열린 동안의 높이는 끌기처럼 저장하지 않는다 */
-  function onDockResizerKey(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
-    e.preventDefault()
-    const next = clampDockHeight(shownHeight + (e.key === 'ArrowUp' ? DOCK_STEP_PX : -DOCK_STEP_PX), viewportHeight)
-    if (compact) { setCompactHeight(next); return }
-    setHeight(next)
-    writeDockHeight(next)
-  }
-
-  function resetHeight() {
-    // 상세가 열린 동안의 더블클릭은 하한으로 되돌린다 — 그 동안의 기본이 하한이다
-    if (compact) { setCompactHeight(MIN_DOCK_PX); return }
-    const next = clampDockHeight(window.innerHeight * DEFAULT_DOCK_RATIO, window.innerHeight)
-    setHeight(next)
-    writeDockHeight(next)
-  }
 
   // 실행 패널은 모달이 아니라 도크가 확장된 형태다 —
   // 모달이 뜨면 뒤의 issue/memo를 클릭해 맥락을 담을 수 없다 (설계 §9).
@@ -343,7 +202,7 @@ export function Dock({
     revealIssueOf(focusConversationId)
     setPickedId(focusConversationId)
     setView('conversation')
-    setOpen(true)
+    reveal()
     if (focusReply) setReplyRequested(true)
     onFocusConsumed()
   }, [focusConversationId])
@@ -353,16 +212,9 @@ export function Dock({
     if (!focusNew) return
     setPickedId(null)
     setView('new')
-    setOpen(true)
+    reveal()
     onFocusConsumed()
   }, [focusNew])
-
-  // 단축키 Ctrl+J (ux-polish FR-8) — 위와 같은 일회성 지시다. 헤더 토글과 같은 함수라 접을 때 최대화도 함께 푼다.
-  useEffect(() => {
-    if (!toggleRequest) return
-    toggleOpen()
-    onToggleConsumed()
-  }, [toggleRequest])
 
   // 폴백은 "고른 적이 없을 때"(pickedId===null)에만 적용한다. pickedId가 있는데
   // 그 대화가 지금 conversations에 없다고 조용히 다른 대화로 떨어지면 안 된다 —
@@ -442,7 +294,7 @@ export function Dock({
     setRevealPending(conversationIdOf(run))
     setPickedId(conversationIdOf(run))
     setView('conversation')
-    setOpen(true)
+    reveal()
     onRunStarted(run)
   }
 
@@ -457,7 +309,7 @@ export function Dock({
   function pick(conv: Conversation) {
     setPickedId(conv.id)
     setView('conversation')
-    setOpen(true)
+    reveal()
     void confirmSeen(conv)
   }
 
@@ -518,39 +370,6 @@ export function Dock({
     }
   }
 
-  function toggleOpen() {
-    // 접으면 최대화도 푼다 — 접힌 도크가 최대화로 남으면 세 패널이 숨은 채 도크 헤더만 남는다.
-    if (open) setMaximized(false)
-    setOpen(!open)
-  }
-
-  function toggleMaximized() {
-    if (open && maximized) {
-      setMaximized(false)
-      return
-    }
-    // 접힌 도크에서 누르면 펼치면서 최대화한다 (FR-38).
-    setOpen(true)
-    setMaximized(true)
-  }
-
-  /**
-   * Esc로 최대화를 푼다 (spec FR-39). **안쪽부터 푼다** — 피커·이름 편집·메뉴가 먼저 Esc를
-   * 삼키므로(`stopPropagation`이면 여기까지 오지 않고, `preventDefault`만 했으면 아래에서
-   * 거른다) 그쪽이 열려 있으면 최대화는 그대로다. 푼 Esc는 여기서 멈춘다 — React의
-   * `stopPropagation`은 document까지 닿지 않으므로 App의 "열린 항목 닫기"가 같은 Esc에 같이
-   * 돌지 않는다(RenameField가 기대는 것과 같은 성질). 최대화가 아니면 아무것도 삼키지 않는다.
-   */
-  function onKeyDown(e: KeyboardEvent<HTMLElement>) {
-    if (e.key !== 'Escape' || e.defaultPrevented || !(open && maximized)) return
-    e.preventDefault()
-    e.stopPropagation()
-    setMaximized(false)
-  }
-
-  const isMax = open && maximized
-  // 상세가 열려 있으면 그동안의 높이(하한에서 시작, 끌 수 있다)다 — 끌어 둔 보통 높이(`height`)는 남겨 둔다 (①, 2026-10-21 개정).
-  const shownHeight = clampDockHeight(compact ? compactHeight : height, viewportHeight)
   const shownConversation = view === 'new' ? null : selected
   // 보는 대화의 입력칸에 보낼 것이 있는가 — 대화 헤더의 `멈추기`는 그때만 선다(spec §8의 3, 결정
   // 2026-09-27). 입력칸이 비면 같은 자리의 전송 버튼이 이미 중지다. 키는 입력부의 초안 키와 같다.
@@ -564,7 +383,7 @@ export function Dock({
     const block = terminalSelectionBlock(text)
     if (!block) return
     drafts.append(draftKeyOf(shownConversation?.id ?? null, workspaceId), block)
-    setOpen(true)
+    reveal()
   }
 
   // 코드 칸의 대상 repo (FR-6) — 보는 대화의 뿌리 cwd, 새 대화면 입력부의 작업 디렉토리
@@ -578,235 +397,152 @@ export function Dock({
     ? {
       repoPath: targetRepo.path,
       open: (path, line) => {
-        setPane('files')
+        if (variantRef.current.kind === 'workspace') variantRef.current.onOpenPane('files')
         setOpenRequest({ path, line, nonce: ++openNonce.current })
       }
     }
     : null), [targetRepo, inWorktree])
-  // 코드 칸 버튼 줄 (FR-1) — 앱 제목 줄의 오른쪽 끝, OS 창 단추 바로 왼쪽에 포털로 선다(2026-10-10). 아이콘뿐이라 이름은
-  // aria-label이 주고 `title`이 풍선으로 말한다. 대상이 없으면 비활성이고 `title`이 이유를 말한다 — `disabled`가 아니라
-  // `aria-disabled`다(비활성 버튼에는 title 풍선이 뜨지 않아 이유가 보이지 않는다).
-  // 칸은 한 번에 한 종류다 — 같은 종류를 다시 누르면 닫히고, 다른 종류를 누르면 칸이 그 종류로 바뀐다(terminal-spec FR-2).
-  const paneButton = (kind: PaneKind, label: string, icon: ReactNode) => (
-    <button
-      key={kind}
-      type="button"
-      className={['titlebar-button', paneKind === kind && 'titlebar-button-on'].filter(Boolean).join(' ')}
-      aria-label={label}
-      aria-pressed={paneKind === kind}
-      aria-disabled={targetRepo ? undefined : true}
-      title={targetRepo ? `${label} — ${targetRepo.name}` : target.reason}
-      onClick={() => { if (targetRepo) setPane(paneKind === kind ? null : kind) }}
-    >
-      {icon}
-    </button>
-  )
-  const paneButtons = (
-    <>
-      {/* 그림 (docs/sdlc/drawings/ FR-11) — 켜지는 조건은 파일·터미널과 같다(대상 repo) */}
-      {paneButton('drawing', '그림', <IconDraw width="15" height="15" />)}
-      {paneButton('terminal', '터미널', <IconTerminal width="15" height="15" />)}
-      {paneButton('files', '파일', <IconFolder width="15" height="15" />)}
-    </>
+  const slots = <SlotIndicator snapshot={queue} onChangeLimit={onChangeLimit} />
+  const body = (
+    <div className="dock-body">
+      {shown && <div role="alert" className="form-error">{shown}</div>}
+      <div className="dock-split">
+        <ConversationList
+          open={visibleOpen}
+          closed={visibleClosed}
+          sections={sections}
+          collapsedSections={collapsedSections}
+          onToggleSection={toggleSection}
+          filterRepo={filterRepo}
+          onClearFilter={onClearRepoFilter}
+          selectedId={selected?.id ?? null}
+          isNew={view === 'new'}
+          repos={repos}
+          repoNames={variant.kind === 'workspace'}
+          showClosed={showClosed}
+          renamingId={renaming?.where === 'list' ? renaming.id : null}
+          expandedIssues={expandedIssues}
+          onToggleIssue={toggleIssue}
+          onPickNew={() => { setView('new'); setPickedId(null); reveal() }}
+          onPick={pick}
+          onRename={(conv, title) => void renameConversation(conv, title)}
+          onClose={(conv) => void closeConversation(conv)}
+          onToggleClosed={() => setShowClosed(!showClosed)}
+          onStartRename={(id) => setRenaming({ id, where: 'list' })}
+          onCancelRename={() => setRenaming(null)}
+        />
+        {/* key로 대화가 바뀔 때마다 언마운트→재마운트시킨다. key가 없으면 목록에서
+            다른 대화를 골라도 RunPanel 인스턴스가 그대로 남아 입력 중이던
+            프롬프트·모델이 다른 대화로 따라간다 — 예전에는 로그 뷰로 가면 RunPanel
+            자체가 안 그려져 저절로 초기화됐지만, 지금은 대화마다 같은 RunPanel이
+            계속 떠 있어 그 안전장치가 사라졌다.
+
+            **key는 초안의 키와 같다** — 대화 id, 새 대화면 `new:<workspaceId>`
+            (`docs/sdlc/conversation-timeline/` spec FR-31). 늘 'new'면 새 대화 칸이
+            workspace를 넘어 같은 인스턴스로 남아 옛 workspace의 오류·고른 값을 들고 간다.
+            쓰던 지시는 인스턴스가 아니라 초안 스토어가 쥐므로 다시 마운트돼도 남는다.
+
+            **대화 칸은 헤더 · 대화록 · 입력부이고 스크롤은 대화록만 한다** (FR-41) —
+            `.dock-main`은 넘치지 않는다. 헤더는 여기서 그린다(plan 다듬은 것 5): 필요한 것
+            (대화·이름 바꾸기·끝내기·멈추기)이 전부 여기 있어 prop을 한 겹 덜 내린다. */}
+        <CodePaneContext.Provider value={opener}>
+          <div className="dock-main">
+            <ConversationHeader
+              conversation={shownConversation}
+              repos={repos}
+              renaming={shownConversation !== null
+                && renaming?.where === 'header' && renaming.id === shownConversation.id}
+              onStartRename={() => {
+                if (shownConversation) setRenaming({ id: shownConversation.id, where: 'header' })
+              }}
+              onRename={(title) => {
+                if (shownConversation) void renameConversation(shownConversation, title)
+              }}
+              onCancelRename={() => setRenaming(null)}
+              onClose={() => { if (shownConversation) void closeConversation(shownConversation) }}
+              onCancel={cancel}
+              hasDraft={hasDraft}
+              workspaceId={workspaceId}
+              pendingIssue={view === 'new' ? draftIssue : null}
+              onClearPendingIssue={onClearDraftIssue}
+              onOpenIssue={onOpenIssue}
+              onAssignIssue={(issueId) => {
+                if (shownConversation) void assignIssue(shownConversation, issueId)
+              }}
+              // 홈 workspace에는 이슈가 없다 (home-conversation plan §0-11)
+              canAssignIssue={variant.kind === 'workspace'}
+              showRepo={variant.kind === 'workspace'}
+            />
+            <ConversationPanel
+              key={draftKeyOf(shownConversation?.id ?? null, workspaceId)}
+              conversation={shownConversation}
+              pendingIssue={view === 'new' ? draftIssue : null}
+              workspaceId={workspaceId}
+              workspaces={workspaces}
+              repos={repos}
+              reposError={reposError}
+              chips={chips}
+              onRemoveChip={onRemoveChip}
+              onStarted={started}
+              onCancel={cancel}
+              draftPrompt={draftPrompt}
+              draftCwd={draftCwd}
+              selectedRepoId={selectedRepoId}
+              onCwdChange={setNewCwd}
+              homeCwd={homeCwd}
+              // 그 대화가 실제로 열린 뒤에만 넘긴다 — runs가 아직 오기 전에는 새 대화 칸이 서 있어 거기에 포커스가 가 버린다
+              focusInput={replyRequested && shownConversation !== null}
+              onFocusInputConsumed={() => setReplyRequested(false)}
+              proposal={bannerOf(proposals, shownConversation)}
+              onAcceptProposal={acceptProposal}
+              onDeclineProposal={declineProposal}
+            />
+          </div>
+        </CodePaneContext.Provider>
+      </div>
+    </div>
   )
 
   return (
-    <section
-      className={['dock', open && 'dock-open', isMax && 'dock-max'].filter(Boolean).join(' ')}
-      // 최대화하면 인라인 높이를 쓰지 않는다 — 본문 전체를 CSS(`.dock-max`)가 준다.
-      {...(open && !isMax ? { style: { height: shownHeight } } : {})}
-      onKeyDown={onKeyDown}
-    >
-      {/* 접힌 도크는 헤더뿐이라, 최대화한 도크는 본문 전체라 조절할 것이 없다. 상세가 열려 있어도 손잡이는 있다(2026-10-21 개정). */}
-      {open && !isMax && (
-        <div
-          role="separator"
-          aria-label="대화창 크기 조절"
-          aria-orientation="horizontal"
-          aria-valuenow={Math.round(shownHeight)}
-          aria-valuemin={Math.round(clampDockHeight(0, viewportHeight))}
-          aria-valuemax={Math.round(clampDockHeight(viewportHeight, viewportHeight))}
-          tabIndex={0}
-          className="dock-resizer"
-          onPointerDown={(e) => {
-            // preventDefault를 부르지 않는다 — 부르면 뒤따르는 click/dblclick이
-            // 억제돼 더블클릭 초기화가 죽는다. 드래그 중 텍스트가 선택되는 것은
-            // .dock-resizer의 user-select: none이 막는다.
-            drag.current = { startY: e.clientY, startHeight: shownHeight, compact }
-          }}
-          onDoubleClick={resetHeight}
-          onKeyDown={onDockResizerKey}
-        />
-      )}
-      {/* 헤더는 토글 · 슬롯 표시기 · 최대화다 (`docs/sdlc/conversation-timeline/` spec FR-37).
-          대화 목록이 세로로 내려가면서 "대화가 늘면 슬롯 표시기가 화면 밖으로 밀려난다"는
-          문제(3b 스펙 §7이 탭 스트립 밖에 표시기를 둔 이유)가 구조적으로 사라졌다.
-
-          **취소는 여기 없다** (FR-29). 도는 턴은 대화 헤더의 `멈추기`, 입력부의 `중지`, 대화록 상태
-          줄의 `실행 중인 턴 멈추기`가, 예약은 입력칸 위 칩의 `예약 취소`가, 슬롯을 기다리는 첫
-          지시는 상태 줄의 `대기 취소`가 멈춘다 — 전부 아래 `cancel`을 탄다. lifecycle FR-24가 여기
-          취소를 남긴 이유("대화록의 턴별 취소는 pending에만 있다")는 fixes FR-11로 사라졌다. */}
-      <header className="dock-header">
-        {/* 토글의 이름에 "실행"·"접기"를 넣지 않는다 (FR-37). 아이콘이 aria-hidden이라 글자가
-            "실행"이면 이름이 정확히 "실행"이 되어 전송 버튼의 `{ name: '실행', exact: true }`와
-            부딪히고, "접기"는 턴의 `접기`와 부분 일치로 부딪힌다. */}
-        <button
-          type="button"
-          className="dock-toggle"
-          aria-label={open ? '대화창 숨기기' : '대화창 보이기'}
-          title={withShortcut(open ? '대화창 숨기기' : '대화창 보이기', 'toggle-dock', navigator.platform)}
-          aria-expanded={open}
-          onClick={toggleOpen}
-        >
-          <IconChevronDown className="dock-toggle-icon" width="12" height="12" />
-          {variant.kind === 'home' ? '홈 대화' : '대화'}
-        </button>
-        {/* 홈 도크의 안내 (FR-12·FR-13a) — 버튼이 아니라 글자다. 접혀 있으면 대화 수와 마지막 활동을 같이 보인다 */}
-        {variant.kind === 'home' && (
-          <span className="dock-home-note">
-            <span>모든 workspace를 읽습니다</span>
-            <span className="dock-home-badge">읽기 전용</span>
-            {!open && openConversations.length > 0 && (
-              <span className="dock-home-count">
-                대화 {openConversations.length} · {clock(openConversations[0]!.last.endedAt ?? openConversations[0]!.last.createdAt)}
-              </span>
-            )}
-          </span>
-        )}
-        <SlotIndicator snapshot={queue} onChangeLimit={onChangeLimit} />
-        {/* 한 단추가 번갈아 선다 — 누른 뒤에도 포커스가 같은 자리에 남아 Esc가 도크에 닿는다.
-            되돌리는 이름을 "축소"라 하지 않는다: 패널의 `축소`(e2e가 exact로 잡는다)와 부분
-            일치로 부딪힌다(FR-38). */}
-        <button
-          type="button"
-          className="row-action dock-max-toggle"
-          aria-label={isMax ? '대화창 원래 크기로' : '대화창 최대화'}
-          title={isMax ? '대화창 원래 크기로 (Esc)' : '대화창 최대화'}
-          onClick={toggleMaximized}
-        >
-          {isMax ? <IconCollapse /> : <IconMaximize />}
-        </button>
-      </header>
-
-      {open && (
-        <div className="dock-body">
-          {shown && <div role="alert" className="form-error">{shown}</div>}
-          <div className="dock-split">
-            <ConversationList
-              open={visibleOpen}
-              closed={visibleClosed}
-              sections={sections}
-              collapsedSections={collapsedSections}
-              onToggleSection={toggleSection}
-              filterRepo={filterRepo}
-              onClearFilter={onClearRepoFilter}
-              selectedId={selected?.id ?? null}
-              isNew={view === 'new'}
-              repos={repos}
-              repoNames={variant.kind === 'workspace'}
-              showClosed={showClosed}
-              renamingId={renaming?.where === 'list' ? renaming.id : null}
-              expandedIssues={expandedIssues}
-              onToggleIssue={toggleIssue}
-              onPickNew={() => { setView('new'); setPickedId(null); setOpen(true) }}
-              onPick={pick}
-              onRename={(conv, title) => void renameConversation(conv, title)}
-              onClose={(conv) => void closeConversation(conv)}
-              onToggleClosed={() => setShowClosed(!showClosed)}
-              onStartRename={(id) => setRenaming({ id, where: 'list' })}
-              onCancelRename={() => setRenaming(null)}
-            />
-            {/* key로 대화가 바뀔 때마다 언마운트→재마운트시킨다. key가 없으면 목록에서
-                다른 대화를 골라도 RunPanel 인스턴스가 그대로 남아 입력 중이던
-                프롬프트·모델이 다른 대화로 따라간다 — 예전에는 로그 뷰로 가면 RunPanel
-                자체가 안 그려져 저절로 초기화됐지만, 지금은 대화마다 같은 RunPanel이
-                계속 떠 있어 그 안전장치가 사라졌다.
-
-                **key는 초안의 키와 같다** — 대화 id, 새 대화면 `new:<workspaceId>`
-                (`docs/sdlc/conversation-timeline/` spec FR-31). 늘 'new'면 새 대화 칸이
-                workspace를 넘어 같은 인스턴스로 남아 옛 workspace의 오류·고른 값을 들고 간다.
-                쓰던 지시는 인스턴스가 아니라 초안 스토어가 쥐므로 다시 마운트돼도 남는다.
-
-                **대화 칸은 헤더 · 대화록 · 입력부이고 스크롤은 대화록만 한다** (FR-41) —
-                `.dock-main`은 넘치지 않는다. 헤더는 여기서 그린다(plan 다듬은 것 5): 필요한 것
-                (대화·이름 바꾸기·끝내기·멈추기)이 전부 여기 있어 prop을 한 겹 덜 내린다. */}
-            <CodePaneContext.Provider value={opener}>
-              <div className="dock-main">
-                <ConversationHeader
-                  conversation={shownConversation}
-                  repos={repos}
-                  renaming={shownConversation !== null
-                    && renaming?.where === 'header' && renaming.id === shownConversation.id}
-                  onStartRename={() => {
-                    if (shownConversation) setRenaming({ id: shownConversation.id, where: 'header' })
-                  }}
-                  onRename={(title) => {
-                    if (shownConversation) void renameConversation(shownConversation, title)
-                  }}
-                  onCancelRename={() => setRenaming(null)}
-                  onClose={() => { if (shownConversation) void closeConversation(shownConversation) }}
-                  onCancel={cancel}
-                  hasDraft={hasDraft}
-                  workspaceId={workspaceId}
-                  pendingIssue={view === 'new' ? draftIssue : null}
-                  onClearPendingIssue={onClearDraftIssue}
-                  onOpenIssue={onOpenIssue}
-                  onAssignIssue={(issueId) => {
-                    if (shownConversation) void assignIssue(shownConversation, issueId)
-                  }}
-                  // 홈 workspace에는 이슈가 없다 (home-conversation plan §0-11)
-                  canAssignIssue={variant.kind === 'workspace'}
-                  showRepo={variant.kind === 'workspace'}
-                />
-                <ConversationPanel
-                  key={draftKeyOf(shownConversation?.id ?? null, workspaceId)}
-                  conversation={shownConversation}
-                  pendingIssue={view === 'new' ? draftIssue : null}
-                  workspaceId={workspaceId}
-                  workspaces={workspaces}
-                  repos={repos}
-                  reposError={reposError}
-                  chips={chips}
-                  onRemoveChip={onRemoveChip}
-                  onStarted={started}
-                  onCancel={cancel}
-                  draftPrompt={draftPrompt}
-                  draftCwd={draftCwd}
-                  selectedRepoId={selectedRepoId}
-                  onCwdChange={setNewCwd}
-                  homeCwd={homeCwd}
-                  // 그 대화가 실제로 열린 뒤에만 넘긴다 — runs가 아직 오기 전에는 새 대화 칸이 서 있어 거기에 포커스가 가 버린다
-                  focusInput={replyRequested && shownConversation !== null}
-                  onFocusInputConsumed={() => setReplyRequested(false)}
-                  proposal={bannerOf(proposals, shownConversation)}
-                  onAcceptProposal={acceptProposal}
-                  onDeclineProposal={declineProposal}
-                />
-              </div>
-            </CodePaneContext.Provider>
-          </div>
-        </div>
-      )}
-      {/* 코드 칸 버튼 — 앱 제목 줄에 그린다. 도크 본문 밖이라 도크를 접어도 남는다(FR-1·FR-5). */}
-      {titleSlot && createPortal(paneButtons, titleSlot)}
-      {/* 코드 칸 — 앱 창 오른쪽 끝의 위아래 전체 열에 그린다 (code-editor FR-2, 안 B). 도크 본문 밖이라 도크를 접어도
-          남는다(FR-5). 대상은 그대로 도크가 보는 대화다. 자리가 없으면(도크를 혼자 그린 테스트) 서지 않는다. */}
+    <>
+      {variant.kind === 'home'
+        ? (
+            <DockFrame
+              open={variant.open}
+              onOpenChange={variant.onOpenChange}
+              title="홈 대화"
+              header={(
+                <>
+                  {/* 홈 도크의 안내 (FR-12·FR-13a) — 버튼이 아니라 글자다. 접혀 있으면 대화 수와 마지막 활동을 같이 보인다 */}
+                  <span className="dock-home-note">
+                    <span>모든 workspace를 읽습니다</span>
+                    <span className="dock-home-badge">읽기 전용</span>
+                    {!variant.open && openConversations.length > 0 && (
+                      <span className="dock-home-count">
+                        대화 {openConversations.length} · {clock(openConversations[0]!.last.endedAt ?? openConversations[0]!.last.createdAt)}
+                      </span>
+                    )}
+                  </span>
+                  {slots}
+                </>
+              )}
+            >
+              {body}
+            </DockFrame>
+          )
+        : (
+            // workspace의 대화는 가운데의 높이를 다 쓴다 (docs/sdlc/right-tabs/ FR-14). 넓히는 길은 오른쪽 칸을 닫는 것이다
+            <section className="dock dock-open dock-fill">
+              <header className="dock-header">
+                <span className="dock-label">대화</span>
+                {slots}
+              </header>
+              {body}
+            </section>
+          )}
+      {/* 터미널 · 폴더 · 그림판 — 오른쪽 칸의 도구 자리에 그린다. 대상은 도크가 보는 대화의 repo다 */}
       {paneKind !== null && paneSlot && createPortal(
-        <>
-          <div
-            role="separator"
-            aria-label="코드 칸 폭 조절"
-            aria-orientation="vertical"
-            tabIndex={0}
-            className="code-pane-resizer"
-            onPointerDown={(e) => {
-              const pane = paneSlot.querySelector<HTMLElement>('.code-box')
-              paneDrag.current = { startX: e.clientX, startWidth: pane?.getBoundingClientRect().width ?? 0 }
-            }}
-            onDoubleClick={() => { setPaneWidth(null); resetPaneWidth() }}
-            onKeyDown={onResizerKey}
-          />
-          <div className="code-box" style={paneWidth !== null ? { width: paneWidth } : undefined}>
+          <div className="code-box">
             {worktreeNote && (
               <div className="code-worktree-note" role="note">
                 <span>이 대화는 worktree에서 돕니다. 칸은 repo 폴더를 보입니다.</span>
@@ -829,7 +565,7 @@ export function Dock({
                 workspaceId={workspaceId}
                 repo={targetRepo}
                 openRequest={openRequest}
-                onClose={() => setPane(null)}
+                onOpenRequestConsumed={() => setOpenRequest(null)}
               />
             )}
             {/* repo가 바뀌면 그 repo의 셸에 새로 붙는다 — 앞 셸은 core에서 계속 돈다(terminal-spec FR-6) */}
@@ -838,7 +574,6 @@ export function Dock({
                 key={targetRepo.id}
                 workspaceId={workspaceId}
                 repo={targetRepo}
-                onClose={() => setPane(null)}
                 onSendSelection={sendToConversation}
               />
             )}
@@ -848,19 +583,16 @@ export function Dock({
                 key={targetRepo.id}
                 workspaceId={workspaceId}
                 repo={targetRepo}
-                onClose={() => setPane(null)}
               />
             )}
             {!targetRepo && (
               <section className="code-pane code-pane-empty" aria-label="코드 칸">
                 <p className="code-pane-hint">{target.reason}</p>
-                <button type="button" onClick={() => setPane(null)}>코드 칸 닫기</button>
               </section>
             )}
-          </div>
-        </>,
+          </div>,
         paneSlot
       )}
-    </section>
+    </>
   )
 }

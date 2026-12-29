@@ -1,5 +1,7 @@
 # Spec: OpenCode처럼 읽히는 대화 화면
 
+> **뒤집힘 (2026-12-29, `docs/sdlc/right-tabs/`)** — FR-37 · 38 · 40(도크 접기 · 최대화 · 높이)은 홈 도크에만 남았다. workspace의 대화는 위아래를 다 쓴다.
+
 - 출처: `intent.md` (승인 위임됨 2026-09-27)
 - 선행: `docs/sdlc/conversation-fixes/spec.md` — 이 spec은 그것이 `main`에 들어간 상태를 전제로 쓴다
 - 작성자: 권용현 (Claude가 초안)

@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchApp } from './driver'
+import { openTab } from './dock'
 import { modelPill, pickEffort, pickModel, switchAgent } from './modelPicker'
 
 /**
@@ -208,6 +209,7 @@ describe('설정 화면 탭', () => {
     await page.getByPlaceholder('repo 이름').fill('샘플')
     await page.getByPlaceholder('/절대/경로').fill(app.repoDir)
     await page.getByRole('button', { name: '추가' }).click()
+    await openTab(page, '스킬')
     await page.getByRole('button', { name: '알파 맥락에 담기' })
       .waitFor({ state: 'visible', timeout: 10_000 })
 

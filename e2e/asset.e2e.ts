@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchApp } from './driver'
-import { waitConvStatus } from './dock'
+import { waitConvStatus, openTab, lowerWindow } from './dock'
 
 describe('asset 스캔', () => {
   it('repo를 등록하면 발견되고, 담아서 실행하면 한 바퀴가 돈다', async () => {
@@ -32,6 +32,7 @@ describe('asset 스캔', () => {
     await page.getByRole('button', { name: '추가' }).click()
 
     // 등록이 촉발한 스캔의 결과가 목록에 뜬다.
+    await openTab(page, '스킬')
     const pick = page.getByRole('button', { name: '알파 맥락에 담기' })
     await pick.waitFor({ state: 'visible', timeout: 10_000 })
 
@@ -47,7 +48,7 @@ describe('asset 스캔', () => {
     const body = page.getByRole('textbox', { name: '본문' })
     await expect.poll(() => body.inputValue(), { timeout: 10_000 }).toContain('e2e가 심은 규칙')
     expect(await body.getAttribute('readonly')).not.toBeNull()
-    await page.getByRole('button', { name: '축소' }).click()
+    await page.getByRole('button', { name: '목록으로' }).click()
 
     await pick.waitFor({ state: 'visible', timeout: 10_000 })
     await pick.click()
@@ -105,6 +106,7 @@ describe('글로벌 asset', () => {
 
     // 저장이 스스로 다시 훑는다. workspace로 돌아가면 새로고침 없이 보인다.
     await ws.click()
+    await openTab(page, '스킬')
     await page.getByRole('button', { name: '글로벌알파 맥락에 담기' })
       .waitFor({ state: 'visible', timeout: 15_000 })
 
@@ -121,12 +123,12 @@ describe('글로벌 asset', () => {
    * `.detail`이 `height: 100%`이던 동안은 칸 높이를 그대로 주장하는데 자식
    * (`.detail-body`의 `min-height: 160px`)은 그 아래로 줄어들 수 없어, 넘치는 만큼이
    * **바깥으로 그려졌다** — 부모는 넘쳤다는 사실을 모르니 스크롤도 안 생긴다.
-   * 도크를 높이 끌어 패널이 짧아진 상태에서 사용자가 실제로 보고한 증상이다
+   * 패널이 짧은 창에서 사용자가 실제로 보고한 증상이다
    * (칸 143px에 내용 283px).
    *
    * jsdom은 레이아웃을 계산하지 않아 단위 테스트로는 잡을 수 없다.
    */
-  it('도크를 높이 끌어 패널이 짧아져도 asset 본문이 패널 밖으로 나가지 않는다', async () => {
+  it('창이 낮아 패널이 짧아져도 asset 본문이 패널 밖으로 나가지 않는다', async () => {
     const app = await launchApp()
     const page = app.page
 
@@ -152,12 +154,8 @@ ${'아주 긴 본문 한 줄. '.repeat(200)}`
     await page.getByPlaceholder('/절대/경로').fill(app.repoDir)
     await page.getByRole('button', { name: '추가' }).click()
 
-    // 도크를 창의 66%까지 끌어 올린 상태로 다시 연다 — 패널에 200px쯤만 남는다.
-    await page.evaluate(
-      `localStorage.setItem('one-desk.dockHeight', String(window.innerHeight * 0.66))`
-    )
-    await page.reload()
-    await page.getByRole('button', { name: 'tall-ws', exact: true }).click()
+    await lowerWindow(app)
+    await openTab(page, '스킬')
 
     const opener = page.getByRole('button', { name: '긴것', exact: true })
     await opener.waitFor({ state: 'visible', timeout: 15_000 })
@@ -166,7 +164,7 @@ ${'아주 긴 본문 한 줄. '.repeat(200)}`
 
     const m = await page.evaluate(`(() => {
       const q = (s) => document.querySelector(s)
-      const scroller = q('.panel-expanded .panel-body')
+      const scroller = q('.panel-expanded .panel-split-detail')
       const detail = q('.detail')
       return {
         // 상세가 칸보다 크다 — 이 조건이 아니면 아래 단언이 아무것도 말하지 않는다.

@@ -487,8 +487,18 @@ async function openInbox(): Promise<void> {
 
 /** 사이드바에서 ws1을 골라 workspace 화면으로 들어간다. */
 async function selectWorkspace(): Promise<void> {
-  await userEvent.click(await screen.findByRole('button', { name: 'ws1' }))
+  // 인박스에 볼 것이 있으면 이름 뒤에 배지의 수가 붙는다
+  await userEvent.click(await screen.findByRole('button', { name: /^ws1( \d+)?$/ }))
 }
+
+/** 오른쪽 칸의 탭을 누른다 — 열린 탭이면 닫힌다 */
+async function openTab(name: '이슈' | '메모' | '스킬' | '터미널' | '폴더' | '그림판'): Promise<void> {
+  await userEvent.click(screen.getByRole('tab', { name }))
+}
+const tabOf = (panelName: string) => (panelName === '스킬 / 에이전트' ? '스킬' : panelName) as '이슈' | '메모' | '스킬'
+
+// 오른쪽 칸의 열림과 탭은 이 장비에 남는다 — 앞 테스트가 고른 탭이 새면 다음 테스트가 다른 탭에서 시작한다
+beforeEach(() => { localStorage.clear() })
 
 describe('App', () => {
   it('repo를 등록하면 실행 패널의 작업 디렉토리에도 바로 반영된다', async () => {
@@ -939,7 +949,7 @@ describe('패널 확장', () => {
     ['이슈', '토큰 만료'],
     ['메모', '배포 메모'],
     ['스킬 / 에이전트', '알파 스킬']
-  ])('%s의 축소 버튼으로 상세를 닫고 다시 열 수 있다', async (panelName, title) => {
+  ])('%s의 목록으로 단추로 상세를 닫고 다시 열 수 있다', async (panelName, title) => {
     renderApp(makeClient({}, {
       issues: [makeIssue({ title: '토큰 만료' })],
       memos: [makeMemo({ title: '배포 메모' })],
@@ -950,17 +960,18 @@ describe('패널 확장', () => {
       }]
     }))
     await selectWorkspace()
+    if (panelName !== '이슈') await openTab(tabOf(panelName))
     const panel = screen.getByRole('region', { name: panelName })
-    expect(within(panel).queryByRole('button', { name: '축소' })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '목록으로' })).not.toBeInTheDocument()
 
     await userEvent.click(await within(panel).findByRole('button', { name: title }))
     // 상세가 섰는가 — 본문이 있으면 읽기로 시작하므로(item-windows FR-21) 편집칸이 아니라 보기 전환으로 본다.
     expect(within(panel).getByRole('group', { name: '보기 방식' })).toBeInTheDocument()
-    await userEvent.click(within(panel).getByRole('button', { name: '축소' }))
+    await userEvent.click(within(panel).getByRole('button', { name: '목록으로' }))
 
-    expect(panel).not.toHaveClass('panel-expanded')
+    await waitFor(() => expect(panel).not.toHaveClass('panel-expanded'))
     expect(within(panel).queryByRole('group', { name: '보기 방식' })).not.toBeInTheDocument()
-    expect(within(panel).queryByRole('button', { name: '축소' })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '목록으로' })).not.toBeInTheDocument()
     await userEvent.click(within(panel).getByRole('button', { name: title }))
     expect(within(panel).getByRole('group', { name: '보기 방식' })).toBeInTheDocument()
   })
@@ -972,55 +983,98 @@ describe('패널 확장', () => {
     await userEvent.click(await screen.findByRole('button', { name: '토큰 만료' }))
 
     expect(screen.getByRole('region', { name: '이슈' })).toHaveClass('panel-expanded')
-    expect(screen.getByRole('region', { name: '메모' })).not.toHaveClass('panel-expanded')
     // App이 openId를 IssuePanel에 내려보내는지도 확인한다 — expanded만 확인하면
     // App.tsx가 <IssuePanel openId={…}> 한 줄을 빠뜨려도 이 테스트가 여전히
     // 초록이다. 클릭한 항목이 열린 상태(item-open)로 보이는지까지 봐야 한다.
-    expect(screen.getByRole('button', { name: '토큰 만료' })).toHaveClass('item-open')
+    expect(screen.getByRole('button', { name: '토큰 만료', hidden: true })).toHaveClass('item-open')
   })
 
-  it('항목을 열면 나머지 두 패널은 레일로 접히고, 레일을 누르면 세 패널로 돌아온다', async () => {
+  it('탭마다 열린 항목을 따로 기억한다 — 다른 탭에 다녀와도 그대로 열려 있다 (docs/sdlc/right-tabs/ FR-8)', async () => {
     renderApp(makeClient({}, {
       issues: [makeIssue({ id: 'i1', title: '토큰 만료' })],
       memos: [makeMemo({ id: 'm1', title: '배포 메모' })]
     }))
     await selectWorkspace()
-    expect(screen.queryByRole('button', { name: '메모 보기' })).not.toBeInTheDocument()
-
     await userEvent.click(await screen.findByRole('button', { name: '토큰 만료' }))
-
-    // 펼친 패널 안에 목록이 남는다 — 열린 항목이 목록에서 보인다.
-    expect(screen.getByRole('button', { name: '토큰 만료' })).toHaveClass('item-open')
-    expect(screen.queryByRole('button', { name: '이슈 보기' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '배포 메모' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '스킬 / 에이전트 보기' })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '메모 보기' }))
-
-    expect(screen.getByRole('region', { name: '이슈' })).not.toHaveClass('panel-expanded')
-    expect(screen.queryByRole('button', { name: '메모 보기' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '스킬 / 에이전트 보기' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '배포 메모' })).toBeInTheDocument()
-  })
-
-  it('메모를 열면 이슈 상세가 닫힌다', async () => {
-    // 한 번에 한 패널만 확장된다. 상태를 각 패널이 따로 들면 둘 다 열린다.
-    renderApp(makeClient({}, {
-      issues: [makeIssue({ id: 'i1', title: '토큰 만료' })],
-      memos: [makeMemo({ id: 'm1', title: '배포 메모' })]
-    }))
-    await selectWorkspace()
-
-    await userEvent.click(await screen.findByRole('button', { name: '토큰 만료' }))
-    // 이슈가 펼쳐진 동안 메모는 레일이다 — 레일로 세 패널에 돌아와서 연다.
-    await userEvent.click(screen.getByRole('button', { name: '메모 보기' }))
+    await openTab('메모')
     await userEvent.click(await screen.findByRole('button', { name: '배포 메모' }))
+    expect(screen.getByRole('textbox', { name: '제목' })).toHaveValue('배포 메모')
 
-    expect(screen.getByRole('region', { name: '이슈' })).not.toHaveClass('panel-expanded')
-    expect(screen.getByRole('region', { name: '메모' })).toHaveClass('panel-expanded')
-    // MemoPanel도 마찬가지다 — App이 openId를 내려보내지 않으면 패널은 확장돼도
-    // 어느 항목이 열렸는지는 표시되지 않는다.
-    expect(screen.getByRole('button', { name: '배포 메모' })).toHaveClass('item-open')
+    await openTab('이슈')
+    expect(screen.getByRole('textbox', { name: '제목' })).toHaveValue('토큰 만료')
+  })
+
+  it('Esc는 보이는 탭의 항목만 닫는다 — 숨은 상세를 건드리지 않고 칸도 닫지 않는다 (docs/sdlc/right-tabs/ FR-23)', async () => {
+    renderApp(makeClient({}, {
+      issues: [makeIssue({ id: 'i1', title: '토큰 만료' })],
+      memos: [makeMemo({ id: 'm1', title: '배포 메모' })]
+    }))
+    await selectWorkspace()
+    await userEvent.click(await screen.findByRole('button', { name: '토큰 만료' }))
+    await openTab('메모')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('tab', { name: '메모' })).toHaveAttribute('aria-selected', 'true')
+    await openTab('이슈')
+    expect(screen.getByLabelText('제목')).toHaveValue('토큰 만료')
+
+    await openTab('이슈')
+    await userEvent.keyboard('{Escape}')
+    await openTab('이슈')
+    expect(screen.getByLabelText('제목')).toHaveValue('토큰 만료')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByLabelText('제목')).toBeNull())
+  })
+
+
+  it.each([
+    ['이슈', '제목'],
+    ['메모', '제목'],
+    ['스킬 / 에이전트', '이름']
+  ])('%s의 `목록으로`에서 난 충돌은 배너로 남고 닫히지 않는다 — 다른 탭을 보면 탭이 말한다 (docs/sdlc/right-tabs/ FR-9·10)', async (panelName, field) => {
+    const skill = {
+        id: 'a1', workspaceId: 'w1', kind: 'skill' as const, source: 'authored' as const,
+        name: '알파 스킬', description: null, repoId: null, filePath: null,
+        content: '스킬 본문', lastSeenAt: null, createdAt: 0, updatedAt: 0
+      }
+    const client = makeClient({}, { issues: [makeIssue({ title: '보던 것' })], memos: [makeMemo({ title: '보던 것' })], assets: [{ ...skill, name: '보던 것' }] })
+    client.issues.updateIfUnchanged = vi.fn(async () => ({ ok: false as const, current: makeIssue({ updatedAt: 300 }) }))
+    client.memos.updateIfUnchanged = vi.fn(async () => ({ ok: false as const, current: makeMemo({ updatedAt: 300 }) }))
+    client.assets.updateIfUnchanged = vi.fn(async () => ({ ok: false as const, current: { ...skill, updatedAt: 300 } }))
+    renderApp(client)
+    await selectWorkspace()
+    if (panelName !== '이슈') await openTab(tabOf(panelName))
+    const panel = screen.getByRole('region', { name: panelName })
+    await userEvent.click(await within(panel).findByRole('button', { name: '보던 것' }))
+    await userEvent.type(within(panel).getByLabelText(field), '!')
+    await userEvent.click(within(panel).getByRole('button', { name: '목록으로' }))
+
+    expect(await within(panel).findByText(/그 사이 바뀌었습니다/)).toBeInTheDocument()
+    expect(panel).toHaveClass('panel-expanded')
+
+    await openTab('폴더')
+    expect(screen.getByRole('tab', { name: tabOf(panelName) }).getAttribute('aria-description')).toContain('저장하지 못한 것이 있습니다')
+  })
+
+  it.each([
+    ['이슈', '토큰 만료'],
+    ['메모', '배포 메모'],
+    ['스킬 / 에이전트', '알파 스킬']
+  ])('%s 상세를 닫으면 포커스가 보던 줄로 돌아간다 (docs/sdlc/right-tabs/ FR-7)', async (panelName, title) => {
+    renderApp(makeClient({}, {
+      issues: [makeIssue({ title: '토큰 만료' })],
+      memos: [makeMemo({ title: '배포 메모' })],
+      assets: [{
+        id: 'a1', workspaceId: 'w1', kind: 'skill', source: 'authored',
+        name: '알파 스킬', description: null, repoId: null, filePath: null,
+        content: '스킬 본문', lastSeenAt: null, createdAt: 0, updatedAt: 0
+      }]
+    }))
+    await selectWorkspace()
+    if (panelName !== '이슈') await openTab(tabOf(panelName))
+    const panel = screen.getByRole('region', { name: panelName })
+    await userEvent.click(await within(panel).findByRole('button', { name: title }))
+    await userEvent.click(within(panel).getByRole('button', { name: '목록으로' }))
+    await waitFor(() => expect(within(panel).getByRole('button', { name: title })).toHaveFocus())
   })
 
   it('같은 항목을 다시 클릭하면 접힌다', async () => {
@@ -1045,7 +1099,7 @@ describe('패널 확장', () => {
   })
 
   it('workspace를 바꾸면 열린 항목이 접힌다', async () => {
-    // App.tsx의 selectWorkspace 안 setOpenItem(null) 한 줄이 지키는 계약이다.
+    // App.tsx의 goToWorkspace가 열린 항목을 비우는 한 줄이 지키는 계약이다.
     // 다른 workspace로 넘어가면서 이전 workspace의 항목을 열어둔 채로 두면 안 된다.
     const ws2: Workspace = { ...workspace, id: 'w2', name: 'ws2' }
     renderApp(makeClient({}, {
@@ -1086,6 +1140,7 @@ describe('패널 확장', () => {
     // App.tsx가 MemoPanel에 내려보내는 onToggleContext 한 줄을 지워도 356개가 초록이었다.
     renderApp(makeClient({}, { memos: [makeMemo({ id: 'm1', title: '배포 메모' })] }))
     await selectWorkspace()
+    await openTab('메모')
 
     await userEvent.click(await screen.findByRole('button', { name: '배포 메모' }))
 
@@ -1095,6 +1150,7 @@ describe('패널 확장', () => {
   it('메모의 담기 토글이 맥락 칩을 만든다', async () => {
     renderApp(makeClient({}, { memos: [makeMemo({ id: 'm1', title: '배포 메모' })] }))
     await selectWorkspace()
+    await openTab('메모')
 
     await userEvent.click(await screen.findByRole('button', { name: '배포 메모 맥락에 담기' }))
 
@@ -1120,6 +1176,7 @@ describe('패널 확장', () => {
     // 변이표 10의 메모 쪽 짝 (설계 §10의 24행 — memo 대칭).
     renderApp(makeClient({}, { memos: [makeMemo({ id: 'm1', title: '배포 메모' })] }))
     await selectWorkspace()
+    await openTab('메모')
 
     const pick = await screen.findByRole('button', { name: '배포 메모 맥락에 담기' })
     expect(pick).not.toHaveClass('item-picked')
@@ -1199,6 +1256,7 @@ describe('패널 확장', () => {
     })
     renderApp(client)
     await selectWorkspace()
+    await openTab('메모')
     await userEvent.click(await screen.findByRole('button', { name: '배포 메모' }))
     await userEvent.type(screen.getByLabelText('본문'), '사람이 친 것')
 
@@ -1230,7 +1288,7 @@ describe('패널 확장', () => {
     // key 유무와 무관하게 저장이 성공해 버려 이 테스트가 무력화된다(실측 확인:
     // key를 지워도 초록이었다). fireEvent.click은 포커스 이동/blur를 흉내내지
     // 않으므로, 오직 key가 만드는 재마운트-정리 경로만으로 저장이 일어나는지를 본다.
-    fireEvent.click(screen.getByRole('button', { name: '둘째' }))
+    fireEvent.click(screen.getByRole('button', { name: '둘째', hidden: true }))
 
     // 버퍼가 새다면 화면에도 드러난다 — key가 없으면 컴포넌트가 재사용되어 '첫째'의
     // 본문 상태가 그대로 남는다. 이 확인은 타이머나 blur와 무관하게(전환 직후) 바로
@@ -1269,6 +1327,7 @@ describe('패널 확장', () => {
     const client = makeClient({}, { memos: [makeMemo({ id: 'm1', title: '배포 메모' })] })
     renderApp(client)
     await selectWorkspace()
+    await openTab('메모')
     await userEvent.click(await screen.findByRole('button', { name: '배포 메모' }))
 
     const before = vi.mocked(client.memos.list).mock.calls.length
@@ -1310,6 +1369,7 @@ describe('패널 확장', () => {
     vi.mocked(client.memos.remove).mockImplementation(async () => {})
     renderApp(client)
     await selectWorkspace()
+    await openTab('메모')
     await userEvent.click(await screen.findByRole('button', { name: '배포 메모' }))
     expect(screen.getByRole('region', { name: '메모' })).toHaveClass('panel-expanded')
 
@@ -1384,6 +1444,7 @@ describe('패널 확장', () => {
       .mockResolvedValue([])
     renderApp(client)
     await selectWorkspace()
+    await openTab('메모')
     await userEvent.click(await screen.findByRole('button', { name: '배포 메모' }))
     expect(screen.getByRole('region', { name: '메모' })).toHaveClass('panel-expanded')
 
@@ -1584,12 +1645,13 @@ describe('맥락 담기 토글의 자리와 표시', () => {
   it('메모 줄에서도 토글이 맨 끝에 온다', async () => {
     renderApp(makeClient({}, { memos: [makeMemo({ id: 'm1', title: '배포 메모' })] }))
     await selectWorkspace()
+    await openTab('메모')
 
     const pick = await screen.findByRole('button', { name: '배포 메모 맥락에 담기' })
     expect(pick.closest('li')!.lastElementChild).toBe(pick)
   })
 
-  it('이슈를 연 채로 담고 뺀다 — 축소하지 않아도 된다', async () => {
+  it('이슈를 연 채로 담고 뺀다 — 목록으로 돌아가지 않아도 된다', async () => {
     renderApp(makeClient({}, { issues: [makeIssue({ id: 'i1', title: '토큰 만료' })] }))
     await selectWorkspace()
     await userEvent.click(await screen.findByRole('button', { name: '토큰 만료' }))
@@ -1606,6 +1668,7 @@ describe('맥락 담기 토글의 자리와 표시', () => {
   it('메모도 연 채로 담고 뺀다', async () => {
     renderApp(makeClient({}, { memos: [makeMemo({ id: 'm1', title: '배포 메모' })] }))
     await selectWorkspace()
+    await openTab('메모')
     await userEvent.click(await screen.findByRole('button', { name: '배포 메모' }))
 
     const pick = await screen.findByRole('button', { name: '대화에 담기' })
@@ -1718,6 +1781,7 @@ describe('App — AssetPanel 배선', () => {
     // App이 workspaceId를 안 내려보내면 패널이 목록을 부르지 못한다.
     renderApp(makeClient({}, { assets: [skill] }))
     await selectWorkspace()
+    await openTab('스킬')
     expect(await screen.findByText('알파 스킬')).toBeInTheDocument()
   })
 
@@ -1725,6 +1789,7 @@ describe('App — AssetPanel 배선', () => {
     // App이 onToggleContext를 안 내려보내면 담기가 아무 일도 하지 않는다.
     renderApp(makeClient({}, { assets: [skill] }))
     await selectWorkspace()
+    await openTab('스킬')
     await screen.findByText('알파 스킬')
 
     await userEvent.click(screen.getByRole('button', { name: '알파 스킬 맥락에 담기' }))
@@ -1976,6 +2041,7 @@ describe('App — 메모 repo 배선', () => {
       repos: [REPO], memos: [makeMemo({ id: 'm1', title: '배포 메모' })]
     }))
     await selectWorkspace()
+    await openTab('메모')
     await userEvent.click(await screen.findByRole('button', { name: '배포 메모' }))
 
     // repo 카드("api repo")·담기 버튼("api 맥락에 담기")과 구별되는,
@@ -1991,6 +2057,7 @@ describe('App — 메모 repo 배선', () => {
     })
     renderApp(client)
     await selectWorkspace()
+    await openTab('메모')
     await userEvent.click(await screen.findByRole('button', { name: '배포 메모' }))
     await userEvent.click(await screen.findByRole('button', { name: 'api' }))
 
@@ -2196,32 +2263,39 @@ describe('코드 칸의 자리 (docs/sdlc/code-editor/ FR-2, 안 B)', () => {
     return client
   }
 
-  it('파일 버튼으로 연 칸은 도크가 아니라 앱 창 오른쪽 열에 서고, 인박스에 다녀와도 다시 선다', async () => {
+  it('폴더 탭의 칸은 도크가 아니라 오른쪽 칸에 서고, 인박스에 다녀와도 다시 선다', async () => {
     renderApp(withFiles(makeClient({}, { repos: [makeRepo('r1', 'api', '/tmp/api')] })))
     await selectWorkspace()
 
-    await userEvent.click(await screen.findByRole('button', { name: '파일' }))
+    await openTab('폴더')
     const region = await screen.findByRole('region', { name: '코드 칸' })
-    expect(region.closest('.code-column')).not.toBeNull()
-    expect(region.closest('.dock')).toBeNull()
+    expect(screen.getByRole('tabpanel', { name: '폴더' })).toContainElement(region)
+    expect(region.closest('main')).toBeNull()
 
-    // 인박스에는 도크가 없다 — 칸도 함께 내려간다
+    // 인박스에는 오른쪽 칸이 없다
     await openInbox()
     expect(screen.queryByRole('region', { name: '코드 칸' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist', { name: '오른쪽 칸' })).toBeNull()
     await selectWorkspace()
     expect(await screen.findByRole('region', { name: '코드 칸' })).toBeInTheDocument()
   })
 
-  it('파일 버튼은 앱 제목 줄에 선다 — 인박스에서는 칸과 함께 없다 (FR-1, 2026-10-10)', async () => {
-    renderApp(withFiles(makeClient({}, { repos: [makeRepo('r1', 'api', '/tmp/api')] })))
+  it('대화록의 코드 칸에서 열기는 이슈를 보고 있어도 폴더 탭을 연다 (docs/sdlc/right-tabs/ FR-16)', async () => {
+    const run = makeRun({ id: 'conv-1', cwd: '/tmp/api', userPrompt: '고쳐 줘' })
+    const store = createRunEventStore()
+    store.push({
+      type: 'tool_use', runId: 'conv-1', seq: 0, at: 0, toolUseId: 't1', name: 'Edit', effect: 'write',
+      targetPaths: ['/tmp/api/src/a.ts'], input: { file_path: '/tmp/api/src/a.ts', old_string: 'a', new_string: 'b' }
+    })
+    store.push({ type: 'tool_result', runId: 'conv-1', seq: 1, at: 0, toolUseId: 't1', ok: true, summary: 'ok' })
+    const client = withFiles(makeClient({}, { repos: [makeRepo('r1', 'api', '/tmp/api')], inbox: [run] }))
+    renderApp(client, store)
     await selectWorkspace()
-
-    const button = await screen.findByRole('button', { name: '파일' })
-    expect(button.closest('.titlebar')).not.toBeNull()
-    expect(button.closest('.dock')).toBeNull()
-
-    await openInbox()
-    expect(screen.queryByRole('button', { name: '파일' })).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByText('고쳐 줘', { selector: '.dock-conv-title' }))
+    await userEvent.click(await screen.findByRole('button', { name: '자세히' }))
+    await userEvent.click(await screen.findByRole('button', { name: '코드 칸에서 열기' }))
+    expect(screen.getByRole('tab', { name: '폴더' })).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(client.files.open).toHaveBeenCalledWith({ workspaceId: 'w1', repoId: 'r1', path: 'src/a.ts' }))
   })
 })
 
@@ -2321,18 +2395,38 @@ describe('전역 단축키 배선 (docs/sdlc/ux-polish/ FR-8)', () => {
     await userEvent.click(await screen.findByRole('button', { name: '토큰 만료' }))
     expect(screen.getByRole('region', { name: '이슈' })).toHaveClass('panel-expanded')
     await userEvent.keyboard('{Control>}i{/Control}')
+    await waitFor(() => expect(screen.getByPlaceholderText('새 이슈 (첫 줄이 제목)')).toHaveFocus())
     expect(screen.getByRole('region', { name: '이슈' })).not.toHaveClass('panel-expanded')
-    expect(screen.getByPlaceholderText('새 이슈 (첫 줄이 제목)')).toHaveFocus()
   })
 
-  it('Ctrl+J는 도크를 접고 다시 펼친다 — 한 번 쓴 요청은 치워져 두 번 접히지 않는다', async () => {
+  it('상세에 충돌이 있으면 Ctrl+I는 상세에 머문다 — 단축키도 저장하지 못한 글을 버리지 않는다 (docs/sdlc/right-tabs/ FR-17)', async () => {
+    const client = makeClient({}, { issues: [makeIssue({ id: 'i1', title: '토큰 만료' })] })
+    client.issues.updateIfUnchanged = vi.fn(async () => ({ ok: false as const, current: makeIssue({ id: 'i1', body: 'agent가 쓴 것', updatedAt: 300 }) }))
+    renderApp(client)
+    await selectWorkspace()
+    await userEvent.click(await screen.findByRole('button', { name: '토큰 만료' }))
+    await userEvent.type(screen.getByLabelText('제목'), '!')
+    await userEvent.keyboard('{Control>}i{/Control}')
+    expect(await screen.findByText(/그 사이 바뀌었습니다/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '이슈' })).toHaveClass('panel-expanded')
+    expect(screen.getByPlaceholderText('새 이슈 (첫 줄이 제목)')).not.toHaveFocus()
+  })
+
+  it('Ctrl+J와 제목 줄의 단추가 오른쪽 칸을 여닫는다 — 다른 화면에서는 듣지 않는다 (docs/sdlc/right-tabs/ FR-3·18)', async () => {
     renderApp(makeClient())
     await selectWorkspace()
-    expect(await screen.findByRole('button', { name: '대화창 숨기기' })).toHaveAttribute('aria-expanded', 'true')
+    await openTab('메모')
     await userEvent.keyboard('{Control>}j{/Control}')
-    expect(await screen.findByRole('button', { name: '대화창 보이기' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('tab', { selected: true })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '오른쪽 칸 보이기' }))
+    expect(screen.getByRole('tab', { selected: true })).toHaveAccessibleName('메모')
+    expect(screen.getByRole('button', { name: '오른쪽 칸 숨기기' })).toHaveAttribute('title', '오른쪽 칸 숨기기 (Ctrl+J)')
+
+    await openInbox()
+    expect(screen.queryByRole('button', { name: /오른쪽 칸/ })).toBeNull()
     await userEvent.keyboard('{Control>}j{/Control}')
-    expect(await screen.findByRole('button', { name: '대화창 숨기기' })).toHaveAttribute('aria-expanded', 'true')
+    await selectWorkspace()
+    expect(screen.getByRole('tab', { selected: true })).toHaveAccessibleName('메모')
   })
 
   it('?는 단축키 목록을 열고 Esc가 닫는다 — 입력칸 안의 ?는 글자다', async () => {
@@ -2356,12 +2450,12 @@ describe('전역 단축키 배선 (docs/sdlc/ux-polish/ FR-8)', () => {
     expect(await screen.findByRole('button', { name: /^인박스/ })).toHaveAttribute('aria-current', 'page')
     expect(document.querySelector('.titlebar-title')).toHaveTextContent('인박스')
     await userEvent.keyboard('{Control>}n{/Control}')
-    expect(await screen.findByRole('button', { name: '대화창 숨기기' })).toBeInTheDocument()
+    expect(await screen.findByLabelText('지시')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^인박스/ })).not.toHaveAttribute('aria-current', 'page')
   })
 })
 
-describe('제목 줄의 범위와 상세가 열렸을 때의 도크 (docs/sdlc/ux-polish/ FR-1·FR-6)', () => {
+describe('제목 줄의 범위 (docs/sdlc/ux-polish/ FR-6)', () => {
   it('제목 줄 가운데가 지금 보는 workspace를 말하고 작업 표시줄 제목도 같다', async () => {
     renderApp(makeClient())
     await selectWorkspace()
@@ -2369,20 +2463,6 @@ describe('제목 줄의 범위와 상세가 열렸을 때의 도크 (docs/sdlc/u
     expect(document.title).toBe('ws1 — one-desk')
   })
 
-  it('이슈를 열면 도크가 하한으로 내려가고(compact) 닫으면 돌아온다', async () => {
-    renderApp(makeClient({}, { issues: [makeIssue({ id: 'i1', title: '토큰 만료' })] }))
-    await selectWorkspace()
-    const dock = () => document.querySelector<HTMLElement>('section.dock')!
-    await screen.findByRole('button', { name: '대화창 숨기기' })
-    const before = dock().style.height
-    expect(before).not.toBe('280px')
-    await userEvent.click(await screen.findByRole('button', { name: '토큰 만료' }))
-    expect(dock().style.height).toBe('280px')
-    // 손잡이는 남는다 — 상세를 보며 대화를 넓힐 수 있어야 한다 (FR-1, 2026-10-21 개정)
-    expect(document.querySelector('.dock-resizer')).not.toBeNull()
-    await userEvent.keyboard('{Escape}')
-    await waitFor(() => expect(dock().style.height).toBe(before))
-  })
 })
 
 /**
@@ -2634,8 +2714,8 @@ describe('홈 대화 배선 (docs/sdlc/home-conversation/)', () => {
     expect(permission).toHaveValue('읽기 전용')
     expect(permission).toHaveAttribute('readonly')
     expect(screen.queryByLabelText('작업 디렉토리')).not.toBeInTheDocument()
-    // 코드 칸 자리 밖이다 — 제목 줄에 파일·터미널·그림이 서지 않는다
-    expect(screen.queryByRole('button', { name: '파일' })).not.toBeInTheDocument()
+    // 홈에는 오른쪽 칸이 서지 않는다
+    expect(screen.queryByRole('tablist', { name: '오른쪽 칸' })).not.toBeInTheDocument()
 
     await userEvent.type(screen.getByRole('textbox', { name: '지시' }), '내가 뭐 하고 있었지')
     await userEvent.click(screen.getByRole('button', { name: '실행' }))
@@ -2688,5 +2768,156 @@ describe('홈 대화 배선 (docs/sdlc/home-conversation/)', () => {
     await userEvent.click(within(item).getByRole('button', { name: '다시 실행' }))
     expect(await screen.findByRole('heading', { name: '오늘 할 일' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('textbox', { name: '지시' })).toHaveValue('내가 뭐 하고 있었지'))
+  })
+})
+
+describe('오른쪽 칸 배선 (docs/sdlc/right-tabs/)', () => {
+  const api = makeRepo('r1', 'api', '/tmp/api')
+  const selected = () => screen.queryByRole('tab', { selected: true })?.getAttribute('aria-label') ?? null
+
+  it('탭의 개수는 목록의 수이고 칸을 닫아도 남는다 (FR-2)', async () => {
+    renderApp(makeClient({}, {
+      issues: [makeIssue({ id: 'i1', title: '하나' }), makeIssue({ id: 'i2', title: '둘' })], memos: [makeMemo({ id: 'm1' })],
+      assets: [{
+        id: 'a1', workspaceId: 'w1', kind: 'skill' as const, source: 'authored' as const,
+        name: '알파 스킬', description: null, repoId: null, filePath: null,
+        content: '스킬 본문', lastSeenAt: null, createdAt: 0, updatedAt: 0
+      }]
+    }))
+    await selectWorkspace()
+    await waitFor(() => expect(screen.getByRole('tab', { name: '이슈' })).toHaveAttribute('aria-description', '2개'))
+    expect(screen.getByRole('tab', { name: '메모' })).toHaveAttribute('aria-description', '1개')
+    await waitFor(() => expect(screen.getByRole('tab', { name: '스킬' })).toHaveAttribute('aria-description', '1개'))
+    await openTab('이슈')
+    expect(selected()).toBeNull()
+    expect(screen.getByRole('tab', { name: '이슈' })).toHaveAttribute('aria-description', '2개')
+  })
+
+  it('사이드바에서 workspace를 고르는 것은 탭을 바꾸지 않는다 (FR-8)', async () => {
+    renderApp(makeClient({}, { workspaces: [workspace, { ...workspace, id: 'w2', name: 'ws2' }] }))
+    await selectWorkspace()
+    await openTab('메모')
+    await userEvent.click(screen.getByRole('button', { name: 'ws2' }))
+    expect(selected()).toBe('메모')
+  })
+
+  it('같은 workspace로 돌아오면 열어 둔 항목이 그대로다 — 인박스에 다녀와도 (FR-8)', async () => {
+    renderApp(makeClient({}, { issues: [makeIssue({ id: 'i1', title: '토큰 만료' })] }))
+    await selectWorkspace()
+    await userEvent.click(await screen.findByRole('button', { name: '토큰 만료' }))
+    await openInbox()
+    await selectWorkspace()
+    expect(await screen.findByLabelText('제목')).toHaveValue('토큰 만료')
+  })
+
+  it('리포트의 이슈 줄은 칸이 닫혀 있어도 이슈 탭을 연다 (FR-16)', async () => {
+    renderApp(makeClient({}, { issues: [makeIssue({ id: 'i1', title: '리포트의 이슈' })] }))
+    await selectWorkspace()
+    await openTab('메모')
+    await openTab('메모')
+    await userEvent.click(screen.getByRole('button', { name: '리포트' }))
+    await userEvent.click(within(await screen.findByRole('article', { name: '리포트 문서' })).getByRole('button', { name: /리포트의 이슈/ }))
+    expect(selected()).toBe('이슈')
+    expect(await screen.findByLabelText('제목')).toHaveValue('리포트의 이슈')
+  })
+
+  it('대화 헤더의 이슈 링크는 다른 탭을 보고 있어도 그 이슈를 연다 (FR-16)', async () => {
+    const run = makeRun({ id: 'conv-1', userPrompt: '할당된 대화', issue: { id: 'i1', title: '토큰 만료' } })
+    renderApp(makeClient({}, { repos: [api], inbox: [run], issues: [makeIssue({ id: 'i1', title: '토큰 만료' })] }))
+    await selectWorkspace()
+    await openTab('메모')
+    await userEvent.click(await screen.findByText('토큰 만료', { selector: '.dock-conv-title' }))
+    await userEvent.click(await screen.findByRole('button', { name: /할당된 이슈 열기/ }))
+    expect(selected()).toBe('이슈')
+    expect(await screen.findByLabelText('제목')).toHaveValue('토큰 만료')
+  })
+
+  it('대화 헤더의 이슈가 고른 repo의 목록에 없으면 거름을 풀고 연다 (FR-16)', async () => {
+    const run = makeRun({ id: 'conv-1', userPrompt: '할당된 대화', cwd: '/tmp/api', issue: { id: 'i1', title: '토큰 만료' } })
+    const client = makeClient({}, { repos: [api], inbox: [run], issues: [makeIssue({ id: 'i1', title: '토큰 만료' })] })
+    const all = vi.mocked(client.issues.list).getMockImplementation()!
+    vi.mocked(client.issues.list).mockImplementation(async (filter) => filter.repoId ? [] : all(filter))
+    renderApp(client)
+    await selectWorkspace()
+    await userEvent.click(await screen.findByRole('button', { name: 'api repo' }))
+    await userEvent.click(await screen.findByText('토큰 만료', { selector: '.dock-conv-title' }))
+    await userEvent.click(await screen.findByRole('button', { name: /할당된 이슈 열기/ }))
+    expect(await screen.findByLabelText('제목')).toHaveValue('토큰 만료')
+  })
+
+  it('인박스에 다녀와도 보고 있지 않은 이슈를 봤다고 적지 않는다 (FR-9)', async () => {
+    const client = makeClient({}, { issues: [makeIssue({ id: 'i1', title: '토큰 만료' })] })
+    renderApp(client)
+    await selectWorkspace()
+    await userEvent.click(await screen.findByRole('button', { name: '토큰 만료' }))
+    expect(client.issues.markSeen).toHaveBeenCalledTimes(1)
+    await openTab('메모')
+    await openInbox()
+    await selectWorkspace()
+    await waitFor(() => expect(screen.getByLabelText('제목')).toBeInTheDocument())
+    expect(client.issues.markSeen).toHaveBeenCalledTimes(1)
+    await openTab('이슈')
+    expect(client.issues.markSeen).toHaveBeenCalledTimes(2)
+  })
+
+  it('훑기 도중 목록으로 돌아가면 훑기가 끝난다 — 대화 헤더에서 연 이슈는 상세다', async () => {
+    const run = makeRun({ id: 'conv-1', userPrompt: '할당된 대화', issue: { id: 'u1', title: '정리할 이슈' } })
+    renderApp(makeClient({}, { inbox: [run], issues: [makeIssue({ id: 'u1', title: '정리할 이슈', triagedAt: null })] }))
+    await selectWorkspace()
+    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    expect(await screen.findByText('1건 중 1번째')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '목록으로' }))
+    await userEvent.click(await screen.findByText('정리할 이슈', { selector: '.dock-conv-title' }))
+    await userEvent.click(await screen.findByRole('button', { name: /할당된 이슈 열기/ }))
+    expect(await screen.findByLabelText('제목')).toHaveValue('정리할 이슈')
+  })
+
+  it('홈의 훑기는 메모를 보고 있었어도 이슈 탭에서 훑기를 시작한다 — 보던 이슈가 열려 있어도 (FR-16)', async () => {
+    renderApp(makeClient({}, {
+      repos: [api], firstRun: true, cliReady: true,
+      issues: [makeIssue({ id: 'u1', title: '정리할 이슈', triagedAt: null })],
+      homeTodos: [{ kind: 'untriaged', workspaceId: 'w1', workspaceName: 'ws1', count: 1, titles: ['정리할 이슈'] }]
+    }))
+    await selectWorkspace()
+    await userEvent.click(await screen.findByRole('button', { name: '정리할 이슈' }))
+    await openTab('메모')
+    await userEvent.click(screen.getByRole('button', { name: /^홈/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    expect(selected()).toBe('이슈')
+    expect(await screen.findByText('1건 중 1번째')).toBeInTheDocument()
+  })
+
+  it('홈의 방치 이슈 보기는 이슈 탭의 목록을 연다 (FR-16)', async () => {
+    renderApp(makeClient({}, {
+      repos: [api], firstRun: true, cliReady: true, issues: [makeIssue({ id: 's1', title: '오래된 이슈' })],
+      homeTodos: [{ kind: 'stale', workspaceId: 'w1', workspaceName: 'ws1', count: 1, titles: ['오래된 이슈'] }]
+    }))
+    await selectWorkspace()
+    await userEvent.click(await screen.findByRole('button', { name: '오래된 이슈' }))
+    await openTab('메모')
+    await userEvent.click(screen.getByRole('button', { name: /^홈/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '방치 이슈 보기' }))
+    expect(selected()).toBe('이슈')
+    expect(screen.queryByLabelText('제목')).toBeNull()
+  })
+
+  it('좁은 창에서 이슈의 대화 시작은 대화를 덮은 칸을 닫는다 (FR-22)', async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const left = this.tagName === 'MAIN' ? 236 : 0
+      return { left, right: 1100, width: 1100 - left, top: 0, bottom: 0, height: 0, x: left, y: 0, toJSON: () => ({}) }
+    })
+    try {
+      renderApp(makeClient({}, { repos: [api], issues: [makeIssue({ id: 'i1', title: '토큰 만료' })] }))
+      await selectWorkspace()
+      expect(selected()).toBeNull()
+      await openTab('이슈')
+      await userEvent.click(await screen.findByRole('button', { name: '토큰 만료 맥락에 담기' }))
+      expect(selected()).toBe('이슈')
+      await userEvent.click(screen.getByRole('button', { name: '토큰 만료' }))
+      await userEvent.click(await screen.findByRole('button', { name: '이 이슈로 대화 시작' }))
+      expect(selected()).toBeNull()
+    } finally {
+      rect.mockRestore()
+    }
   })
 })

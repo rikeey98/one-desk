@@ -7,7 +7,7 @@ import { languageOf } from '../../code/language'
 import type { GotoLine } from './CodeEditor'
 import { FileTree } from './FileTree'
 import { ConfirmButton } from '../ConfirmButton'
-import { IconClose, IconRefresh } from '../icons'
+import { IconRefresh } from '../icons'
 import type { FileRef, FileTreeResult, Repo } from '@shared/models'
 
 /**
@@ -39,11 +39,12 @@ function message(err: unknown): string {
  *   기준이 된다(FR-19).
  * - 칸이 보이는 동안 디스크를 확인한다(FR-22). 고친 것이 없으면 따라가고, 있으면 머리에 알린다.
  */
-export function FilePane({ workspaceId, repo, openRequest, onClose, probeIntervalMs = PROBE_INTERVAL_MS }: {
+export function FilePane({ workspaceId, repo, openRequest, onOpenRequestConsumed, probeIntervalMs = PROBE_INTERVAL_MS }: {
   workspaceId: string
   repo: Repo
   openRequest: OpenRequest | null
-  onClose: () => void
+  /** 요청을 썼다 — 도크가 치운다. **필수다**: 남아 있으면 칸이 다시 마운트될 때마다 그 파일로 되돌아간다 */
+  onOpenRequestConsumed: () => void
   probeIntervalMs?: number
 }) {
   const client = useClient()
@@ -120,7 +121,9 @@ export function FilePane({ workspaceId, repo, openRequest, onClose, probeInterva
 
   // 대화록에서 연 파일 (FR-23)
   useEffect(() => {
-    if (openRequest) void openFile(openRequest.path, openRequest.line)
+    if (!openRequest) return
+    void openFile(openRequest.path, openRequest.line)
+    onOpenRequestConsumed()
     // 요청이 올 때만 연다 — openFile은 repo마다 새로 만들어지지만 요청은 Dock이 같은 repo로 보낸다
   }, [openRequest])
 
@@ -275,9 +278,6 @@ export function FilePane({ workspaceId, repo, openRequest, onClose, probeInterva
           )}
           <button type="button" className="row-action" aria-label="파일 목록 새로고침" title="파일 목록 새로고침" onClick={() => loadTree(true)}>
             <IconRefresh width="13" height="13" />
-          </button>
-          <button type="button" className="row-action" aria-label="코드 칸 닫기" title="코드 칸 닫기" onClick={onClose}>
-            <IconClose width="12" height="12" />
           </button>
         </div>
       </header>

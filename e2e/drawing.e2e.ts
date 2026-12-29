@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from 'playwright-core'
 import { launchApp, type AppSession } from './driver'
+import { openTab } from './dock'
 import { clickRowAction } from './rowAction'
 
 /**
@@ -97,8 +98,8 @@ describe('그림 (docs/sdlc/drawings/)', () => {
     await prepareApp(app)
     const page = app.page
 
-    // 칸 — 제목 줄의 `그림` (FR-11). 그림이 없으면 안내와 첫 그림 만들기 (FR-14)
-    await page.getByRole('button', { name: '그림', exact: true }).click()
+    // 칸 — 오른쪽 칸의 `그림판` 탭 (right-tabs FR-11). 그림이 없으면 안내와 첫 그림 만들기 (FR-14)
+    await openTab(page, '그림판')
     const pane = page.getByRole('region', { name: '그림 칸' })
     await pane.getByText('이 repo에 그림이 없습니다').waitFor({ timeout: 10_000 })
     await pane.getByRole('button', { name: '첫 그림 만들기' }).click()

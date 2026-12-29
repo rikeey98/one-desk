@@ -21,27 +21,13 @@ export function useCodePaneOpener(): CodePaneOpener | null {
 }
 
 /**
- * 코드 칸이 그려질 자리 — 앱 창 오른쪽 끝의 위아래 전체 열(안 B, 2026-10-10). App이 workspace 화면에서만 그 열을 두고
- * 내린다. 칸의 상태(열림·폭·대상 repo)는 그대로 도크가 쥐고 이 자리에 포털로 그린다 — 대상이 도크가 보는 대화라 상태를
- * App으로 올리면 도크의 선택·새 대화의 작업 디렉토리까지 따라 올라가야 한다.
+ * 터미널 · 폴더 · 그림판이 그려질 자리 — 오른쪽 칸의 도구 자리(`RightBar`)다. 어느 탭인지와 폭은 App이 쥐지만 내용은 도크가 이
+ * 자리에 포털로 그린다 — 대상 repo가 도크가 보는 대화라, 그것까지 올리면 도크의 선택·새 대화의 작업 디렉토리가 따라 올라가야 한다.
  *
- * **자리가 없으면(null) 칸은 서지 않는다** — 버튼은 눌림 상태만 바뀐다. 도크를 혼자 그리는 테스트는 자리를 직접 내린다.
+ * **자리가 없으면(null) 칸은 서지 않는다.** 도크를 혼자 그리는 테스트는 자리를 직접 내린다.
  */
 export const CodePaneSlotContext = createContext<HTMLElement | null>(null)
 
 export function useCodePaneSlot(): HTMLElement | null {
   return useContext(CodePaneSlotContext)
-}
-
-/**
- * 코드 칸 버튼(파일 · 앞으로 변경사항 · 터미널)이 설 자리 — 앱이 그리는 제목 줄의 오른쪽 끝, OS의 최소화·최대화·닫기 바로
- * 왼쪽이다(2026-10-10 — 처음엔 대화 헤더 오른쪽이었다). 칸과 같은 이유로 버튼도 도크가 그려 이 자리에 포털로 보낸다 —
- * 눌림 상태와 대상 repo를 도크가 쥐기 때문이다. 그래서 버튼은 도크와 같은 수명이다(workspace 화면에서만, 도크를 접어도 남는다).
- *
- * **자리가 없으면(null) 버튼이 서지 않는다** — 도크를 혼자 그리는 테스트는 자리를 직접 내린다.
- */
-export const TitleBarSlotContext = createContext<HTMLElement | null>(null)
-
-export function useTitleBarSlot(): HTMLElement | null {
-  return useContext(TitleBarSlotContext)
 }

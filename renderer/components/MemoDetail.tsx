@@ -1,6 +1,8 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react'
 import { useClient } from '../client/ClientProvider'
 import { useDebouncedSave } from '../hooks/useDebouncedSave'
+import { useSingleClose, type CloseDetail } from '../hooks/useDetailClose'
+import { useStuck } from './Panel'
 import { ConflictBanner } from './ConflictBanner'
 import { ConfirmButton } from './ConfirmButton'
 import { BodyField } from './BodyField'
@@ -8,7 +10,7 @@ import { RepoTags } from './RepoTags'
 import { DetailStamp } from './CopyButton'
 import type { Memo, Repo } from '@shared/models'
 
-export function MemoDetail({ memo, repos, onChanged, onDeleted, onRequestClose }: {
+export function MemoDetail({ memo, repos, onChanged, onDeleted, onRequestClose, closeRef, onStuck }: {
   memo: Memo
   /** 이 workspace의 repo 전부. 붙일 후보다. */
   repos: Repo[]
@@ -17,6 +19,10 @@ export function MemoDetail({ memo, repos, onChanged, onDeleted, onRequestClose }
   onDeleted: () => void
   /** Esc로 접기를 청한다. 대기 중인 저장을 흘려보낸 뒤에만 부른다 (설계 §7). */
   onRequestClose: () => void
+  /** 패널이 같은 길로 닫게 `requestClose`를 올린다 (docs/sdlc/right-tabs/ FR-10) */
+  closeRef: Ref<CloseDetail>
+  /** 충돌이나 오류가 섰음을 알린다 — 패널 창에는 탭이 없어 받는 곳이 없다 */
+  onStuck: ((stuck: boolean) => void) | undefined
 }) {
   const client = useClient()
   const [title, setTitle] = useState(memo.title)
@@ -66,6 +72,8 @@ export function MemoDetail({ memo, repos, onChanged, onDeleted, onRequestClose }
     })()
   }
 
+  useStuck(onStuck, conflict !== null || error !== null)
+
   const bodySave = useDebouncedSave(async (value) => {
     // 배너가 떠 있으면 멈춘다. 계속 재시도하면 결국 덮어쓰기가 되어 잠금이 무의미해진다.
     // 저장하지 못했으면 false다 — 창 닫기가 그것을 보고 닫지 않는다 (item-windows FR-16b).
@@ -94,21 +102,27 @@ export function MemoDetail({ memo, repos, onChanged, onDeleted, onRequestClose }
    * 방법이다(그쪽 주석 참고). 삭제 확인이 켜져 있으면 ConfirmButton이 Esc를 먼저
    * 삼키므로 여기까지 오지 않는다.
    */
+  const requestClose = useSingleClose(async () => {
+    try {
+      const titleSaved = await titleSave.flush()
+      const bodySaved = await bodySave.flush()
+      if (!titleSaved || !bodySaved) return false
+    } catch (err) {
+      // 저장 콜백이 스스로 잡지 못한 오류. 띄우고 닫지 않는다 (설계 §8).
+      setError(err instanceof Error ? err.message : String(err))
+      return false
+    }
+    if (conflictRef.current) return false
+    onRequestClose()
+    return true
+  })
+  // 패널의 `목록으로`와 단축키도 이 길로 닫는다 (docs/sdlc/right-tabs/ FR-10)
+  useImperativeHandle(closeRef, () => requestClose)
+
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== 'Escape') return
     e.stopPropagation()
-    void (async () => {
-      try {
-        await titleSave.flush()
-        await bodySave.flush()
-      } catch (err) {
-        // 저장 콜백이 스스로 잡지 못한 오류. 띄우고 닫지 않는다 (설계 §8).
-        setError(err instanceof Error ? err.message : String(err))
-        return
-      }
-      if (conflictRef.current) return
-      onRequestClose()
-    })()
+    void requestClose()
   }
 
   return (
@@ -131,6 +145,9 @@ export function MemoDetail({ memo, repos, onChanged, onDeleted, onRequestClose }
             onChanged()
           }}
           onOverwrite={() => {
+            // 화면의 글을 통째로 쓴다. 저장하지 못해 남겨 둔 값을 두면 다음 닫기가 그 옛 글을 한 번 더 쓴다
+            bodySave.cancel()
+            titleSave.cancel()
             void (async () => {
               try {
                 const saved = await client.memos.update({

@@ -328,6 +328,8 @@ describe('맡긴 이슈 (docs/sdlc/delegated-issues/)', () => {
     await page.getByRole('button', { name: 'api 저장', exact: true }).click()
     await expect.poll(() => query(app, 'SELECT setup_command FROM repo'), WAIT).toEqual([{ setup_command: hanging }])
     await backTo(page, 'ws-a', 'api')
+    // 같은 workspace로 돌아오면 열어 둔 상세가 그대로다 (docs/sdlc/right-tabs/ FR-8)
+    await page.getByRole('button', { name: '목록으로', exact: true }).click()
     await addIssue(page, '오래 걸리는 준비', '끝나지 않는다')
     await delegate(page, '오래 걸리는 준비')
     await waitPhase(page, '준비 중')

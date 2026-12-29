@@ -40,7 +40,7 @@ describe('전역 단축키 표 (docs/sdlc/ux-polish/ FR-8)', () => {
     expect(matchShortcut(q, false)).toBe('help')
     expect(matchShortcut(q, true)).toBeNull()
     const j = { key: 'j', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false }
-    expect(matchShortcut(j, true)).toBe('toggle-dock')
+    expect(matchShortcut(j, true)).toBe('toggle-right-bar')
   })
 
   it('글을 받는 자리는 input·textarea·select·contentEditable·CodeMirror·xterm이다', () => {

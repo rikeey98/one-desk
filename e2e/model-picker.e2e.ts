@@ -117,12 +117,15 @@ describe('모델 풍선', () => {
     await pickModel(page, 'fake/not-listed')
     await expect.poll(() => modelPill(page).getAttribute('data-model')).toBe('fake/not-listed')
 
-    // Esc는 풍선만 닫는다 — 최대화한 도크가 풀리지 않는다
-    await page.getByRole('button', { name: '대화창 최대화' }).click()
+    // Esc는 풍선만 닫는다 — 옆 칸에 열어 둔 이슈가 닫히지 않는다
+    await page.getByPlaceholder('새 이슈 (첫 줄이 제목)').fill('열어 둔 이슈')
+    await page.getByPlaceholder('새 이슈 (첫 줄이 제목)').press('Enter')
+    await page.getByRole('button', { name: '열어 둔 이슈', exact: true }).click()
+    await page.getByRole('button', { name: '목록으로' }).waitFor()
     await openModelPicker(page)
     await page.keyboard.press('Escape')
     await expect.poll(() => page.getByRole('dialog', { name: 'agent와 모델', exact: true }).count()).toBe(0)
-    expect(await page.getByRole('button', { name: '대화창 원래 크기로' }).count()).toBe(1)
+    expect(await page.getByRole('button', { name: '목록으로' }).isVisible()).toBe(true)
 
     await app.close()
   })

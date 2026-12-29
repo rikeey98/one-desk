@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { launchApp, type AppSession } from './driver'
+import { openTab } from './dock'
 
 /**
  * 코드 칸의 터미널 (docs/sdlc/code-editor/terminal-spec.md · terminal-plan 10단계). **진짜 셸**을 띄운다 — 빌드한 앱의
@@ -90,7 +91,7 @@ async function readPid(page: Page): Promise<number> {
 const isAlive = (pid: number) => { try { process.kill(pid, 0); return 'alive' } catch { return 'gone' } }
 
 async function openTerminal(page: Page): Promise<void> {
-  await page.getByRole('button', { name: '터미널', exact: true }).click()
+  await openTab(page, '터미널')
   await terminalPane(page).locator('.xterm-rows').waitFor({ timeout: 20_000 })
 }
 
@@ -131,9 +132,9 @@ describe('코드 칸 — 터미널', () => {
     await waitForText(page, 'api-42')
 
     // 파일 칸으로 바꿨다 돌아와도 같은 셸이다
-    await page.getByRole('button', { name: '파일', exact: true }).click()
+    await openTab(page, '폴더')
     await expect.poll(() => terminalPane(page).count()).toBe(0)
-    await page.getByRole('button', { name: '터미널', exact: true }).click()
+    await openTab(page, '터미널')
     await waitForText(page, 'api-42')
     await app.close()
   }, 120_000)

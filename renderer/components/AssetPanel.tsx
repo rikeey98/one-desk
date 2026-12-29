@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Panel, type PanelMode } from './Panel'
+import { Panel, usePanelCount, type PanelTab } from './Panel'
 import { AddForm } from './AddForm'
 import { AssetDetail } from './AssetDetail'
 import { useAssets } from '../hooks/useAssets'
+import { useDetailClose } from '../hooks/useDetailClose'
 import { useClient } from '../client/ClientProvider'
 import type { ContextPicker } from '../context'
 import { ContextPick } from './ContextPick'
 import { OpenWindowButton } from './OpenWindowButton'
 import { ListToggleButton, WindowSplit } from './WindowSplit'
-import { IconChevronDown, IconChevronRight, IconCollapse, IconRefresh } from './icons'
+import { IconChevronDown, IconChevronRight, IconRefresh } from './icons'
 import type { Asset, AssetKind, Repo } from '@shared/models'
 
 /**
@@ -44,7 +45,7 @@ function isAttachable(item: Asset): boolean {
 }
 
 export function AssetPanel({
-  workspaceId, repos, repoId, context, layout = 'columns', mode, openId, onOpen
+  workspaceId, repos, repoId, context, layout = 'columns', tab, openId, onOpen
 }: {
   workspaceId: string | null
   /** 지금 workspace의 repo들. 목록이 바뀌면 asset을 다시 읽고, 출처 이름을 여기서 찾는다 */
@@ -54,25 +55,28 @@ export function AssetPanel({
   /** 담기 토글. 패널 창에는 없다 — 없으면 토글을 그리지 않는다 (docs/sdlc/item-windows/ FR-8) */
   context?: ContextPicker
   /**
-   * `window`면 패널 창이다 — 목록과 상세가 나란히 서고(FR-7) "새 창으로 열기"가 없다. 기본은 앱 창의 세 칸.
+   * `window`면 패널 창이다 — 목록과 상세가 나란히 서고(FR-7) "새 창으로 열기"가 없다. 기본은 앱 창의 탭이다.
    */
   layout?: 'columns' | 'window'
-  mode: PanelMode
+  /** 오른쪽 칸의 탭 — App만 넘긴다. 패널 창에는 없다 */
+  tab?: PanelTab
   openId?: string | null
   onOpen?: (id: string) => void
 }) {
   const client = useClient()
-  const { assets, error, rescan, refresh } = useAssets(workspaceId, repos.map((r) => r.id).join(','), repoId)
+  const { assets, error, rescan, refresh, loaded } = useAssets(workspaceId, repos.map((r) => r.id).join(','), repoId)
   // 새로 만들 asset의 종류. 이름만 받는 AddForm과 짝을 이룬다.
   const [newKind, setNewKind] = useState<AssetKind>('skill')
   const [showMissing, setShowMissing] = useState(false)
 
+  const { closeRef, listRef, requestClose } = useDetailClose(openId ?? null, (id) => { onOpen?.(id) }, tab?.active ?? true)
   const open = openId ? assets.find((a) => a.id === openId) ?? null : null
 
-  // 열린 항목이 목록에서 사라졌으면(지워졌으면) 접는다.
+  // 열린 항목이 목록에서 사라졌으면(지워졌으면) 접는다. **목록을 읽은 뒤에만 판정한다** — 이슈·메모와 같은 이유다(period-report
+  // FR-19): 다른 화면에 다녀와 막 마운트된 순간에는 목록이 비어 있어, 열어 둔 스킬이 곧바로 닫혔다.
   useEffect(() => {
-    if (openId && !open && onOpen) onOpen(openId)
-  }, [openId, open, onOpen])
+    if (openId && loaded && !open && onOpen) onOpen(openId)
+  }, [openId, open, onOpen, loaded])
 
   async function addAuthored(name: string) {
     if (!workspaceId) return
@@ -90,6 +94,7 @@ export function AssetPanel({
   // 섞어 두면 폴더 이름을 바꾼 skill이 옛 이름·새 이름 두 줄로 보인다.
   const missing = assets.filter((a) => isMissing(a, latestSeenAt))
   const present = assets.filter((a) => !isMissing(a, latestSeenAt))
+  usePanelCount(tab, loaded ? present.length : null)
 
   const row = (a: Asset) => {
     return (
@@ -99,6 +104,7 @@ export function AssetPanel({
         <button
           type="button"
           className={openId === a.id ? 'item-open item-open-active' : 'item-open'}
+          data-item-id={a.id}
           onClick={() => onOpen?.(a.id)}
         >{a.name}</button>
         <span className="asset-desc">{a.description ?? ''}</span>
@@ -149,30 +155,34 @@ export function AssetPanel({
           <IconRefresh />
         </button>
       </div>
-      {error && <div role="alert">{error}</div>}
-      {group('skill', '스킬')}
-      {group('agent', '에이전트')}
-      {/* repo 루트의 CLAUDE.md·AGENTS.md. repo를 고르면 그 repo 것만 보인다 (FR-12). */}
-      {group('instructions', '지시 파일')}
-      {missing.length > 0 && (
-        <section className="asset-group asset-missing">
-          <button
-            type="button"
-            className="asset-missing-toggle"
-            aria-expanded={showMissing}
-            onClick={() => setShowMissing((v) => !v)}
-          >
-            {showMissing ? <IconChevronDown /> : <IconChevronRight />}
-            사라진 파일 <span className="group-count">{missing.length}</span>
-          </button>
-          {showMissing && (
-            <>
-              <div className="panel-empty">지난 실행에 담았던 기록이 있어 남겨 둔 항목입니다</div>
-              <ul className="item-list">{missing.map(row)}</ul>
-            </>
-          )}
-        </section>
-      )}
+
+      {/* 추가 칸은 제자리에 있고 이 아래만 스크롤한다 */}
+      <div className="panel-list-rows">
+        {error && <div role="alert">{error}</div>}
+        {group('skill', '스킬')}
+        {group('agent', '에이전트')}
+        {/* repo 루트의 CLAUDE.md·AGENTS.md. repo를 고르면 그 repo 것만 보인다 (FR-12). */}
+        {group('instructions', '지시 파일')}
+        {missing.length > 0 && (
+          <section className="asset-group asset-missing">
+            <button
+              type="button"
+              className="asset-missing-toggle"
+              aria-expanded={showMissing}
+              onClick={() => setShowMissing((v) => !v)}
+            >
+              {showMissing ? <IconChevronDown /> : <IconChevronRight />}
+              사라진 파일 <span className="group-count">{missing.length}</span>
+            </button>
+            {showMissing && (
+              <>
+                <div className="panel-empty">지난 실행에 담았던 기록이 있어 남겨 둔 항목입니다</div>
+                <ul className="item-list">{missing.map(row)}</ul>
+              </>
+            )}
+          </section>
+        )}
+      </div>
     </>
   )
 
@@ -183,28 +193,24 @@ export function AssetPanel({
       asset={open}
       onChanged={() => { void refresh() }}
       onDeleted={() => { onOpen?.(open.id); void refresh() }}
+      onRequestClose={() => { onOpen?.(open.id) }}
+      closeRef={closeRef}
+      onStuck={tab?.onStuck}
     />
   )
 
-  const expanded = mode.kind === 'expanded'
+  const expanded = !inWindow && open !== null
   return (
     <Panel
       title="스킬 / 에이전트"
       // 사라진 파일은 세지 않는다 — 목록에 보이는 것만 센다.
       count={present.length}
-      // 이슈·메모와 같이 열리면 세 칸을 통째로 쓴다. 이 prop이 빠져 있던 동안은
-      // 상세가 좁은 세 번째 칸 안에서만 보였다.
-      mode={mode}
+      onBack={expanded ? () => void requestClose() : null}
       window={inWindow}
       action={(
         <>
           {context && open && isAttachable(open) && (
             <ContextPick chip={{ type: 'asset', id: open.id, label: open.name }} picker={context} place="header" />
-          )}
-          {expanded && openId && (
-            <button type="button" className="icon-button icon-button-sm" aria-label="축소" title="축소" onClick={() => onOpen?.(openId)}>
-              <IconCollapse />
-            </button>
           )}
           {inWindow && <ListToggleButton />}
           {!inWindow && <OpenWindowButton kind="asset" workspaceId={workspaceId} repoId={repoId} />}
@@ -212,9 +218,15 @@ export function AssetPanel({
       )}
     >
       {inWindow
-        // 패널 창: 목록과 상세가 나란하다(FR-7). 앱 창은 지금처럼 열면 상세가 목록을 대신한다.
+        // 패널 창: 목록과 상세가 나란하다(FR-7). 앱 창은 열면 상세가 목록을 대신한다.
         ? <WindowSplit list={list} detail={detail || <div className="panel-empty">목록에서 항목을 고르세요</div>} />
-        : (expanded && detail) || list}
+        : (
+            // 목록은 언마운트하지 않고 숨긴다 — 스크롤 자리와 추가 칸에 쓰던 글이 남는다 (docs/sdlc/right-tabs/ FR-7)
+            <div className="panel-split">
+              <div ref={listRef} className="panel-list" hidden={expanded}>{list}</div>
+              {expanded && <div className="panel-split-detail">{detail}</div>}
+            </div>
+          )}
     </Panel>
   )
 }

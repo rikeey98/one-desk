@@ -57,7 +57,6 @@ function renderPanel(issues: Issue[], over: {
         repoId={null}
         repos={over.repos ?? []}
         context={{ keys: new Set(), onToggle: () => {} }}
-        mode={over.expanded ? { kind: 'expanded' } : { kind: 'normal' }}
         openId={over.openId ?? null}
         onOpen={over.onOpen ?? (() => {})}
       />
@@ -98,7 +97,6 @@ function renderControlledPanel(issues: Issue[], initialOpenId: string | null): P
         repoId={null}
         repos={[]}
         context={{ keys: new Set(), onToggle: () => {} }}
-        mode={{ kind: 'expanded' }}
         openId={openId}
         onOpen={(id) => { opened.push(id); setOpenId((prev) => (prev === id ? null : id)) }}
       />
@@ -112,6 +110,9 @@ function renderControlledPanel(issues: Issue[], initialOpenId: string | null): P
   )
   return { ...mocks, opened }
 }
+
+/** 앱 창에서는 상세가 열려 있는 동안 목록이 숨는다. openId를 고정해 두고 목록의 단추를 누르는 테스트는 숨은 것까지 찾는다 */
+const IN_LIST = { hidden: true } as const
 
 describe('IssuePanel 그룹', () => {
   it('그룹 헤더에 개수를 보여준다', async () => {
@@ -207,7 +208,7 @@ describe('IssuePanel 훑기', () => {
       [makeIssue({ id: 'a', title: 'A', triagedAt: null })],
       { openId: 'a', expanded: true }
     )
-    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '훑기', ...IN_LIST }))
     await userEvent.click(screen.getByRole('button', { name: '회의' }))
     await userEvent.click(screen.getByRole('button', { name: '버그' }))
     await userEvent.click(screen.getByRole('button', { name: '긴급' }))
@@ -269,7 +270,7 @@ describe('IssuePanel 훑기', () => {
       ],
       { openId: 'a', expanded: true }
     )
-    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '훑기', ...IN_LIST }))
     await userEvent.click(screen.getByRole('button', { name: '건너뛰기' }))
 
     expect(mocks.update).not.toHaveBeenCalled()
@@ -287,7 +288,7 @@ describe('IssuePanel 훑기', () => {
     )
     mocks.update.mockRejectedValueOnce(new Error('충돌'))
 
-    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '훑기', ...IN_LIST }))
     await userEvent.click(screen.getByRole('button', { name: '회의' }))
     await userEvent.click(screen.getByRole('button', { name: '버그' }))
     await userEvent.click(screen.getByRole('button', { name: '긴급' }))
@@ -314,7 +315,7 @@ describe('IssuePanel 훑기', () => {
     )
     mocks.update.mockRejectedValueOnce(new Error('충돌'))
 
-    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '훑기', ...IN_LIST }))
     await userEvent.click(screen.getByRole('button', { name: '회의' }))
     await userEvent.click(screen.getByRole('button', { name: '버그' }))
     await userEvent.click(screen.getByRole('button', { name: '긴급' }))
@@ -341,7 +342,7 @@ describe('IssuePanel 훑기', () => {
     )
     mocks.update.mockRejectedValueOnce(new Error('충돌'))
 
-    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '훑기', ...IN_LIST }))
     await userEvent.click(screen.getByRole('button', { name: '회의' }))
     await userEvent.click(screen.getByRole('button', { name: '버그' }))
     await userEvent.click(screen.getByRole('button', { name: '긴급' }))
@@ -382,14 +383,13 @@ describe('IssuePanel 훑기', () => {
           repoId={null}
           repos={[]}
           context={{ keys: new Set(), onToggle: () => {} }}
-          mode={{ kind: 'expanded' }}
           openId="a"
           onOpen={() => {}}
         />
       </ClientProvider>
     )
 
-    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '훑기', ...IN_LIST }))
     expect(await screen.findByText('2건 중 1번째')).toBeInTheDocument()
 
     // 이제 목록이 'a'를 이미 분류된 것으로 돌려주게 하고, run 완료를 흉내낸다.
@@ -439,7 +439,7 @@ describe('IssuePanel repo 배선', () => {
       [makeIssue({ id: 'a', title: 'A', triagedAt: null })],
       { openId: 'a', expanded: true, repos: REPOS }
     )
-    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '훑기', ...IN_LIST }))
     expect(screen.getByRole('button', { name: 'api' })).toBeInTheDocument()
   })
 
@@ -448,7 +448,7 @@ describe('IssuePanel repo 배선', () => {
       [makeIssue({ id: 'a', title: 'A', triagedAt: null })],
       { openId: 'a', expanded: true, repos: REPOS }
     )
-    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '훑기', ...IN_LIST }))
     await userEvent.click(screen.getByRole('button', { name: '회의' }))
     await userEvent.click(screen.getByRole('button', { name: '버그' }))
     await userEvent.click(screen.getByRole('button', { name: '긴급' }))
@@ -505,10 +505,10 @@ describe('IssuePanel 목록 삭제', () => {
     mocks.remove.mockImplementationOnce(async (id: string) => {
       issues.splice(issues.findIndex((i) => i.id === id), 1)
     })
-    await userEvent.click(await screen.findByRole('button', { name: 'A 삭제' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'A 삭제', ...IN_LIST }))
     // 지우기 전에는 접지 않았다 — 마운트 순간(목록이 비어 있을 때) 접던 예전 동작이 이 테스트를 공짜로 통과시켰다
     expect(opened).toEqual([])
-    await userEvent.click(screen.getByRole('button', { name: '정말 삭제?' }))
+    await userEvent.click(screen.getByRole('button', { name: '정말 삭제?', ...IN_LIST }))
     await waitFor(() => expect(opened).toContain('a'))
   })
 
@@ -536,7 +536,7 @@ describe('홈의 훑기 — startTriage (docs/sdlc/home/ FR-9)', () => {
       <ClientProvider client={client}>
         <IssuePanel
           workspaceId="ws" repoId={null} repos={[]} context={{ keys: new Set(), onToggle: () => {} }}
-          mode={{ kind: 'normal' }} openId={null} onOpen={(id) => opened.push(id)}
+          openId={null} onOpen={(id) => opened.push(id)}
           startTriage={startTriage} onStartTriageConsumed={onConsumed}
         />
       </ClientProvider>
@@ -586,7 +586,7 @@ describe('IssuePanel 맡긴 이슈 (docs/sdlc/delegated-issues/ FR-36·38·40)',
       return (
         <IssuePanel
           workspaceId="ws" repoId={null} repos={[]} context={{ keys: new Set(), onToggle: () => {} }}
-          mode={openId ? { kind: 'expanded' } : { kind: 'normal' }}
+         
           openId={openId}
           onOpen={(id) => { opened.push(id); setOpenId((cur) => (cur === id ? null : id)) }}
         />

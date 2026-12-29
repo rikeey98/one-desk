@@ -15,10 +15,9 @@ const LIMIT_TITLE = `터미널은 repo당 ${TERMINAL_TABS_PER_REPO}개까지입�
  * 탭 줄·셸 메뉴·빈 칸만 그리고, 보이는 탭 하나의 본문은 `TerminalTabView`가 그 탭의 셸에 **붙었다 떨어진다**. 칸을 닫거나 다른 repo로
  * 옮겨도 셸은 돈다(terminal-spec FR-6). 렌더러가 쥐는 것은 어느 탭을 보고 있나 하나다(FR-6, `code/terminalTabs.ts`).
  */
-export function TerminalPane({ workspaceId, repo, onClose, onSendSelection }: {
+export function TerminalPane({ workspaceId, repo, onSendSelection }: {
   workspaceId: string
   repo: Repo
-  onClose: () => void
   /** `대화에 붙이기` — 고른 글을 도크가 보는 대화의 입력칸으로 보낸다(도크가 정한다) */
   onSendSelection: (text: string) => void
 }) {
@@ -286,9 +285,6 @@ export function TerminalPane({ workspaceId, repo, onClose, onSendSelection }: {
               </div>
             )}
           </span>
-          <button type="button" className="row-action" aria-label="코드 칸 닫기" title="코드 칸 닫기 — 셸은 계속 돕니다" onClick={onClose}>
-            <IconClose width="12" height="12" />
-          </button>
         </div>
       </header>
       {error && (

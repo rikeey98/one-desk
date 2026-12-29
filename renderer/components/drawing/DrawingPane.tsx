@@ -4,7 +4,7 @@ import { useDrawings } from '../../hooks/useDrawings'
 import { pickOpenDrawing, readOpenDrawing, writeOpenDrawing } from '../../drawing/openDrawing'
 import { ConfirmButton } from '../ConfirmButton'
 import { RenameField } from '../RenameField'
-import { IconChevronDown, IconClose, IconNewWindow, IconPencil, IconPlus, IconTrash } from '../icons'
+import { IconChevronDown, IconNewWindow, IconPencil, IconPlus, IconTrash } from '../icons'
 import type { SaveStatus } from './DrawingCanvas'
 import type { Drawing, Repo } from '@shared/models'
 
@@ -27,10 +27,9 @@ export function statusText(status: SaveStatus | null): string | null {
  * 코드 칸의 그림 칸 (docs/sdlc/drawings/ spec §6). 대상 repo의 그림을 고르고, 만들고, 이름을 바꾸고, 지우고, 별도 창으로 연다.
  * 캔버스(`DrawingCanvas`)는 그림이 바뀔 때마다 key로 갈아끼운다 — 그림 하나에 동기화 하나다.
  */
-export function DrawingPane({ workspaceId, repo, onClose }: {
+export function DrawingPane({ workspaceId, repo }: {
   workspaceId: string
   repo: Repo
-  onClose: () => void
 }) {
   const client = useClient()
   const { drawings, loaded, refresh } = useDrawings(workspaceId, repo.id)
@@ -205,9 +204,6 @@ export function DrawingPane({ workspaceId, repo, onClose }: {
             onClick={() => { void openWindow() }}
           >
             <IconNewWindow width="13" height="13" />
-          </button>
-          <button type="button" className="row-action" aria-label="코드 칸 닫기" title="코드 칸 닫기" onClick={onClose}>
-            <IconClose width="12" height="12" />
           </button>
         </div>
       </header>

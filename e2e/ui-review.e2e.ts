@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { Page } from 'playwright-core'
 import { launchApp, type AppSession } from './driver'
+import { openTab, waitNarrow } from './dock'
 
 /** better-interface 검토의 HIGH 항목 중 실제 창에서만 드러나는 것 — 확대, 키보드, 등록 오류 */
 
@@ -31,7 +32,7 @@ const boxOf = async (page: Page, selector: string) => {
 
 /** 바닥에 붙은 삭제 띠 아래, 스크롤 칸 안에서 보이는 본문 요소. 비어야 한다 */
 const BELOW_ACTIONS = `(() => {
-  const actions = document.querySelector('.detail-actions')
+  const actions = document.querySelector('.right-panel:not([hidden]) .detail-actions')
   let scroller = actions.parentElement
   while (getComputedStyle(scroller).overflowY === 'visible') scroller = scroller.parentElement
   const a = actions.getBoundingClientRect()
@@ -58,20 +59,22 @@ describe('상세의 바닥', () => {
       await c.assets.createAuthored({ workspaceId: ws.id, kind: 'skill', name: 'long-skill', content: ${JSON.stringify(body)} })
     })()`)
     await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 620))
+    await waitNarrow(page)
 
+    await openTab(page, '메모')
     await page.getByRole('button', { name: '긴 메모', exact: true }).click()
-    await page.locator('.detail-actions').waitFor()
+    await page.locator('.right-panel:not([hidden]) .detail-actions').waitFor()
     expect(await page.evaluate(BELOW_ACTIONS)).toEqual({ overflows: true, seen: [] })
 
-    await page.getByRole('button', { name: '축소', exact: true }).click()
+    await openTab(page, '스킬')
     await page.getByRole('button', { name: 'long-skill', exact: true }).click()
-    await page.locator('.detail-actions').waitFor()
+    await page.locator('.right-panel:not([hidden]) .detail-actions').waitFor()
     expect(await page.evaluate(BELOW_ACTIONS)).toEqual({ overflows: true, seen: [] })
   }, 60_000)
 })
 
 describe('좁아진 창과 등록 오류', () => {
-  it('200% 확대에서도 세 패널이 남고, 본문을 스크롤하면 전송 버튼에 닿으며, 문서는 스크롤하지 않는다', async () => {
+  it('200% 확대에서도 탭 여섯과 대화가 남고, 본문을 스크롤하면 전송 버튼에 닿으며, 문서는 스크롤하지 않는다', async () => {
     const app = await launchApp()
     const { page } = app
     await createWorkspace(page, 'zoom-ws')
@@ -81,8 +84,12 @@ describe('좁아진 창과 등록 오류', () => {
     await setZoom(app, 2)
     await page.waitForFunction('window.innerWidth < 900')
 
-    expect((await boxOf(page, '.columns')).height).toBeGreaterThanOrEqual(150)
-    expect((await boxOf(page, '.panel')).height).toBeGreaterThanOrEqual(150)
+    expect((await boxOf(page, '.dock')).height).toBeGreaterThanOrEqual(280)
+    const strip = await boxOf(page, '.right-tabs')
+    const last = page.getByRole('tab', { name: '그림판', exact: true })
+    await last.scrollIntoViewIfNeeded()
+    const lastBox = (await last.boundingBox())!
+    expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(strip.y + strip.height + 1)
     expect(await page.evaluate('document.documentElement.scrollHeight <= window.innerHeight')).toBe(true)
 
     await page.locator('.run-start').scrollIntoViewIfNeeded()
@@ -120,7 +127,7 @@ describe('좁은 창의 레이아웃', () => {
     const box = await page.getByRole('button', { name, exact: true }).boundingBox()
     return box?.width ?? 0
   }
-  const NO_SIDEWAYS_SCROLL = '[...document.querySelectorAll(".panel-body")].every((e) => e.scrollWidth <= e.clientWidth + 1)'
+  const NO_SIDEWAYS_SCROLL = '[...document.querySelectorAll(".panel-body, .panel-list-rows")].every((e) => e.scrollWidth <= e.clientWidth + 1)'
   /** 줄 오른쪽 표식이 제목·이름 위로 넘친 줄의 이름. 비어야 한다 */
   // 표식이 이름을 덮는가 — 두 상자가 가로·세로 모두 겹칠 때만이다. 이슈·메모 줄은 표식이 제목 아래 줄이라(docs/sdlc/item-look/)
   // 가로로만 보면 늘 겹쳐 보인다. 스킬 줄처럼 한 줄에 나란한 표식이 왼쪽으로 넘쳐 이름을 덮는 것은 그대로 잡는다.
@@ -145,24 +152,31 @@ describe('좁은 창의 레이아웃', () => {
       await c.issues.updateIfUnchanged({ id: i.id, expectedUpdatedAt: i.updatedAt, status: 'doing' })
       await c.assets.createAuthored({ workspaceId: ws.id, kind: 'skill', name: ${JSON.stringify(skill)}, content: '본문' })
     `)
-    await page.getByRole('button', { name: skill, exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
-
     // 표식이 접히지 않는 넓이(목록 칸 240px 초과)에서도 표식 셋(버그·개발중·진행 중)이 제목 몫을 먹지 못하고, 이름을 덮지도 않는다
     await resize(app, 1100, 700)
+    await waitNarrow(page)
+    await openTab(page, '이슈')
     await expect.poll(() => page.evaluate<number>('document.querySelector(".panel-body").clientWidth - 16')).toBeGreaterThan(240)
     await expect.poll(() => widthOf(page, issue)).toBeGreaterThanOrEqual(70)
     expect(await page.evaluate<string[]>(META_OVER_NAME)).toEqual([])
+    await openTab(page, '스킬')
+    await expect.poll(() => widthOf(page, skill)).toBeGreaterThanOrEqual(70)
+    expect(await page.evaluate<string[]>(META_OVER_NAME)).toEqual([])
+    expect(await page.evaluate(NO_SIDEWAYS_SCROLL)).toBe(true)
+    await openTab(page, '이슈')
 
     await resize(app, 1000, 620)
     await expect.poll(() => widthOf(page, issue)).toBeGreaterThanOrEqual(70)
-    expect(await widthOf(page, skill)).toBeGreaterThanOrEqual(70)
     expect(await page.evaluate(NO_SIDEWAYS_SCROLL)).toBe(true)
 
     await resize(app, 1440, 900)
     await setZoom(app, 2)
     await expect.poll(() => page.evaluate<number>('window.innerWidth')).toBeLessThan(900)
+    await waitNarrow(page)
+    await openTab(page, '스킬')
+    await expect.poll(() => widthOf(page, skill)).toBeGreaterThanOrEqual(70)
+    await openTab(page, '이슈')
     await expect.poll(() => widthOf(page, issue)).toBeGreaterThanOrEqual(70)
-    expect(await widthOf(page, skill)).toBeGreaterThanOrEqual(70)
     expect(await page.evaluate(NO_SIDEWAYS_SCROLL)).toBe(true)
     await page.getByRole('button', { name: issue, exact: true }).click()
     await page.locator('.panel-split-detail .detail-actions').waitFor({ state: 'visible', timeout: 10_000 })
@@ -209,16 +223,17 @@ describe('좁은 창의 레이아웃', () => {
       await c.memos.create({ workspaceId: ws.id, title: '링크 메모', body: ${JSON.stringify(links)} })
       await c.assets.createAuthored({ workspaceId: ws.id, kind: 'skill', name: 'link-skill', content: ${JSON.stringify(links)} })
     `)
-    await page.getByRole('button', { name: 'link-skill', exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
     await resize(app, 1000, 620)
+    await waitNarrow(page)
+    await openTab(page, '메모')
 
     const hiddenFocus = async () => {
-      await page.locator('.detail-body-read a').first().focus()
+      await page.locator('.right-panel:not([hidden]) .detail-body-read a').first().focus()
       const hidden: string[] = []
       for (let i = 0; i < 30; i++) {
         const overlap = await page.evaluate<{ name: string, px: number } | null>(`(() => {
           const f = document.activeElement
-          const band = document.querySelector('.detail-actions')
+          const band = document.querySelector('.right-panel:not([hidden]) .detail-actions')
           if (!f || !band || band.contains(f) || !f.closest('.detail')) return null
           const a = f.getBoundingClientRect(), b = band.getBoundingClientRect()
           return { name: f.textContent, px: Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) }
@@ -230,12 +245,12 @@ describe('좁은 창의 레이아웃', () => {
     }
 
     await page.getByRole('button', { name: '링크 메모', exact: true }).click()
-    await page.locator('.detail-actions').waitFor()
+    await page.locator('.right-panel:not([hidden]) .detail-actions').waitFor()
     expect(await hiddenFocus()).toEqual([])
 
-    await page.getByRole('button', { name: '축소', exact: true }).click()
+    await openTab(page, '스킬')
     await page.getByRole('button', { name: 'link-skill', exact: true }).click()
-    await page.locator('.detail-actions').waitFor()
+    await page.locator('.right-panel:not([hidden]) .detail-actions').waitFor()
     expect(await hiddenFocus()).toEqual([])
   }, 60_000)
 
@@ -248,7 +263,7 @@ describe('좁은 창의 레이아웃', () => {
       await c.repos.create({ workspaceId: ws.id, name: 'customer-billing-service-api', path: ${JSON.stringify(app.repoDir)} })
     `)
     await page.getByRole('button', { name: 'customer-billing-service-api repo', exact: true }).click()
-    await page.getByRole('button', { name: '파일', exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
+    await page.getByRole('button', { name: '오른쪽 칸 숨기기' }).waitFor({ state: 'visible', timeout: 10_000 })
 
     await setZoom(app, 2)
     await expect.poll(() => page.evaluate<number>('window.innerWidth')).toBeLessThan(900)
@@ -268,7 +283,7 @@ describe('좁은 창의 레이아웃', () => {
     expect(width).toBeGreaterThanOrEqual(760)
     expect(height).toBeGreaterThanOrEqual(500)
 
-    // 최소 창을 200%로 키우면(380px) 창 가운데 기준의 제목 글자가 코드 칸 단추에 닿았다 — 흐름 안에 두면 겹치지 않는다
+    // 최소 창을 200%로 키우면(380px) 창 가운데 기준의 제목 글자가 오른쪽 단추에 닿았다 — 흐름 안에 두면 겹치지 않는다
     await setZoom(app, 2)
     await expect.poll(() => page.evaluate<number>('window.innerWidth')).toBeLessThan(400)
     const overlaps = await page.evaluate<string[]>(`(() => {

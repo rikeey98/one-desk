@@ -1,7 +1,9 @@
 import { ISSUE_STATUS_LABELS } from '../issueStatus'
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react'
 import { useClient } from '../client/ClientProvider'
 import { useDebouncedSave } from '../hooks/useDebouncedSave'
+import { useSingleClose, type CloseDetail } from '../hooks/useDetailClose'
+import { useStuck } from './Panel'
 import { ConflictBanner } from './ConflictBanner'
 import { ConfirmButton } from './ConfirmButton'
 import { BodyField } from './BodyField'
@@ -57,7 +59,7 @@ function AxisSelect<T extends string>({ label, value, order, labels, onPick }: {
   )
 }
 
-export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose, conversations, delegation, onOpenDelegated }: {
+export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose, closeRef, onStuck, visible, conversations, delegation, onOpenDelegated }: {
   issue: Issue
   /**
    * 이 이슈의 맡김 (`docs/sdlc/delegated-issues/` FR-36). 없으면 null이고 `이 이슈 맡기기`가 선다. **필수다** — 선택이면
@@ -73,6 +75,12 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
   onDeleted: () => void
   /** Esc로 접기를 청한다. 대기 중인 저장을 흘려보낸 뒤에만 부른다 (설계 §7). */
   onRequestClose: () => void
+  /** 패널이 같은 길로 닫게 `requestClose`를 올린다 (docs/sdlc/right-tabs/ FR-10) */
+  closeRef: Ref<CloseDetail>
+  /** 충돌이나 오류가 섰음을 알린다 — 패널 창에는 탭이 없어 받는 곳이 없다 */
+  onStuck: ((stuck: boolean) => void) | undefined
+  /** 화면에 보이는가 — 숨은 탭의 상세는 "봤다"고 적지 않는다 */
+  visible: boolean
   /**
    * 이 이슈의 대화 (`docs/sdlc/conversation-issue/` FR-13~18). **패널 창에는 없다** — 창에는 도크가 없다. 없으면
    * 대화 단추를 그리지 않는다.
@@ -107,19 +115,18 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
   const [leftover, setLeftover] = useState<string | null>(null)
 
   /**
-   * 사람이 이 이슈를 열었다는 기록. **마운트 때 한 번만이다.**
+   * 사람이 이 이슈를 봤다는 기록. **보일 때만이다** — 다른 탭을 보는 동안에도 상세는 마운트돼 있어(right-tabs FR-9), 마운트만
+   * 보면 인박스에 다녀올 때마다 아무도 안 본 이슈가 "방금 본 것"이 되어 오래 안 봄 판정에서 빠진다.
    *
    * - 실패해도 삼킨다. 열람 기록은 부수적이고, 이슈를 여는 행위가 이것 때문에
    *   실패하면 안 된다.
    * - **onChanged를 부르지 않는다.** 목록 정렬이 seenAt 오래된 순이라, 여기서
    *   목록을 다시 읽으면 방금 클릭한 항목이 눈앞에서 맨 아래로 도망간다.
    *   반영은 다음 마운트로 미룬다.
-   * - issue.id가 바뀌면 IssuePanel의 key가 이 컴포넌트를 통째로 다시 마운트하므로
-   *   의존성 배열은 마운트 한 번을 뜻한다.
    */
   useEffect(() => {
-    void client.issues.markSeen(issue.id).catch(() => {})
-  }, [client, issue.id])
+    if (visible) void client.issues.markSeen(issue.id).catch(() => {})
+  }, [client, issue.id, visible])
 
   function showConflict(next: Issue | null) {
     conflictRef.current = next
@@ -252,6 +259,8 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
     })()
   }
 
+  useStuck(onStuck, conflict !== null || error !== null)
+
   const bodySave = useDebouncedSave(async (value) => {
     // 배너가 떠 있으면 멈춘다. 계속 재시도하면 결국 덮어쓰기가 되어 잠금이 무의미해진다.
     // 저장하지 못했으면 false다 — 창 닫기가 그것을 보고 닫지 않는다 (item-windows FR-16b).
@@ -280,21 +289,27 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
    * 방법이다(그쪽 주석 참고). 삭제 확인이 켜져 있으면 ConfirmButton이 Esc를 먼저
    * 삼키므로 여기까지 오지 않는다.
    */
+  const requestClose = useSingleClose(async () => {
+    try {
+      const titleSaved = await titleSave.flush()
+      const bodySaved = await bodySave.flush()
+      if (!titleSaved || !bodySaved) return false
+    } catch (err) {
+      // 저장 콜백이 스스로 잡지 못한 오류. 띄우고 닫지 않는다 (설계 §8).
+      setError(err instanceof Error ? err.message : String(err))
+      return false
+    }
+    if (conflictRef.current) return false
+    onRequestClose()
+    return true
+  })
+  // 패널의 `목록으로`와 단축키도 이 길로 닫는다 (docs/sdlc/right-tabs/ FR-10)
+  useImperativeHandle(closeRef, () => requestClose)
+
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== 'Escape') return
     e.stopPropagation()
-    void (async () => {
-      try {
-        await titleSave.flush()
-        await bodySave.flush()
-      } catch (err) {
-        // 저장 콜백이 스스로 잡지 못한 오류. 띄우고 닫지 않는다 (설계 §8).
-        setError(err instanceof Error ? err.message : String(err))
-        return
-      }
-      if (conflictRef.current) return
-      onRequestClose()
-    })()
+    void requestClose()
   }
 
   return (
@@ -317,6 +332,9 @@ export function IssueDetail({ issue, repos, onChanged, onDeleted, onRequestClose
             onChanged()
           }}
           onOverwrite={() => {
+            // 화면의 글을 통째로 쓴다. 저장하지 못해 남겨 둔 값을 두면 다음 닫기가 그 옛 글을 한 번 더 쓴다
+            bodySave.cancel()
+            titleSave.cancel()
             void (async () => {
               try {
                 const saved = await client.issues.update({

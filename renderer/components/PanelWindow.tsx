@@ -6,11 +6,7 @@ import { useWorkspaces } from '../hooks/useWorkspaces'
 import { useRepos } from '../hooks/useRepos'
 import { PANEL_KIND_LABELS } from '../panelKinds'
 import { WindowSplitProvider } from './WindowSplit'
-import type { PanelMode } from './Panel'
 import type { PanelScope } from '@shared/panelWindow'
-
-/** 패널 창에는 패널이 하나라 펼치거나 레일로 접을 일이 없다 — 목록·상세는 WindowSplit이 나란히 둔다 */
-const WINDOW_MODE: PanelMode = { kind: 'normal' }
 
 /**
  * 패널 창의 뿌리 (docs/sdlc/item-windows/). 범위(종류, workspace, repo)는 창을 연 순간 해시로 정해지고
@@ -55,17 +51,6 @@ function ScopedPanel({ scope }: { scope: PanelScope }) {
     setOpenId((prev) => (prev === id ? null : id))
   }, [])
 
-  // Esc로 열린 상세를 닫는다(FR-9). 이슈·메모 상세는 자기 Esc로 저장을 흘려보낸 뒤 닫으며 전파를 막으므로
-  // 여기는 asset 상세의 길이다. 창은 닫지 않는다 — 상세를 닫으려다 창이 사라지면 안 된다.
-  useEffect(() => {
-    if (!openId) return
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpenId(null)
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => { document.removeEventListener('keydown', onKeyDown) }
-  }, [openId])
-
   if (workspaceGone || repoGone) {
     return (
       <div className="panel-window-root">
@@ -76,7 +61,7 @@ function ScopedPanel({ scope }: { scope: PanelScope }) {
     )
   }
 
-  const common = { workspaceId: scope.workspaceId, repoId: scope.repoId, repos, layout: 'window' as const, mode: WINDOW_MODE, openId }
+  const common = { workspaceId: scope.workspaceId, repoId: scope.repoId, repos, layout: 'window' as const, openId }
   return (
     <div className="panel-window-root">
       <h1 className="panel-window-title">{title}</h1>

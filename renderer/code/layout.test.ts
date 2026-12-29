@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import {
-  clampPaneWidth, DEFAULT_PANE_RATIO, MIN_MAIN_PX, MIN_PANE_PX, readPaneKind, readPaneWidth, resetPaneWidth,
-  writePaneKind, writePaneWidth
+  clampPaneWidth, DEFAULT_PANE_RATIO, MIN_MAIN_PX, MIN_PANE_PX, readPaneWidth, resetPaneWidth,
+  writePaneWidth
 } from './layout'
 
 afterEach(() => {
@@ -28,35 +28,19 @@ describe('clampPaneWidth (docs/sdlc/code-editor/ FR-4)', () => {
   })
 })
 
-describe('칸 열림과 폭의 기억', () => {
-  it('열린 종류와 폭을 이 장비에 남긴다', () => {
-    expect(readPaneKind()).toBeNull()
+describe('칸 폭의 기억', () => {
+  it('폭을 이 장비에 남긴다', () => {
     expect(readPaneWidth()).toBeNull()
-    writePaneKind('files')
     writePaneWidth(431.6)
-    expect(readPaneKind()).toBe('files')
     expect(readPaneWidth()).toBe(432)
-    writePaneKind(null)
-    expect(readPaneKind()).toBeNull()
     resetPaneWidth()
     expect(readPaneWidth()).toBeNull()
-  })
-
-  it('그림 칸도 열린 채로 남는다 (docs/sdlc/drawings/ FR-11)', () => {
-    writePaneKind('drawing')
-    expect(readPaneKind()).toBe('drawing')
-  })
-
-  it('모르는 값은 닫힘이다', () => {
-    localStorage.setItem('one-desk.codePane.kind', 'browser')
-    expect(readPaneKind()).toBeNull()
   })
 
   it('저장소가 막혀도 던지지 않는다', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
-    expect(readPaneKind()).toBeNull()
     expect(readPaneWidth()).toBeNull()
-    expect(() => { writePaneKind('files'); writePaneWidth(400) }).not.toThrow()
+    expect(() => { writePaneWidth(400) }).not.toThrow()
   })
 })

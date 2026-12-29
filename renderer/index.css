@@ -140,7 +140,7 @@ body { margin: 0; background: var(--bg); color: var(--text); }
    크기를 스스로 정하는 자리(알약)에서는 그 규칙이 이긴다. */
 .path-text, .tool-name { font-family: var(--font-mono); font-size: .92em; }
 
-/* 앱 창 = 제목 줄 + 그 아래 줄(사이드바 · 본문 · 코드 칸). */
+/* 앱 창 = 제목 줄 + 그 아래 줄(사이드바 · 본문 · 오른쪽 칸). */
 .app-frame { display: flex; flex-direction: column; height: 100vh; font-family: system-ui, sans-serif; background: var(--bg-canvas); color: var(--text); }
 /* 앱 창의 제목 줄 (docs/sdlc/code-editor/ FR-1, 2026-10-10) — OS 제목 표시줄 대신이다. 빈 곳을 끌면 창이 움직인다. 오른쪽 끝은
    OS가 최소화·최대화·닫기를 겹쳐 그리는 자리(Window Controls Overlay)라 `env(titlebar-area-*)`만큼 비운다 — macOS는 왼쪽의
@@ -212,7 +212,6 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 /* 경로는 같은 줄 오른쪽 끝으로 민다 — 이름이 왼쪽에 세로로 줄을 맞춰야 목록으로
    읽힌다. 길면 잘리고 전체는 title에 있다. */
 /* 경로는 사이드바에 없다 — repo-card의 title로 닿는다. */
-.columns { flex: 1; display: flex; gap: 8px; min-height: 160px; }
 .panel { flex: 1; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); box-shadow: var(--shadow-panel); min-width: 0; }
 .panel-header { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border-faint); }
 /* 헤더·그룹의 개수 알약. 접히거나 필터돼도 "몇 개"는 여기서 읽힌다. */
@@ -233,18 +232,6 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .panel-empty-hint { font-size: .6875rem; line-height: 1.5; max-width: 34ch; }
 /* asset 절은 셋이 연달아 서므로 상자 없이 한 줄로만. */
 .asset-group .panel-empty { align-items: flex-start; text-align: left; padding: 6px 8px 8px; border: 0; }
-/* 선택한 패널이 커지고 나머지가 줄어든다 (설계 §4). JS로 픽셀을 계산하지 않는다. */
-/* 항목을 열면 그 패널이 남는 폭을 다 쓰고 안에 목록과 상세가 나란하며, 나머지 둘은 이름과
-   개수만 남은 44px 레일로 접힌다 (docs/sdlc/expand-rail/, 2026-11-24). 그전에는 둘이 180px
-   목록 열로 남고 펼친 패널 안에는 상세만 있어, 펼치면 그 패널의 목록을 볼 수 없었다. 둘을 아예
-   숨기는 것은 2026-09-22에 해 봤다가 "다른 패널에 뭐가 있는지 안 보여 답답하다"로 되돌렸다 —
-   레일이 개수를 남기는 이유다. 레일을 누르면 세 패널로 돌아간다(App의 panelModeOf). */
-.panel-rail { flex: 0 0 44px; }
-.panel-rail-button { flex: 1; display: flex; justify-content: center; align-items: flex-start; min-height: 0; padding: 14px 0; border: 0; border-radius: 10px; background: transparent; color: var(--text-secondary); font: inherit; cursor: pointer; transition: background .12s; }
-.panel-rail-button:hover { background: var(--bg-muted); }
-.panel-rail-label { display: flex; align-items: center; gap: 8px; writing-mode: vertical-rl; }
-.panel-rail-label .panel-title { letter-spacing: .12em; }
-.panel-rail-label .panel-count { writing-mode: horizontal-tb; }
 /* 좁은 목록 칸 — 줄의 정체는 제목이다. 오른쪽 표식이 제목을 0까지 누르지 못하게, 칸이 좁아지면 표식부터 접는다.
    예전에는 "항목을 열어 둔 옆의 180px 열"이라는 부모 상태에만 걸려, 창이 좁거나 200% 확대라 셋이 함께 좁아지면 이슈 줄에
    축 표식만 남고 제목은 폭 0이 되어 누를 수도 없었다(better-layout 검토, 2026-11-09). 앞의 선택자는 아래 규칙들
@@ -258,19 +245,12 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 @container rows (max-width: 180px) {
   :is(.panel-body, .panel-split-list) :is(.item-actions, .group-axis, .triage-banner, .panel-empty-hint, .asset-add select, .asset-add .icon-button) { display: none; }
 }
-.columns > .panel-expanded { flex: 1; }
-.panel-expanded > .panel-body { padding: 12px 16px; }
 .panel-split { display: flex; gap: 0; height: 100%; min-height: 0; }
 .panel-split-list { flex: 0 0 300px; overflow-y: auto; min-width: 0; padding-right: 12px; margin-right: 16px; border-right: 1px solid var(--border-faint); container: rows / inline-size; }
-/* 펼친 패널이 좁으면(창이 좁거나 확대) 목록을 접고 상세만 남긴다 — 2026-11-24 전의 모양이다.
-   DOM에는 남겨 두어 상태(입력 중이던 추가 칸 등)가 지워지지 않는다. */
-@container rows (max-width: 760px) {
-  .panel-expanded .panel-split > .panel-split-list:has(+ .panel-split-detail) { display: none; }
-}
 /* 바닥 여백이 없는 것은 .detail-actions 때문이다 — 그 규칙의 주석. scroll-padding도 그 띠 몫이다 */
 .panel-split-detail { flex: 1; min-width: 0; overflow-y: auto; padding: 4px 12px 0; scroll-padding-block-end: 48px; }
 /* 패널 창 (docs/sdlc/item-windows/). 창 하나에 패널 하나라 창을 다 쓰고, 목록과 상세가 나란하다(FR-7) —
-   위의 "열면 목록을 숨긴다"를 이긴다. 여러 항목을 넘겨 보며 처리하는 것이 이 창의 목적이다. */
+   앱 창에서는 상세가 목록을 대신한다. 여러 항목을 넘겨 보며 처리하는 것이 이 창의 목적이다. */
 .panel-window-root { display: flex; flex-direction: column; gap: 8px; height: 100vh; box-sizing: border-box; padding: 12px 16px; font-family: system-ui, sans-serif; background: var(--bg-canvas); color: var(--text); }
 .panel-window-title { margin: 0; font-size: 1rem; font-weight: 600; color: var(--text-secondary); }
 .panel-window-gone { margin: auto; color: var(--text-muted); }
@@ -382,12 +362,9 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 /* 높이는 인라인 style이 정한다 (renderer/dockHeight.ts). flex-basis를 남겨두면
    그것이 이겨서 드래그가 아무 효과도 내지 않는다. */
 .dock-open { flex: 0 0 auto; min-height: 0; }
-/* 최대화 (docs/sdlc/conversation-timeline/ spec FR-38) — 도크가 본문 전체 높이를 쓰고 세 패널은
-   **숨는다**(언마운트하지 않는다 — 입력 중이던 이슈 본문이 지워지지 않는다). 인라인 높이는 쓰지
-   않는다(Dock이 style을 떼어 낸다). */
+/* 최대화 (docs/sdlc/conversation-timeline/ spec FR-38) — 홈 도크가 본문 전체 높이를 쓰고 홈 · 리포트는
+   **숨는다**(언마운트하지 않는다). 인라인 높이는 쓰지 않는다(DockFrame이 style을 떼어 낸다). */
 .dock.dock-max { flex: 1 1 auto; min-height: 0; }
-.main:has(> .dock-max) > .columns { display: none; }
-/* 홈·리포트 화면에서도 최대화한 도크가 본문을 쓴다 — 홈 대화 (docs/sdlc/home-conversation/ FR-12·FR-15) */
 .main:has(> .dock-max) > .home,
 .main:has(> .dock-max) > .report-panel { display: none; }
 .dock-resizer { flex: 0 0 auto; height: 7px; margin: -1px -1px 0; cursor: ns-resize; background: transparent; touch-action: none; user-select: none; }
@@ -406,6 +383,9 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .dock-toggle:hover { background: var(--bg-hover); color: var(--text); }
 .dock-toggle[aria-expanded="false"] .dock-toggle-icon { transform: rotate(180deg); }
 .dock-max-toggle { margin-left: auto; }
+/* workspace의 대화는 본문 높이를 다 쓴다 — 접기 · 최대화 · 높이 조절이 없다 (docs/sdlc/right-tabs/ FR-14) */
+.dock-fill { flex: 1 1 auto; }
+.dock-label { padding: 2px 5px; color: var(--text-secondary); font-size: .6875rem; font-weight: 700; }
 
 /* 도크 본문은 좌우로 갈린다 — 왼쪽 세로 목록, 오른쪽 대화 (FR-17).
    가로 탭 스트립이던 시절에는 대화가 스무 개만 돼도 가로 스크롤 스무 칸이었다. */
@@ -709,7 +689,6 @@ select.pill { padding-right: 4px; cursor: pointer; text-overflow: ellipsis; }
 .detail-actions .detail-stamp { margin-left: 0; }
 /* 읽기는 상자 없이 문서처럼 — 편집칸만 상자다(docs/sdlc/item-look/ FR-4). .detail-body보다 뒤에 와야 이긴다. */
 .detail-body.detail-body-read { padding: 2px 0; border-color: transparent; background: transparent; line-height: 1.75; }
-.panel-expanded > .panel-body:has(> .detail) { padding-bottom: 0; scroll-padding-block-end: 48px; }
 /* discovered asset의 파일 경로. 본문이 어느 파일의 것인지 보이되 제목처럼 크면 안 된다. */
 .asset-path { font-family: var(--font-mono); font-size: .6875rem; color: var(--text-muted); word-break: break-all; }
 /* 전체 허용으로 기본값을 올릴 때의 경고 (설계 §403). form-error보다 약하되
@@ -740,8 +719,8 @@ select.pill { padding-right: 4px; cursor: pointer; text-overflow: ellipsis; }
 .field-note code { font-size: .75rem; }
 .confirm-button { border: 1px solid var(--border); border-radius: 5px; background: var(--bg); cursor: pointer; font: inherit; font-size: .6875rem; padding: 3px 9px; }
 .confirm-button.confirm-armed { border-color: var(--danger-border); color: var(--danger-text); }
-.conflict-banner { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 5px; background: var(--warn-bg); font-size: .75rem; }
-.conflict-banner button { border: 1px solid var(--border); border-radius: 5px; background: var(--bg); cursor: pointer; font: inherit; font-size: .6875rem; padding: 2px 7px; }
+.conflict-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 5px; background: var(--warn-bg); font-size: .75rem; }
+.conflict-banner button { white-space: nowrap; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); cursor: pointer; font: inherit; font-size: .6875rem; padding: 2px 7px; }
 
 /* 사이드바 하단의 MCP 상태 줄. flex 컬럼이 아니므로 margin-top:auto 대신
    구분선으로 나머지와 떼어 놓는다. */
@@ -1589,22 +1568,70 @@ button.report-flow-line:hover { background: var(--bg-muted); }
 .dock-filter-clear.row-action:hover { background: var(--accent-bg-strong); }
 .dock-conv-empty { margin: 4px 0; padding: 6px 7px; font-size: .6875rem; color: var(--text-muted); }
 
-/* ───────── 코드 칸 (docs/sdlc/code-editor/) ─────────
-   앱 창 오른쪽 끝, 위아래 전체 열이다(안 B, 2026-10-10): 사이드바 · 본문 · [경계 · 칸]. 칸 폭은 끌어 바꾸고(기본은 사이드바를
-   뺀 창 폭의 40% — `layout.ts`의 DEFAULT_PANE_RATIO) 칸 320px · 본문 560px 아래로는 줄지 않는다 — 둘을 다 못 지키면
-   min-width가 max-width를 이겨 칸의 320px가 남는다(plan 위험 10). 21px는 경계 9px + 열의 오른쪽 여백 12px(Dock.tsx와 같다). */
-.code-column { flex: 0 0 auto; display: flex; min-width: 0; min-height: 0; padding: 12px 12px 12px 0; }
-.code-column:empty { display: none; }
-.code-box { display: flex; flex-direction: column; width: calc((100vw - 236px - 21px) * .4); min-width: 320px; max-width: calc(100vw - 236px - 21px - 560px); min-height: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); box-shadow: var(--shadow-panel); overflow: hidden; }
-.code-pane-resizer { flex: 0 0 9px; cursor: col-resize; touch-action: none; user-select: none; background: transparent; border-radius: 4px; }
-.code-pane-resizer:hover, .code-pane-resizer:focus-visible { background: var(--accent-bg-strong); }
+/* ───────── 오른쪽 칸 (docs/sdlc/right-tabs/) ─────────
+   사이드바 · 본문(대화) · [경계 · 칸 · 탭 줄]. 폭은 인라인이 준다(`rightBar.ts` — 탭 줄 58px, 경계 9px + 오른쪽 여백 12px가
+   거기 상수와 같다). 380px는 폭을 재기 전의 값이다. 탭 줄은 상자의 오른쪽 끝이라 칸 폭이 바뀌어도 제자리다. */
+.main:has(+ .right-bar) { padding-right: 0; }
+.right-bar { flex: 0 0 auto; display: flex; min-width: 0; min-height: 0; padding: 12px 12px 12px 9px; }
+.right-open:not(.right-overlay) { padding-left: 0; }
+.right-resizer { flex: 0 0 9px; cursor: col-resize; touch-action: none; user-select: none; border-radius: 4px; }
+.right-resizer:hover, .right-resizer:focus-visible { background: var(--accent-bg-strong); }
+.right-box { display: flex; min-width: 0; min-height: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); box-shadow: var(--shadow-panel); overflow: hidden; }
+.right-body { flex: 0 0 auto; display: flex; width: 380px; min-height: 0; }
+.right-panel { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.right-body[hidden], .right-panel[hidden] { display: none; }
+/* 좁은 창에서는 대화를 밀지 않고 그 위에 뜬다 (FR-20). 탭 줄의 자리는 남겨 둔다 */
+.right-overlay { position: relative; flex: 0 0 81px; }
+.right-overlay > .right-box { position: absolute; top: 12px; right: 12px; bottom: 12px; z-index: 6; }
+.right-overlay.right-open > .right-box { box-shadow: var(--shadow-overlay); }
 
-/* 제목 줄의 코드 칸 버튼 (FR-1, 2026-10-10) — 아이콘뿐이고 OS 창 단추와 같은 결(테두리 없음, hover 면)이다. 눌린 것은
-   파란 면 — 열려 있다는 상태를 말한다. */
+.right-tabs { flex: 0 0 58px; display: flex; flex-direction: column; gap: 3px; padding: 6px 5px; overflow-y: auto; scrollbar-width: none; background: var(--bg-panel); }
+.right-open .right-tabs { border-left: 1px solid var(--border); }
+.right-tab { flex: 0 0 auto; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 48px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: .6875rem; white-space: nowrap; transition: background .12s, color .12s; }
+.right-tab:hover { background: var(--bg-hover); color: var(--text); }
+.right-tab:focus-visible { outline-offset: -2px; }
+.right-tab[aria-selected="true"] { background: var(--accent-bg); color: var(--accent-text); font-weight: 600; }
+/* 항목 셋과 도구 셋 사이의 선 */
+.right-tab-first-tool { margin-top: 13px; }
+.right-tab-first-tool::before { content: ''; position: absolute; left: 6px; right: 6px; top: -8px; height: 1px; background: var(--border-strong); }
+.right-tab-count { position: absolute; top: 2px; right: 1px; min-width: 15px; padding: 0 4px; border-radius: 99px; background: var(--bg-hover); box-shadow: 0 0 0 2px var(--bg-panel); color: var(--text-secondary); font-size: .625rem; font-weight: 600; line-height: 15px; text-align: center; }
+/* 이 탭의 상세에 충돌이나 오류가 서 있다 — 개수 자리에 선다 */
+.right-tab-stuck { position: absolute; top: 5px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--bg-panel); }
+.right-tab[aria-selected="true"] .right-tab-count { box-shadow: 0 0 0 2px var(--accent-bg); }
+
+/* 칸 안의 패널 — 상자는 칸이 갖고, 이름과 개수는 탭이 말한다(FR-6). 목록과 상세가 **각자** 스크롤해야 상세에 다녀와도 목록이
+   보던 자리다(FR-7 — 숨긴 요소의 스크롤 자리는 브라우저가 되돌린다). 목록일 때 머리의 단추는 추가 칸과 같은 줄에 서고, 그 줄은
+   스크롤하지 않는다 — 스크롤하면 단추가 지나가는 줄 위에 떠서 `담기`를 가린다. */
+.right-panel > .panel { position: relative; border: 0; border-radius: 0; box-shadow: none; min-height: 0; }
+.right-panel > .panel:focus-visible { outline-offset: -2px; }
+.right-panel > .panel > .panel-body { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.right-panel .panel-split { flex: 1; height: auto; }
+.right-panel .panel-body > .form-error { margin: 10px 42px 0 10px; }
+.panel-list { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-top: 10px; }
+.panel-list-rows { min-height: 0; }
+.panel-list > .panel-list-rows { flex: 1; padding: 0 10px 10px; overflow-y: auto; }
+.panel-list[hidden] { display: none; }
+/* 이슈 · 메모는 칸을 760px보다 넓히면 목록과 상세가 나란하다 (FR-7). 좁으면 상세가 목록을 대신한다. */
+.panel-expanded .panel-list-beside { flex: 0 0 300px; border-right: 1px solid var(--border-faint); }
+.panel-expanded .panel-list-beside > .add-form { margin-right: 10px; }
+@container rows (max-width: 760px) {
+  .panel-expanded .panel-list-beside { display: none; }
+}
+.panel-back { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 8px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: .75rem; white-space: nowrap; }
+.panel-back:hover { background: var(--bg-hover); color: var(--text); }
+.right-panel .panel-header { padding: 6px 8px; }
+.right-panel > .panel:not(.panel-expanded) > .panel-header { position: absolute; top: 13px; right: 10px; z-index: 1; padding: 0; border: 0; }
+.panel-list > :is(.add-form, .asset-add) { flex: 0 0 auto; margin: 0 42px 8px 10px; }
+.right-panel .panel-split-detail { padding: 10px 14px 0; }
+.right-panel .detail-title { font-size: 1.125rem; }
+/* 도구 칸의 상자 — 칸을 꽉 채운다 */
+.code-box { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* 제목 줄의 단추 — 아이콘뿐이고 OS 창 단추와 같은 결(테두리 없음, hover 면)이다 */
 .titlebar-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 26px; border: 0; border-radius: 6px; padding: 0; background: transparent; color: var(--text-secondary); cursor: pointer; transition: background .12s, color .12s; }
 .titlebar-button:hover { background: var(--bg-hover); color: var(--text); }
-.titlebar-button-on, .titlebar-button-on:hover { background: var(--accent-bg); color: var(--accent-text); }
-.titlebar-button[aria-disabled="true"], .titlebar-button[aria-disabled="true"]:hover { background: transparent; color: var(--text-muted); cursor: default; }
+/* 사이드바 토글과 같은 그림을 뒤집는다 — 오른쪽 칸이다 */
+.titlebar-right-toggle svg { transform: scaleX(-1); }
 
 .code-pane { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
 .code-pane-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 6px 7px 12px; border-bottom: 1px solid var(--border-faint); }
@@ -1622,9 +1649,7 @@ button.report-flow-line:hover { background: var(--bg-muted); }
 .code-pane-warn { background: var(--warn-bg); color: var(--warn-text); }
 .code-pane-note button { border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text); cursor: pointer; font: inherit; font-size: .6875rem; padding: 2px 7px; }
 .code-pane > .conflict-banner, .code-pane > .form-error { margin: 6px 8px 0; }
-/* 좁은 칸에서는 문장이 위로, 버튼이 아래로 내려간다 — 버튼 글자가 꺾이면 안 된다 */
-.code-pane > .conflict-banner { flex-wrap: wrap; }
-.code-pane > .conflict-banner button, .code-pane-note button { white-space: nowrap; }
+.code-pane-note button { white-space: nowrap; }
 .code-pane-discard.row-action, .terminal-restart.row-action { width: auto; padding: 0 7px; white-space: nowrap; }
 .terminal-send.row-action { width: auto; gap: 4px; padding: 0 7px; white-space: nowrap; }
 .terminal-send[aria-disabled="true"], .terminal-send[aria-disabled="true"]:hover { background: transparent; color: var(--text-muted); cursor: default; }

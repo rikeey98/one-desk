@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
+import { openTab } from './dock'
 import { launchApp, type AppSession } from './driver'
 import { clickRowAction } from './rowAction'
 
@@ -161,6 +162,7 @@ describe('패널 창 (docs/sdlc/item-windows/)', () => {
     await addRepo(app.page, 'api', app.repoDir)
     await app.page.getByRole('button', { name: 'api repo', exact: true }).click()
 
+    await openTab(app.page, '스킬')
     const win = await openPanelWindow(app, 'skill 새 창으로 열기')
     await win.getByRole('heading', { name: 'skill · api' }).waitFor({ timeout: 10_000 })
     await win.getByRole('button', { name: '배포', exact: true }).click()

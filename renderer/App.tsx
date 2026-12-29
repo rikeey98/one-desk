@@ -4,7 +4,7 @@ import { RepoStrip } from './components/RepoStrip'
 import { IssuePanel } from './components/IssuePanel'
 import { MemoPanel } from './components/MemoPanel'
 import { AssetPanel } from './components/AssetPanel'
-import type { PanelMode } from './components/Panel'
+import { RightBar } from './components/RightBar'
 import { SettingsPanel } from './components/SettingsPanel'
 import { AgentActivityPanel } from './components/AgentActivityPanel'
 import { Dock } from './components/Dock'
@@ -35,10 +35,12 @@ const NO_CHIPS: ContextChip[] = []
 import { ReportPanel, initialReportQuery, type ReportQuery } from './components/ReportPanel'
 import { SchedulePanel } from './components/SchedulePanel'
 import { CloseConfirm } from './components/code/CloseConfirm'
-import { CodePaneSlotContext, TitleBarSlotContext } from './components/code/CodePaneContext'
+import { CodePaneSlotContext } from './components/code/CodePaneContext'
 import { IconSidebar } from './components/icons'
 import { useSidebarCollapse } from './hooks/useSidebarCollapse'
-import { isEditableTarget, matchShortcut } from './shortcut'
+import { useRightBar } from './hooks/useRightBar'
+import { isItemTab, type ItemTab } from './rightBar'
+import { isEditableTarget, matchShortcut, withShortcut } from './shortcut'
 import { HomePanel } from './components/home/HomePanel'
 import { useHome, useHomeCount } from './hooks/useHome'
 import { useCliReadiness } from './hooks/useCliReadiness'
@@ -46,6 +48,10 @@ import { useNow } from './hooks/useNow'
 import { cliReadinessOf, setupStateOf } from './home/setup'
 import { resendInput } from './resend'
 import { ShortcutHelp } from './components/ShortcutHelp'
+
+/** 탭마다 열린 항목 (docs/sdlc/right-tabs/ FR-8) — 이슈를 연 채 메모 탭에 다녀와도 그 이슈가 열려 있다. 기억은 앱이 떠 있는 동안이다 */
+type OpenItems = Record<ItemTab, string | null>
+const NO_OPEN_ITEMS: OpenItems = { issue: null, memo: null, asset: null }
 
 export default function App() {
   const [workspaceId, setWorkspaceId] = useState<string | null>(null)
@@ -69,16 +75,17 @@ export default function App() {
   // 바꾸면 사라진다.
   const [draftIssue, setDraftIssue] = useState<PendingIssue | null>(null)
   const [focusNew, setFocusNew] = useState(false)
-  // 확장된 패널과 그 안에서 열린 항목. **한 번에 하나뿐이다.**
-  // 각 패널이 따로 들면 둘 다 열린 상태가 만들어지고, 컬럼 비율을 누가 정하는지도
-  // 흐려진다. useRepos·useWorkspaces를 자식이 각자 부르다 두 번 사고가 났다.
-  const [openItem, setOpenItem] = useState<{ panel: 'issue' | 'memo' | 'asset'; id: string } | null>(null)
+  const [openItems, setOpenItems] = useState(NO_OPEN_ITEMS)
+  // 오른쪽 칸 — 열림 · 탭 · 폭의 임자는 여기 하나다 (docs/sdlc/right-tabs/ §3)
+  const rightBar = useRightBar()
+  const [counts, setCounts] = useState<Record<ItemTab, number | null>>({ issue: null, memo: null, asset: null })
+  /** 상세에 충돌이나 오류가 선 탭 — 그 탭을 보지 않는 동안 탭이 말한다 (right-tabs FR-9) */
+  const [stuck, setStuck] = useState<Record<ItemTab, boolean>>({ issue: false, memo: false, asset: false })
   // `?` 단축키 목록 (docs/sdlc/ux-polish/ FR-8)
   const [helpOpen, setHelpOpen] = useState(false)
   // 에이전트 현황 패널 (docs/sdlc/agent-status/ FR-3) — 사이드바 하단 줄이 열고 닫는다
   const [activityOpen, setActivityOpen] = useState(false)
-  // 단축키의 일회성 지시 둘 — 받는 쪽이 치운다 (`focusConversationId`와 같은 모양)
-  const [dockToggle, setDockToggle] = useState(false)
+  // 단축키의 일회성 지시 — 받는 쪽이 치운다 (`focusConversationId`와 같은 모양)
   const [addFocus, setAddFocus] = useState<'issue' | 'memo' | null>(null)
   // 홈의 일회성 지시들 (docs/sdlc/home/ FR-9·FR-16) — 받는 쪽이 치운다
   const [focusReply, setFocusReply] = useState(false)
@@ -156,7 +163,6 @@ export default function App() {
   /** 홈 대화를 연다 — 사이드바에 홈 workspace가 없으므로 workspace 화면이 아니라 홈 화면의 도크로 간다 (FR-14) */
   function openHomeConversation(conversationId: string) {
     setView('home')
-    setOpenItem(null)
     setHomeDraftPrompt('')
     changeHomeDockOpen(true)
     setFocusConversationId(conversationId)
@@ -165,11 +171,9 @@ export default function App() {
   // 같은 자리에 뜨되, 방금 누른 행동의 오류가 더 급하므로 앞에 온다.
   const [inboxActionError, setInboxActionError] = useState<string | null>(null)
   const client = useClient()
-  // 코드 칸의 자리 — 창 오른쪽 끝의 위아래 전체 열 (docs/sdlc/code-editor/ FR-2, 안 B, 2026-10-10). 칸의 상태는 도크가
-  // 쥐고 이 열에 포털로 그린다. ref 콜백으로 받아야 열이 생기고 없어질 때 도크가 다시 그려진다.
-  const [codeSlot, setCodeSlot] = useState<HTMLElement | null>(null)
-  // 코드 칸 버튼이 설 자리 — 제목 줄 오른쪽 끝, OS 창 단추 바로 왼쪽 (code-editor FR-1, 2026-10-10). 버튼도 도크가 그려 보낸다.
-  const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null)
+  // 터미널 · 폴더 · 그림판이 그려질 자리. 내용은 도크가 포털로 그린다(대상 repo를 아는 것이 도크다). ref 콜백으로 받아야 자리가 생기고
+  // 없어질 때 도크가 다시 그려진다.
+  const [toolSlot, setToolSlot] = useState<HTMLElement | null>(null)
   // 사이드바를 아이콘 줄로 접었는가 — 토글이 제목 줄에 있어 여기서 쥔다. 좁은 창에서는 저절로 접힌다
   const sidebar = useSidebarCollapse()
 
@@ -203,7 +207,7 @@ export default function App() {
     setWorkspaceId(null)
     setRepoId(null)
     setChips([])
-    setOpenItem(null)
+    setOpenItems(NO_OPEN_ITEMS)
     setDraftIssue(null)
   }
 
@@ -219,12 +223,17 @@ export default function App() {
     setView('settings')
   }
 
-  function selectWorkspace(id: string) {
+  /** workspace 화면으로 간다. 다른 workspace면 열린 항목은 셋 다 그쪽 것이 아니므로 닫는다 — 탭은 그대로다 (right-tabs FR-8) */
+  function goToWorkspace(id: string) {
+    if (id !== workspaceId) setOpenItems(NO_OPEN_ITEMS)
     setWorkspaceId(id)
     setView('workspace')
     setRepoId(null)   // workspace가 바뀌면 이전 repo 필터는 무의미하다
     setChips([])      // 맥락도 마찬가지다. 다른 workspace의 항목은 실행 시 거부된다
-    setOpenItem(null) // 다른 workspace의 항목을 열어둔 채로 둘 수 없다
+  }
+
+  function selectWorkspace(id: string) {
+    goToWorkspace(id)
     setDraftIssue(null) // 할당 예정도 그 workspace의 이슈다
   }
 
@@ -237,33 +246,47 @@ export default function App() {
       : [...prev, chip])
   }
 
-  /** 같은 항목을 다시 누르면 접는다. 다른 패널을 누르면 그쪽으로 옮겨간다. */
-  function openIn(panel: 'issue' | 'memo' | 'asset', id: string) {
-    setOpenItem((prev) => (prev?.panel === panel && prev.id === id ? null : { panel, id }))
+  /** 목록에서 누른 것 — 같은 항목을 다시 누르면 닫는다 */
+  function openIn(tab: ItemTab, id: string) {
+    setOpenItems((prev) => ({ ...prev, [tab]: prev[tab] === id ? null : id }))
   }
 
-  /** 열린 항목이 없으면 셋 다 보통이고, 있으면 그 패널만 펼치고 나머지는 레일이다 (docs/sdlc/expand-rail/) */
-  function panelModeOf(panel: 'issue' | 'memo' | 'asset'): PanelMode {
-    if (openItem === null) return { kind: 'normal' }
-    if (openItem.panel === panel) return { kind: 'expanded' }
-    return { kind: 'rail', onRestore: () => setOpenItem(null) }
+  /** 다른 자리에서 온 것 — 칸이 닫혀 있거나 다른 탭이어도 그 탭을 열어 보인다. 이미 열려 있어도 닫지 않는다 (right-tabs FR-16) */
+  function showItem(tab: ItemTab, id: string) {
+    setOpenItems((prev) => ({ ...prev, [tab]: id }))
+    rightBar.show(tab)
   }
 
-  // Esc로 접는다. 상세 안의 삭제 확인은 자기가 먼저 Esc를 삼키므로(설계 §5)
-  // 여기까지 올라오지 않는다.
-  useEffect(() => {
-    if (!openItem) return
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !e.defaultPrevented) setOpenItem(null)
+  /** 대화 헤더의 이슈 — 사이드바에서 고른 repo의 목록에 없는 이슈면 거름을 푼다. 그대로 두면 패널이 "목록에 없다"며 곧바로 접는다 */
+  async function showIssue(id: string) {
+    if (repoId !== null && workspaceId !== null) {
+      const listed = await client.issues.list({ workspaceId, repoId }).catch(() => null)
+      if (listed && !listed.some((issue) => issue.id === id)) setRepoId(null)
     }
-    document.addEventListener('keydown', onKeyDown)
-    return () => { document.removeEventListener('keydown', onKeyDown) }
-  }, [openItem])
+    showItem('issue', id)
+  }
+
+  /** 홈에서 이슈 목록으로 — 보던 이슈가 열려 있으면 목록이 그 뒤에 가려지므로 닫는다 */
+  function showIssueList(targetWorkspaceId: string) {
+    selectWorkspace(targetWorkspaceId)
+    setOpenItems((prev) => ({ ...prev, issue: null }))
+    rightBar.show('issue')
+  }
+
+  /** 패널마다 — 지금 보이는 탭인가와, 탭에 세울 개수를 받는 자리 */
+  const panelTab = (tab: ItemTab) => ({
+    active: rightBar.open && rightBar.tab === tab,
+    onCount: (count: number | null) => { setCounts((prev) => ({ ...prev, [tab]: count })) },
+    onStuck: (value: boolean) => { setStuck((prev) => ({ ...prev, [tab]: value })) }
+  })
+
+  const rightBarShown = view === 'workspace' && workspaceId !== null
 
   /**
    * 전역 단축키 (docs/sdlc/ux-polish/ FR-8). 표는 `renderer/shortcut.ts` 하나이고 여기서는 동작만 잇는다 — 받는 쪽(도크·패널)에
    * 일회성 prop으로 내리고 DOM을 짚지 않는다. 입력칸·CodeMirror·xterm 안에서는 수정키 없는 키(`?`)를 먹지 않는다.
-   * 새 이슈·메모는 열린 상세를 먼저 닫는다 — 열린 패널의 추가 칸은 CSS로 숨어 있어 포커스를 받지 못한다.
+   * 새 이슈·메모는 그 탭을 열고, 상세가 서 있으면 패널이 먼저 닫는다(right-tabs FR-17). 의존성 배열이 없다 — 칸의 열림과 폭을 읽으므로
+   * 매 렌더 새로 건다.
    */
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -278,16 +301,16 @@ export default function App() {
           setView('workspace'); setFocusConversationId(null); setFocusNew(true); break
         case 'new-issue':
         case 'new-memo':
-          setView('workspace'); setOpenItem(null); setAddFocus(action === 'new-issue' ? 'issue' : 'memo'); break
-        case 'toggle-dock':
-          // 도크는 workspace 화면에만 있다 — 다른 화면에서 세워 두면 돌아오는 순간 뜻밖에 접힌다
-          if (view === 'workspace') setDockToggle(true)
+          setView('workspace'); rightBar.show(action === 'new-issue' ? 'issue' : 'memo'); setAddFocus(action === 'new-issue' ? 'issue' : 'memo'); break
+        case 'toggle-right-bar':
+          // 칸은 workspace 화면에만 있다 — 다른 화면에서 바꾸면 돌아오는 순간 뜻밖에 닫혀 있다
+          if (rightBarShown) rightBar.toggle()
           break
       }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => { document.removeEventListener('keydown', onKeyDown) }
-  }, [view])
+  })
 
   // 제목 줄 가운데의 범위 — 지금 보는 workspace · repo, 다른 화면이면 그 이름 (docs/sdlc/ux-polish/ FR-6). 작업 표시줄도 같은 이름이다.
   const scopeLabel = view === 'home' ? '홈'
@@ -353,10 +376,7 @@ export default function App() {
       changeHomeDockOpen(true)
       return
     }
-    setWorkspaceId(run.workspaceId)
-    setRepoId(null)
-    setChips([])
-    setView('workspace')
+    goToWorkspace(run.workspaceId)
   }
 
   /**
@@ -388,7 +408,7 @@ export default function App() {
   function openFromReport(panel: 'issue' | 'memo') {
     return (targetWorkspaceId: string, id: string) => {
       selectWorkspace(targetWorkspaceId)
-      setOpenItem({ panel, id })
+      showItem(panel, id)
     }
   }
 
@@ -398,12 +418,7 @@ export default function App() {
       openHomeConversation(conversationId)
       return
     }
-    setWorkspaceId(targetWorkspaceId)
-    setRepoId(null)
-    setChips([])
-    setOpenItem(null)
-    setDraftIssue(null)
-    setView('workspace')
+    selectWorkspace(targetWorkspaceId)
     setDraftPrompt('')
     setDraftCwd(null)
     setFocusConversationId(conversationId)
@@ -443,7 +458,7 @@ export default function App() {
 
   /** 훑기 — 그 workspace 화면, 이슈 패널이 훑기를 시작한 상태로(`startTriage`는 IssuePanel이 치운다) */
   function triageFromHome(targetWorkspaceId: string) {
-    selectWorkspace(targetWorkspaceId)
+    showIssueList(targetWorkspaceId)
     setTriageStart(true)
   }
 
@@ -530,9 +545,9 @@ export default function App() {
   return (
     <div className={sidebar.narrow ? 'app-frame app-narrow' : 'app-frame'}>
       {/* 앱 창의 제목 줄 — OS 제목 표시줄 대신이다(electron/windows.ts). 빈 곳을 끌면 창이 움직이고, 오른쪽 끝은 OS가
-          최소화·최대화·닫기를 겹쳐 그린다(CSS가 그 자리를 비운다). 그 바로 왼쪽에 코드 칸 버튼이 선다. */}
+          최소화·최대화·닫기를 겹쳐 그린다(CSS가 그 자리를 비운다). 그 바로 왼쪽에 오른쪽 칸의 토글이 선다. */}
       <header className="titlebar">
-        {/* 왼쪽 열(사이드바)의 토글은 왼쪽 끝, 오른쪽 열(코드 칸)의 버튼은 오른쪽 끝이다. 이름에 "접기"·"펼치기"를 넣지
+        {/* 왼쪽 열(사이드바)의 토글은 왼쪽 끝, 오른쪽 칸의 토글은 오른쪽 끝이다. 이름에 "접기"·"펼치기"를 넣지
             않는다 — 턴의 `접기`와 부분 일치로 부딪힌다(CLAUDE.md의 새 이름 항목). */}
         <div className="titlebar-actions titlebar-start">
           <button
@@ -546,7 +561,20 @@ export default function App() {
           </button>
         </div>
         {scopeLabel && <div className="titlebar-title" aria-hidden="true">{scopeLabel}</div>}
-        <div className="titlebar-actions" ref={setTitleSlot} />
+        <div className="titlebar-actions">
+          {/* 탭을 다시 눌러도 닫히지만 그것은 보고 알 수 없다 — 눈에 보이는 단추가 하나 있어야 한다 (right-tabs FR-3) */}
+          {rightBarShown && (
+            <button
+              type="button"
+              className="titlebar-button titlebar-right-toggle"
+              aria-label={rightBar.open ? '오른쪽 칸 숨기기' : '오른쪽 칸 보이기'}
+              title={withShortcut(rightBar.open ? '오른쪽 칸 숨기기' : '오른쪽 칸 보이기', 'toggle-right-bar', navigator.platform)}
+              onClick={rightBar.toggle}
+            >
+              <IconSidebar width="15" height="15" />
+            </button>
+          )}
+        </div>
       </header>
       {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
       {/* 에이전트 현황 (docs/sdlc/agent-status/ FR-3) — 사이드바 하단 줄이 연다. 최상위 레이어 popover라 DOM 자리는 상관없다 */}
@@ -563,7 +591,7 @@ export default function App() {
           onClose={() => setActivityOpen(false)}
         />
       )}
-      <div className="app">
+      <div className="app" ref={rightBar.frameRef}>
         <Sidebar
           workspaces={workspaces}
           loading={workspacesLoading}
@@ -624,7 +652,7 @@ export default function App() {
                 onResend: (targetWorkspaceId, runId) => { void resendFromHome(targetWorkspaceId, runId) },
                 onStop: (runId) => { void stopFromHome(runId) },
                 onTriage: triageFromHome,
-                onOpenIssues: selectWorkspace,
+                onOpenIssues: showIssueList,
                 // 맡긴 이슈의 확인하기 · 이슈 열기 — 리포트의 이슈 줄과 같은 길이다 (delegated-issues FR-41)
                 onOpenIssue: openFromReport('issue'),
                 onOpenWorkspace: selectWorkspace,
@@ -673,8 +701,7 @@ export default function App() {
             />
           )}
           {/* 홈 대화의 도크 (FR-12) — 홈과 리포트 두 화면의 바닥이다(FR-15, 2026-11-03). JSX 자리가 하나라 두 화면을 오가도 같은
-              인스턴스로 남는다. 코드 칸 자리(slot Provider) 밖에 둔다 — 안에 두면 제목 줄에 파일·터미널·그림이 서는데 두 화면에는
-              열 자리가 없다. */}
+              인스턴스로 남는다. 오른쪽 칸은 이 두 화면에 없다. */}
           {homeDockShown && homePlace && (
             <Dock
               variant={{ kind: 'home', cwd: homePlace.cwd, open: homeDockOpen, onOpenChange: changeHomeDockOpen }}
@@ -700,10 +727,6 @@ export default function App() {
               // 다듬기가 새 대화 칸으로 옮긴다
               focusNew={focusNew}
               onRunStarted={() => setHomeDraftPrompt('')}
-              // 펼치면 하한에서 시작한다 — 위의 할 일을 밀어내지 않는다(spec §5의 6). 끌어서 넓힐 수 있고 그 높이는 남기지 않는다
-              compact
-              toggleRequest={false}
-              onToggleConsumed={() => {}}
             />
           )}
           {view === 'schedules' && (
@@ -738,87 +761,96 @@ export default function App() {
             <div className="blank">왼쪽에서 workspace를 선택하세요</div>
           )}
           {view === 'workspace' && workspaceId && (
-            <>
-              <div className="columns">
+            <CodePaneSlotContext.Provider value={toolSlot}>
+              <Dock
+                variant={{
+                  kind: 'workspace',
+                  pane: rightBar.open && !isItemTab(rightBar.tab) ? rightBar.tab : null,
+                  onOpenPane: rightBar.show,
+                  onReveal: rightBar.uncover
+                }}
+                runs={runs}
+                error={runsError}
+                workspaceId={workspaceId}
+                workspaces={workspaces}
+                repos={repos}
+                reposError={reposError}
+                queue={queue}
+                queueError={limitError ?? queueError}
+                onChangeLimit={changeLimit}
+                chips={chips}
+                onRemoveChip={toggleChip}
+                draftPrompt={draftPrompt}
+                draftCwd={draftCwd}
+                selectedRepoId={repoId}
+                // 도크 목록의 거름 줄 — 앱의 repo 거름은 하나라 사이드바 선택을 푼다 (dock-repo-sections FR-8·11)
+                onClearRepoFilter={() => setRepoId(null)}
+                focusConversationId={focusConversationId}
+                // 일회성 지시다 — Dock이 열고 나면 치운다. 남아 있으면 설정에 갔다 오는 것만으로
+                // (Dock 재마운트) 그 대화가 되살아난다 (docs/sdlc/conversation-fixes/ spec FR-22).
+                onFocusConsumed={() => { setFocusConversationId(null); setFocusNew(false); setFocusReply(false) }}
+                focusReply={focusReply}
+                // 담은 맥락은 그 턴에만 적용된다. 다음 실행은 빈 상태에서 시작한다. 할당 예정도 첫 턴에 할당이 됐다.
+                onRunStarted={() => { setChips([]); setDraftPrompt(''); setDraftCwd(null); setDraftIssue(null) }}
+                draftIssue={draftIssue}
+                onClearDraftIssue={() => setDraftIssue(null)}
+                focusNew={focusNew}
+                // 헤더의 `할당된 이슈 열기` — 토글(openIn)이 아니라 연다. 이미 열려 있어도 닫지 않는다(FR-21).
+                onOpenIssue={(issueId) => void showIssue(issueId)}
+              />
+            </CodePaneSlotContext.Provider>
+          )}
+        </main>
+        {rightBarShown && (
+          <RightBar
+            bar={rightBar}
+            counts={counts}
+            stuck={stuck}
+            toolSlotRef={setToolSlot}
+            panels={{
+              issue: (
                 <IssuePanel
                   workspaceId={workspaceId}
                   repoId={repoId}
                   repos={repos}
                   context={contextPicker}
                   conversations={issueConversations}
-                  mode={panelModeOf('issue')}
-                  openId={openItem?.panel === 'issue' ? openItem.id : null}
+                  tab={panelTab('issue')}
+                  openId={openItems.issue}
                   onOpen={(id) => openIn('issue', id)}
                   focusAdd={addFocus === 'issue'}
                   onFocusAddConsumed={() => setAddFocus(null)}
                   startTriage={triageStart}
                   onStartTriageConsumed={() => setTriageStart(false)}
                 />
+              ),
+              memo: (
                 <MemoPanel
                   workspaceId={workspaceId}
                   repoId={repoId}
                   repos={repos}
                   context={contextPicker}
-                  mode={panelModeOf('memo')}
-                  openId={openItem?.panel === 'memo' ? openItem.id : null}
+                  tab={panelTab('memo')}
+                  openId={openItems.memo}
                   onOpen={(id) => openIn('memo', id)}
                   focusAdd={addFocus === 'memo'}
                   onFocusAddConsumed={() => setAddFocus(null)}
                 />
+              ),
+              asset: (
                 <AssetPanel
                   workspaceId={workspaceId}
                   repos={repos}
                   repoId={repoId}
                   context={contextPicker}
-                  mode={panelModeOf('asset')}
-                  openId={openItem?.panel === 'asset' ? openItem.id : null}
+                  tab={panelTab('asset')}
+                  openId={openItems.asset}
                   onOpen={(id) => openIn('asset', id)}
                 />
-              </div>
-              <CodePaneSlotContext.Provider value={codeSlot}>
-                <TitleBarSlotContext.Provider value={titleSlot}>
-                  <Dock
-                    variant={{ kind: 'workspace' }}
-                    runs={runs}
-                    error={runsError}
-                    workspaceId={workspaceId}
-                    workspaces={workspaces}
-                    repos={repos}
-                    reposError={reposError}
-                    queue={queue}
-                    queueError={limitError ?? queueError}
-                    onChangeLimit={changeLimit}
-                    chips={chips}
-                    onRemoveChip={toggleChip}
-                    draftPrompt={draftPrompt}
-                    draftCwd={draftCwd}
-                    selectedRepoId={repoId}
-                    // 도크 목록의 거름 줄 — 앱의 repo 거름은 하나라 사이드바 선택을 푼다 (dock-repo-sections FR-8·11)
-                    onClearRepoFilter={() => setRepoId(null)}
-                    focusConversationId={focusConversationId}
-                    // 일회성 지시다 — Dock이 열고 나면 치운다. 남아 있으면 설정에 갔다 오는 것만으로
-                    // (Dock 재마운트) 그 대화가 되살아난다 (docs/sdlc/conversation-fixes/ spec FR-22).
-                    onFocusConsumed={() => { setFocusConversationId(null); setFocusNew(false); setFocusReply(false) }}
-                    focusReply={focusReply}
-                    // 담은 맥락은 그 턴에만 적용된다. 다음 실행은 빈 상태에서 시작한다. 할당 예정도 첫 턴에 할당이 됐다.
-                    onRunStarted={() => { setChips([]); setDraftPrompt(''); setDraftCwd(null); setDraftIssue(null) }}
-                    draftIssue={draftIssue}
-                    onClearDraftIssue={() => setDraftIssue(null)}
-                    focusNew={focusNew}
-                    // 헤더의 `할당된 이슈 열기` — 토글(openIn)이 아니라 연다. 이미 열려 있어도 닫지 않는다(FR-21).
-                    onOpenIssue={(issueId) => setOpenItem({ panel: 'issue', id: issueId })}
-                    // 상세가 열려 있는 동안 도크는 하한이다 (docs/sdlc/ux-polish/ FR-1)
-                    compact={openItem !== null}
-                    toggleRequest={dockToggle}
-                    onToggleConsumed={() => setDockToggle(false)}
-                  />
-                </TitleBarSlotContext.Provider>
-              </CodePaneSlotContext.Provider>
-            </>
-          )}
-        </main>
-        {/* 코드 칸이 그려질 열 — workspace 화면에서만 있다(도크와 같은 수명). 칸이 닫혀 있으면 비어 있고 CSS가 접는다. */}
-        {view === 'workspace' && workspaceId && <div className="code-column" ref={setCodeSlot} />}
+              )
+            }}
+          />
+        )}
         {/* 저장하지 않은 코드 칸 고침이 있는데 창을 닫을 때 (docs/sdlc/code-editor/ FR-21). 도크 밖에 둔다 — 칸이
             접혀 있거나 인박스·설정에 있어도 보여야 한다. */}
         <CloseConfirm />
