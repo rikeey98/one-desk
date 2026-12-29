@@ -2165,7 +2165,7 @@ describe('@ 파일 참조 (docs/sdlc/input-triggers/)', () => {
       }, { timeout: 15_000 })
       rmSync(ctx.logDir, { recursive: true, force: true })
       // 턴이 끝나도 프로세스는 잠깐 더 산다(stdin이 닫힌 뒤에 끝난다) — 그동안은 여전히 그 디렉토리를 쥐고 있다.
-      // rmSync의 maxRetries는 이벤트 루프를 막아 그 stdin 닫기조차 나가지 못한다 — 루프를 돌려 가며 다시 해 본다
+      // rmSync의 maxRetries로는 안 된다 — Windows의 Node 22는 EBUSY에서 재시도 없이 곧바로 던진다(실측). 루프를 돌려 가며 다시 해 본다
       await vi.waitFor(() => rmSync(dir, { recursive: true, force: true }), { timeout: 15_000, interval: 100 })
     }
     return { ctx, dir, repoId, start, cleanup, listCalls }
@@ -2452,12 +2452,13 @@ describe('정기 실행의 내부 인자 (docs/sdlc/scheduled-runs/ FR-18)', () 
 describe('홈 대화의 실행 규칙 (docs/sdlc/home-conversation/ FR-5·FR-6·FR-7a)', () => {
   let h: ReturnType<typeof setup>
   beforeEach(() => { h = setup({ home: true, mcp: fakeHost().host }) })
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(h.logDir, { recursive: true, force: true })
     // 턴이 끝난 뒤에 프로세스가 내려간다(agent-sessions FR-9) — 그 프로세스의 cwd가 이 폴더라, 내려가기 전에는 Windows가 못 지우게 한다.
     // 다른 describe는 cwd가 저장소 폴더라 걸리지 않는다. 부하가 걸린 전체 실행에서만 빨개졌다(EBUSY)
-    rmSync(h.homeCwd, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 })
-  })
+    // rmSync의 maxRetries로는 안 된다 — Windows의 Node 22는 EBUSY에서 재시도 없이 곧바로 던진다(실측). 루프를 돌려 가며 다시 해 본다
+    await vi.waitFor(() => rmSync(h.homeCwd, { recursive: true, force: true }), { timeout: 15_000, interval: 100 })
+  }, 20_000)
 
   const startHome = (over: Partial<Parameters<typeof h.service.start>[0]> = {}) => h.service.start({
     workspaceId: h.homeId!, agentKind: 'claude-code', cwd: h.homeCwd,
