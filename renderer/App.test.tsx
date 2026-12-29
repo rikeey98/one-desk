@@ -478,7 +478,7 @@ function renderApp(client: OneDeskClient, store: RunEventStore = createRunEventS
 
 /** 사이드바의 인박스 링크. Dock 탭에도 같은 글자가 들어갈 수 있어 <nav>로 스코프한다. */
 function inboxLink(): HTMLElement {
-  return within(screen.getByRole('navigation')).getByRole('button', { name: /인박스/ })
+  return within(screen.getByRole('navigation')).getByRole('button', { name: /^인박스\s*[\d!]*$/ })
 }
 
 async function openInbox(): Promise<void> {
@@ -2320,6 +2320,17 @@ describe('사이드바 최소화 배선', () => {
     await userEvent.click(screen.getByRole('button', { name: '사이드바 복원' }))
     expect(screen.getByRole('navigation')).not.toHaveClass('sidebar-collapsed')
     expect(screen.getByRole('button', { name: 'ws1' })).toBeInTheDocument()
+  })
+
+  it('대화 목록은 사이드바에 서고, 접으면 대화 칸으로 돌아온다 (docs/sdlc/sidebar-conversations/)', async () => {
+    renderApp(makeClient())
+    await selectWorkspace()
+    const newConversation = () => screen.getByRole('button', { name: '새 대화' })
+    expect(screen.getByRole('navigation')).toContainElement(newConversation())
+    expect(screen.getByRole('main')).not.toContainElement(newConversation())
+
+    await userEvent.click(screen.getByRole('button', { name: '사이드바 최소화' }))
+    expect(screen.getByRole('main')).toContainElement(newConversation())
   })
 
   it('접은 상태를 이 장비에 기억한다', async () => {

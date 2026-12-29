@@ -59,6 +59,7 @@ function renderSidebar(over: {
   onSelectReport?: () => void
   onSelectSchedules?: () => void
   collapsed?: boolean
+  conversationSlotRef?: (el: HTMLElement | null) => void
   queue?: QueueSnapshot | null
   agents?: AgentStatuses | null
   activityOpen?: boolean
@@ -85,6 +86,7 @@ function renderSidebar(over: {
         planUsage={over.planUsage ?? null}
         onDeleted={over.onDeleted ?? vi.fn()}
         collapsed={over.collapsed ?? false}
+        conversationSlotRef={over.conversationSlotRef ?? vi.fn()}
         queue={over.queue === undefined ? null : over.queue}
         agents={over.agents === undefined ? null : over.agents}
         activityOpen={over.activityOpen ?? false}
@@ -176,6 +178,7 @@ function renderSidebarRaw(mcpStatus: McpStatus) {
           mcpStatus={status}
           planUsage={null}
           collapsed={false}
+          conversationSlotRef={vi.fn()}
           queue={null}
           agents={null}
           activityOpen={false}
@@ -492,5 +495,32 @@ describe('홈 진입점 (docs/sdlc/home/ FR-12·FR-16·FR-17)', () => {
     renderSidebar({ focusWorkspaceAdd: true, onFocusWorkspaceAddConsumed: consumed })
     await waitFor(() => expect(screen.getByPlaceholderText('새 workspace 이름…')).toHaveFocus())
     expect(consumed).toHaveBeenCalled()
+  })
+})
+
+describe('대화 목록의 자리 (docs/sdlc/sidebar-conversations/ FR-1·2·4)', () => {
+  const one = [makeWorkspace('개인', 'w1')]
+  const slotOf = (over: Parameters<typeof renderSidebar>[0]) => {
+    const ref = vi.fn()
+    renderSidebar({ workspaces: one, selectedId: 'w1', view: 'workspace', conversationSlotRef: ref, ...over })
+    return ref.mock.calls.at(-1)?.[0] as HTMLElement | undefined
+  }
+
+  it('워크스페이스 카드 바로 아래, 설정 위에 선다', () => {
+    const slot = slotOf({})!
+    const block = screen.getByText('워크스페이스').parentElement!
+    expect(block).toHaveClass('ws-block')
+    expect(within(block).getByRole('button', { name: '개인' })).toBeInTheDocument()
+    expect(within(block).getByPlaceholderText('새 workspace 이름…')).toBeInTheDocument()
+    expect(block.nextElementSibling).toBe(slot)
+    expect(slot.nextElementSibling).toBe(screen.getByRole('button', { name: '설정' }))
+  })
+
+  it.each([
+    ['접혀 있으면', { collapsed: true }],
+    ['인박스에서는', { view: 'inbox' as const }],
+    ['고른 워크스페이스가 없으면', { selectedId: null }]
+  ])('%s 없다', (_name, over) => {
+    expect(slotOf(over)).toBeUndefined()
   })
 })

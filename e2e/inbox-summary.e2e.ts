@@ -29,7 +29,7 @@ describe('인박스 요약', () => {
       await page.getByRole('button', { name: '실행', exact: true }).click()
       await waitConvStatus(page, '만료 검사를 고쳐줘', 'succeeded')
     }
-    const openInbox = () => app.page.getByRole('navigation').getByRole('button', { name: /인박스/ }).click()
+    const openInbox = () => app.page.getByRole('navigation').getByRole('button', { name: /^인박스\s*[\d!]*$/ }).click()
     const shot = async (name: string) => {
       if (!OUT) return
       for (const colorScheme of ['light', 'dark'] as const) {
@@ -106,7 +106,7 @@ describe('인박스 요약', () => {
     await page.getByPlaceholder(/무엇을 시킬지/).fill('요약이 실패할 대화')
     await page.getByRole('button', { name: '실행', exact: true }).click()
     await waitConvStatus(page, '요약이 실패할 대화', 'succeeded')
-    await page.getByRole('navigation').getByRole('button', { name: /인박스/ }).click()
+    await page.getByRole('navigation').getByRole('button', { name: /^인박스\s*[\d!]*$/ }).click()
     await page.getByRole('button', { name: 'AI 요약', exact: true }).click()
     await page.getByRole('button', { name: '요약하기' }).click()
     await page.getByText('요약하지 못했습니다: Not logged in · Please run /login').waitFor({ state: 'visible' })

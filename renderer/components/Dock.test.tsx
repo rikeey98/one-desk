@@ -117,7 +117,7 @@ function makeClient(
   } as unknown as OneDeskClient
 }
 
-const WORKSPACE: DockVariant = { kind: 'workspace', pane: null, onOpenPane: () => {}, onReveal: () => {} }
+const WORKSPACE: DockVariant = { kind: 'workspace', pane: null, onOpenPane: () => {}, onReveal: () => {}, listSlot: null }
 
 function renderDock(
   runs: Run[],
@@ -1577,7 +1577,7 @@ describe('코드 칸 (docs/sdlc/code-editor/ FR-1~FR-7·FR-23)', () => {
           queue={null} queueError={null} onChangeLimit={vi.fn()} chips={[]} onRemoveChip={vi.fn()}
           onRunStarted={vi.fn()} draftPrompt="" draftCwd={null} selectedRepoId={null} onClearRepoFilter={vi.fn()}
           focusConversationId={null} onFocusConsumed={vi.fn()} focusReply={false}
-          variant={{ kind: 'workspace', pane, onOpenPane: setPane, onReveal }}
+          variant={{ kind: 'workspace', pane, onOpenPane: setPane, onReveal, listSlot: null }}
         />
       </>
     )
@@ -1943,5 +1943,60 @@ describe('홈 도크 (docs/sdlc/home-conversation/ FR-12·FR-13a, plan §0-11)',
     await userEvent.click(screen.getByRole('button', { name: '대화 메뉴' }))
     expect(screen.getByRole('menuitem', { name: '이름 바꾸기' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: '이슈 할당' })).not.toBeInTheDocument()
+  })
+})
+
+describe('사이드바로 옮긴 대화 목록 (docs/sdlc/sidebar-conversations/)', () => {
+  function Host({ inSidebar, runs, onReveal }: { inSidebar: boolean; runs: Run[]; onReveal: () => void }) {
+    const [slot, setSlot] = useState<HTMLElement | null>(null)
+    return (
+      <>
+        {inSidebar && <div data-testid="slot" ref={setSlot} />}
+        <Dock
+          runs={runs} error={null} workspaceId="w1" workspaces={workspaces} repos={repos} reposError={null}
+          queue={null} queueError={null} onChangeLimit={vi.fn()} chips={[]} onRemoveChip={vi.fn()} onRunStarted={vi.fn()}
+          draftPrompt="" draftCwd={null} selectedRepoId={null} onClearRepoFilter={vi.fn()}
+          focusConversationId={null} onFocusConsumed={vi.fn()} focusReply={false}
+          variant={{ kind: 'workspace', pane: null, onOpenPane: vi.fn(), onReveal, listSlot: slot }}
+        />
+      </>
+    )
+  }
+  const ui = (inSidebar: boolean, runs: Run[], onReveal: () => void = vi.fn(), client = makeClient()) => (
+    <ClientProvider client={client}>
+      <RunEventProvider store={events}>
+        <DraftProvider store={drafts}><Host inSidebar={inSidebar} runs={runs} onReveal={onReveal} /></DraftProvider>
+      </RunEventProvider>
+    </ClientProvider>
+  )
+  const events = createRunEventStore()
+  const drafts = createDraftStore()
+  const two = [
+    makeRun({ id: 'open', rootRunId: 'open', title: '도는 이야기' }),
+    makeRun({ id: 'done', rootRunId: 'done', title: '끝낸 이야기', closedAt: 5 })
+  ]
+
+  it('자리가 있으면 새 대화 · 목록 · 끝낸 대화가 전부 그 자리에 서고, 누르면 대화 칸이 그 대화를 연다', async () => {
+    const onReveal = vi.fn()
+    const { container } = render(ui(true, two, onReveal))
+    const slot = within(screen.getByTestId('slot'))
+    expect(slot.getByRole('button', { name: '새 대화' })).toBeInTheDocument()
+    expect(slot.getByRole('button', { name: /끝낸 대화/ })).toBeInTheDocument()
+    expect(container.querySelector('.dock .dock-side')).toBeNull()
+
+    await userEvent.click(slot.getByText('도는 이야기', { selector: '.dock-conv-title' }))
+    expect(onReveal).toHaveBeenCalled()
+    expect(container.querySelector('.dock .turn-user')).not.toBeNull()
+  })
+
+  it('사이드바를 접어 자리가 없어지면 목록이 대화 칸으로 돌아오고, 보던 대화는 그대로다 (FR-4)', async () => {
+    const client = makeClient()
+    const { container, rerender } = render(ui(true, two, vi.fn(), client))
+    await userEvent.click(screen.getByText('도는 이야기', { selector: '.dock-conv-title' }))
+    rerender(ui(false, two, vi.fn(), client))
+    const side = container.querySelector('.dock .dock-side')
+    expect(side).not.toBeNull()
+    expect(side!.querySelector('.dock-conv-selected')).toHaveTextContent('도는 이야기')
+    expect(container.querySelector('.dock .turn-user')).not.toBeNull()
   })
 })

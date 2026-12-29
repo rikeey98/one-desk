@@ -37,6 +37,11 @@ export type DockVariant =
     onOpenPane: (kind: PaneKind) => void
     /** 대화가 보여야 한다 — 좁은 창에서 대화를 덮은 칸을 닫는다 (FR-22) */
     onReveal: () => void
+    /**
+     * 대화 목록을 그릴 자리 — 사이드바의 워크스페이스 아래다 (docs/sdlc/sidebar-conversations/ FR-2·6). null이면(사이드바가 접혔다)
+     * 대화 칸의 왼쪽 열에 그린다. **필수다** — 선택이면 App의 한 줄을 지워도 조용히 컴파일되고 목록이 옛 자리로 돌아간다.
+     */
+    listSlot: HTMLElement | null
   }
   | { kind: 'home'; cwd: string; open: boolean; onOpenChange: (open: boolean) => void }
 
@@ -107,6 +112,7 @@ export function Dock({
   const variantRef = useRef(variant)
   variantRef.current = variant
   const homeCwd = variant.kind === 'home' ? variant.cwd : null
+  const listSlot = variant.kind === 'workspace' ? variant.listSlot : null
   const paneKind = variant.kind === 'workspace' ? variant.pane : null
   // 새 대화 칸의 작업 디렉토리 — 입력부가 알린다(FR-6). 이어 가는 대화는 뿌리 cwd를 쓴다
   const [newCwd, setNewCwd] = useState('')
@@ -403,34 +409,37 @@ export function Dock({
     }
     : null), [targetRepo, inWorktree])
   const slots = <SlotIndicator snapshot={queue} onChangeLimit={onChangeLimit} />
+  const list = (
+    <ConversationList
+      open={visibleOpen}
+      closed={visibleClosed}
+      sections={sections}
+      collapsedSections={collapsedSections}
+      onToggleSection={toggleSection}
+      filterRepo={filterRepo}
+      onClearFilter={onClearRepoFilter}
+      selectedId={selected?.id ?? null}
+      isNew={view === 'new'}
+      repos={repos}
+      repoNames={variant.kind === 'workspace'}
+      showClosed={showClosed}
+      renamingId={renaming?.where === 'list' ? renaming.id : null}
+      expandedIssues={expandedIssues}
+      onToggleIssue={toggleIssue}
+      onPickNew={() => { setView('new'); setPickedId(null); reveal() }}
+      onPick={pick}
+      onRename={(conv, title) => void renameConversation(conv, title)}
+      onClose={(conv) => void closeConversation(conv)}
+      onToggleClosed={() => setShowClosed(!showClosed)}
+      onStartRename={(id) => setRenaming({ id, where: 'list' })}
+      onCancelRename={() => setRenaming(null)}
+    />
+  )
   const body = (
     <div className="dock-body">
       {shown && <div role="alert" className="form-error">{shown}</div>}
       <div className="dock-split">
-        <ConversationList
-          open={visibleOpen}
-          closed={visibleClosed}
-          sections={sections}
-          collapsedSections={collapsedSections}
-          onToggleSection={toggleSection}
-          filterRepo={filterRepo}
-          onClearFilter={onClearRepoFilter}
-          selectedId={selected?.id ?? null}
-          isNew={view === 'new'}
-          repos={repos}
-          repoNames={variant.kind === 'workspace'}
-          showClosed={showClosed}
-          renamingId={renaming?.where === 'list' ? renaming.id : null}
-          expandedIssues={expandedIssues}
-          onToggleIssue={toggleIssue}
-          onPickNew={() => { setView('new'); setPickedId(null); reveal() }}
-          onPick={pick}
-          onRename={(conv, title) => void renameConversation(conv, title)}
-          onClose={(conv) => void closeConversation(conv)}
-          onToggleClosed={() => setShowClosed(!showClosed)}
-          onStartRename={(id) => setRenaming({ id, where: 'list' })}
-          onCancelRename={() => setRenaming(null)}
-        />
+        {listSlot ? createPortal(list, listSlot) : list}
         {/* key로 대화가 바뀔 때마다 언마운트→재마운트시킨다. key가 없으면 목록에서
             다른 대화를 골라도 RunPanel 인스턴스가 그대로 남아 입력 중이던
             프롬프트·모델이 다른 대화로 따라간다 — 예전에는 로그 뷰로 가면 RunPanel

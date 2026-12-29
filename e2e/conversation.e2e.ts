@@ -222,7 +222,7 @@ describe('대화', () => {
     // 인박스에는 대화가 한 줄이다 — 여기서부터만 화면을 벗어난다. 위 1~5번은
     // 인박스로 갔다 오지 않고 확인했다: 다른 화면에 갔다 오면 도크가 재마운트돼
     // 구독이 죽어 있어도 통과해 버린다(mcp.e2e.ts와 같은 이유).
-    const inboxLink = page.getByRole('navigation').getByRole('button', { name: /인박스/ })
+    const inboxLink = page.getByRole('navigation').getByRole('button', { name: /^인박스\s*[\d!]*$/ })
     await inboxLink.click()
     // 3턴이 아직 끝나지 않았을 수 있다 — 마지막 턴이 succeeded 등 종결 상태가 될
     // 때까지는 인박스 조회(core의 inbox())가 이 대화를 돌려주지 않는다. onInboxUpdate

@@ -169,7 +169,7 @@ describe('코드 칸 — 터미널', () => {
     const shellName = selectedTab(page)
     await expect.poll(() => shellName.textContent(), { timeout: 20_000 }).toMatch(/pwsh|powershell|sh/)
 
-    await page.getByRole('navigation').getByRole('button', { name: /설정/ }).click()
+    await page.getByRole('navigation').getByRole('button', { name: /^설정/ }).click()
     await page.getByRole('tab', { name: '앱' }).click()
     const target = WIN ? join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'cmd.exe') : '/bin/sh'
     // 설정을 읽어 오기 전에 치면 읽은 값이 덮어 저장이 잠긴 채다(전체 e2e에서 한 번 깨졌다) — placeholder가 기본값을 말할 때까지
@@ -248,7 +248,7 @@ describe('코드 칸 — 터미널 탭 (docs/sdlc/terminal-tabs/)', () => {
     await waitForText(page, `PID=${pidB}`)
 
     // 인박스에 다녀오면 칸이 다시 붙는다 — 그 repo에서 마지막으로 본 탭(B)이다 (FR-6)
-    await page.getByRole('navigation').getByRole('button', { name: /인박스/ }).click()
+    await page.getByRole('navigation').getByRole('button', { name: /^인박스\s*[\d!]*$/ }).click()
     await expect.poll(() => terminalPane(page).count()).toBe(0)
     await page.getByRole('button', { name: 'term-ws', exact: true }).click()
     await terminalPane(page).locator('.xterm-rows').waitFor({ timeout: 20_000 })

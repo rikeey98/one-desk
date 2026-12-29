@@ -96,7 +96,7 @@ describe('홈 대화', () => {
       expect(await page.locator('.ws-row').count()).toBe(2)
 
       // 인박스에 홈으로 뜨고, 대화 열기가 홈 화면의 도크로 연다
-      await page.getByRole('button', { name: /^인박스/ }).click()
+      await page.getByRole('button', { name: /^인박스\s*[\d!]*$/ }).click()
       const item = page.locator('.inbox-item').filter({ hasText: '내가 뭐 하고 있었지' })
       await item.waitFor({ state: 'visible', timeout: 10_000 })
       expect(await item.locator('.inbox-ws').innerText()).toBe('홈')

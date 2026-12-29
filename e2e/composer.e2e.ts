@@ -88,7 +88,7 @@ describe('입력부와 도크', () => {
 
     // 4. 인박스에 다녀온다 — App은 workspace 화면일 때만 도크를 그리므로 도크가 통째로
     //    언마운트된다. 초안이 도크·입력부의 state였다면 여기서 사라진다.
-    await page.getByRole('navigation').getByRole('button', { name: /인박스/ }).click()
+    await page.getByRole('navigation').getByRole('button', { name: /^인박스\s*[\d!]*$/ }).click()
     await prompt.waitFor({ state: 'detached', timeout: 5_000 })
     await page.getByRole('button', { name: 'cmp-ws', exact: true }).click()
     await convRow(page, '멈출 지시').click()
@@ -102,7 +102,8 @@ describe('입력부와 도크', () => {
 
     await send(page, '첫 지시')
     await waitConvStatus(page, '첫 지시', 'succeeded')
-    await send(page, '둘째 지시')
+    // 여러 줄이다 — 낮은 창에서 대화록이 넘쳐야 한다. 목록이 사이드바로 옮겨 가 대화 열이 넓어진 뒤로 두 줄짜리 두 턴은 넘치지 않는다
+    await send(page, ['둘째 지시', '1', '2', '3', '4', '5', '6'].join('\n'))
     await waitConvStatus(page, '첫 지시', 'succeeded')
     await page.locator('.turn').filter({ hasText: '둘째 지시' }).locator('.status-succeeded')
       .waitFor({ state: 'visible', timeout: 20_000 })

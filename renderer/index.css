@@ -177,6 +177,25 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .sidebar-collapsed .mcp-status { margin-top: 6px; justify-content: center; padding: 10px 0 0; cursor: help; }
 .sidebar-label { font-size: .6875rem; letter-spacing: .07em; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin: 10px 0 6px; }
 .sidebar ul { list-style: none; margin: 0; padding: 0; }
+/* 워크스페이스 카드 (docs/sdlc/sidebar-conversations/ FR-1) — 목록만 스크롤하고 이름표와 추가 칸은 남는다. 아래에 대화 목록이 서면
+   높이의 절반 가까이까지만 쓴다. */
+.ws-block { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 132px; margin-top: 10px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); box-shadow: var(--shadow-panel); }
+.ws-block:has(+ .sidebar-conversations) { max-height: 45%; }
+.ws-block > .sidebar-label { margin: 0 2px 6px; }
+.ws-block > .add-form { flex: 0 0 auto; margin-bottom: 6px; }
+.ws-block > ul { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.ws-block .repo-list { max-height: none; overflow-y: visible; }
+/* 카드 아래의 대화 목록 — 남는 높이를 쓰고 따로 스크롤한다 (FR-3). 내용은 도크가 그린다 */
+.sidebar-conversations { flex: 1 1 0; min-height: 120px; display: flex; margin-top: 10px; }
+.sidebar-conversations .dock-side { flex: 1 1 auto; border-right: 0; padding: 2px; }
+/* 위로 3px은 안쪽 여백 사이로 지나가는 줄을 가린다(캡처) */
+.sidebar-conversations .dock-new { box-shadow: 0 6px 0 var(--bg-canvas), 0 -3px 0 var(--bg-canvas); }
+.sidebar-conversations .dock-new-selected { box-shadow: 0 0 0 2px var(--accent-border), 0 6px 0 var(--bg-canvas), 0 -3px 0 var(--bg-canvas); }
+/* 설정과 에이전트 줄은 바닥에 붙는다 — 둘 다 auto면 남는 높이를 나눠 가져 설정이 가운데에 뜬다 */
+.sidebar > .settings-link { margin-top: auto; }
+.sidebar > .mcp-status { margin-top: 6px; }
+/* 칸이 겹쳐 스크롤하므로 막대를 얇게 — 낮은 창에서 굵은 막대 셋이 나란히 섰다(캡처) */
+.sidebar, .ws-block > ul, .sidebar-conversations .dock-side { scrollbar-width: thin; }
 .ws { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 6px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: .8125rem; transition: background .12s; }
 .ws:hover { background: var(--bg-hover); }
 .ws-selected { background: var(--accent-bg); color: var(--accent-text); font-weight: 600; }
@@ -406,7 +425,7 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .dock-conv-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .dock-conv { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; font: inherit; font-size: .6875rem; padding: 4px 7px; text-align: left; }
 .dock-conv:hover { background: var(--bg-hover); }
-.dock-conv-selected { border-color: var(--accent-border); background: var(--accent-bg); font-weight: 600; }
+.dock-conv-selected, .dock-conv-selected:hover { border-color: var(--accent-border); background: var(--accent-bg); font-weight: 600; }
 .dock-conv-top { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
 /* 대화 목록의 상태는 **점 하나**다. 위 .status의 "색만으로 가르지 않는다"를 뒤집는 것이
    아니다 — role="img"+aria-label+title로 이름이 남고, 글자로 된 상태 칩은 대화록의

@@ -165,7 +165,7 @@ describe('코드 칸 (docs/sdlc/code-editor/)', () => {
     await pane(page).getByRole('img', { name: '저장하지 않음' }).waitFor()
 
     // 인박스 왕복 — 도크가 다시 마운트돼도 칸이 열려 있고 고친 것이 남는다
-    await page.getByRole('navigation').getByRole('button', { name: /인박스/ }).click()
+    await page.getByRole('navigation').getByRole('button', { name: /^인박스\s*[\d!]*$/ }).click()
     await page.getByRole('button', { name: 'close-ws', exact: true }).click()
     await pane(page).getByRole('img', { name: '저장하지 않음' }).waitFor({ timeout: 10_000 })
     expect(await editorText(page)).toContain('// 닫기 전에 고침')

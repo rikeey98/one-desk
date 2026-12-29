@@ -12,7 +12,7 @@ import type { AgentStatuses, InboxCounts, McpStatus, PlanUsage, QueueSnapshot, W
  * 자기 인스턴스를 따로 가지면 다른 인스턴스(App→InboxPanel 등)가 새 workspace를
  * 모르게 된다(App.tsx의 주석 참고). */
 export function Sidebar({
-  workspaces, loading, error, refresh, selectedId, onSelect, view, onSelectHome, homeCount, onSelectInbox, onSelectReport, onSelectSchedules, onSelectSettings, counts, countsError, mcpStatus, planUsage, onDeleted, repoTree,
+  workspaces, loading, error, refresh, selectedId, onSelect, view, onSelectHome, homeCount, onSelectInbox, onSelectReport, onSelectSchedules, onSelectSettings, counts, countsError, mcpStatus, planUsage, onDeleted, repoTree, conversationSlotRef,
   queue, agents, activityOpen, onToggleActivity, collapsed, focusWorkspaceAdd, onFocusWorkspaceAddConsumed
 }: {
   workspaces: Workspace[]
@@ -22,6 +22,11 @@ export function Sidebar({
   /** 고른 workspace 아래에 들여쓰기로 붙는 repo 목록(App이 RepoStrip을 넘긴다).
    *  본문 상단에 있던 것을 여기로 옮겼다 — 세 패널이 그만큼 높아진다. */
   repoTree?: ReactNode
+  /**
+   * 워크스페이스 카드 아래의 대화 목록 자리 — 내용은 도크가 포털로 그린다 (docs/sdlc/sidebar-conversations/ FR-6). 워크스페이스 화면에서,
+   * 접히지 않았을 때만 선다. **필수다** — 선택이면 App의 한 줄을 지워도 조용히 컴파일되고 목록이 옛 자리로 돌아간다
+   */
+  conversationSlotRef: (el: HTMLElement | null) => void
   loading: boolean
   error: string | null
   refresh: () => Promise<void>
@@ -169,6 +174,7 @@ export function Sidebar({
         </ul>
       )}
       {!collapsed && <>
+      <div className="ws-block">
       <div className="sidebar-label">워크스페이스</div>
       <AddForm placeholder="새 workspace 이름…" onSubmit={addWorkspace} focusRequested={focusWorkspaceAdd} onFocusConsumed={onFocusWorkspaceAddConsumed} />
       {error && <div role="alert" className="form-error">{error}</div>}
@@ -237,6 +243,8 @@ export function Sidebar({
           </li>
         ))}
       </ul>
+      </div>
+      {view === 'workspace' && selectedId !== null && <div className="sidebar-conversations" ref={conversationSlotRef} />}
       </>}
 
       <button

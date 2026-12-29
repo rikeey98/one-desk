@@ -174,6 +174,8 @@ export default function App() {
   // 터미널 · 폴더 · 그림판이 그려질 자리. 내용은 도크가 포털로 그린다(대상 repo를 아는 것이 도크다). ref 콜백으로 받아야 자리가 생기고
   // 없어질 때 도크가 다시 그려진다.
   const [toolSlot, setToolSlot] = useState<HTMLElement | null>(null)
+  // 사이드바의 대화 목록 자리 — 도크가 포털로 그린다. 사이드바가 접혀 있으면 없다 (docs/sdlc/sidebar-conversations/ FR-4·6)
+  const [listSlot, setListSlot] = useState<HTMLElement | null>(null)
   // 사이드바를 아이콘 줄로 접었는가 — 토글이 제목 줄에 있어 여기서 쥔다. 좁은 창에서는 저절로 접힌다
   const sidebar = useSidebarCollapse()
 
@@ -619,6 +621,7 @@ export default function App() {
           onToggleActivity={() => setActivityOpen((open) => !open)}
           onDeleted={forgetWorkspace}
           collapsed={sidebar.collapsed}
+          conversationSlotRef={setListSlot}
           // repo 목록은 사이드바의 고른 workspace 아래에 붙는다 (2026-09-22). 본문 상단에
           // 있던 것을 옮겼다 — 같은 useRepos 인스턴스를 RunPanel과 나눠 쓰는 것은 그대로다.
           repoTree={workspaceId ? (
@@ -767,7 +770,8 @@ export default function App() {
                   kind: 'workspace',
                   pane: rightBar.open && !isItemTab(rightBar.tab) ? rightBar.tab : null,
                   onOpenPane: rightBar.show,
-                  onReveal: rightBar.uncover
+                  onReveal: rightBar.uncover,
+                  listSlot
                 }}
                 runs={runs}
                 error={runsError}
