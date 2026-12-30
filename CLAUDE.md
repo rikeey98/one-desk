@@ -330,13 +330,20 @@ repo는 **뿌리 턴의 `cwd`**와 경로가 같은 등록 repo(`repoOfConversat
 바꿨다). **지금은 버튼이 아니라 오른쪽 칸의 탭 `폴더`다**(right-tabs — 열림과 종류는 App의 `useRightBar`가 쥔다). 칸의 내용은 `Dock`이 그려 App이 내린 자리에 **포털로** 보낸다
 (`CodePaneSlotContext`). 자리가 없으면 서지 않으므로 인박스·설정에서는 도크와 함께 없다. 대상
 repo는 이어 가는 대화면 뿌리 cwd(`repoOfConversation`), 새 대화면 입력부의 작업 디렉토리 알약이다(RunPanel의 필수 prop
-`onCwdChange`가 올린다). **앱이 repo 파일을 쓰는 첫 통로다** — 읽기·쓰기 모두 `@` 피커와 같은 `git ls-files -co --exclude-standard`
-목록 안의 파일만 받는다(저장은 캐시가 아닌 새 목록 — `.git/hooks`·무시된 파일을 쓰는 길이 없다). 그래서 **git이 아닌 repo에서는
-칸이 아무것도 못 한다**(spec §4의 1, 사용자 승인). 저장은 명시적(Ctrl+S)이고 연 때의 디스크 해시와 지금이 같을 때만 쓴다 —
+`onCwdChange`가 올린다). **앱이 repo 파일을 쓰는 첫 통로다** — 저장은 `@` 피커와 같은 `git ls-files -co --exclude-standard`
+목록 안의 파일만 받는다(캐시가 아닌 새 목록 — `.git/hooks`·무시된 파일을 쓰는 길이 없다). **보는 것은 더 넓다**(아래 folder-view 절). 저장은 명시적(Ctrl+S)이고 연 때의 디스크 해시와 지금이 같을 때만 쓴다 —
 다르면 충돌 배너다. 줄바꿈·BOM은 core가 디스크 파일의 것으로 되살린다(렌더러는 `\n` 텍스트만 다룬다), 섞인 줄바꿈 파일은 읽기
 전용이다. 고친 글은 `main.tsx`의 버퍼 스토어가 쥐어 칸을 닫거나 인박스에 다녀와도 남고, 저장하지 않은 채 앱 창을 닫으면 앱 안의
 확인(`CloseConfirm` — 앱에서 하나뿐인 모달)이 묻는다. 칸이 보이는 동안 2초마다 디스크를 확인해 고친 것이 없으면 따라간다.
 대화록 편집 줄의 `코드 칸에서 열기`가 그 파일을 그 편집 줄로 연다. `e2e/code-pane.e2e.ts`가 디스크 바이트(CRLF·BOM)까지 본다.
+
+**폴더 칸은 git이 아닌 폴더와 무시된 파일도 읽기 전용으로 보인다** (`docs/sdlc/folder-view/`, 2026-12-29 — code-editor spec §4의 1·3을 뒤집었다). 마이그레이션 · IPC
+채널 없음. 목록이 둘이다: **git 목록**(`core/files/list.ts`의 `listRepoFiles`)은 `@` 피커 · 멘션 해석 · **저장**이, **칸 목록**(`core/files/pane.ts`의 `listPaneFiles`)은 트리 · 찾기 · 열기가
+본다. 칸 목록은 git 목록에 무시된 파일을 더한 것이고, git 목록을 못 얻으면 `core/files/walk.ts`가 폴더를 훑은 것이다. **둘을 합치지 말 것** — 멘션이 칸 목록을 보면 `@.env`의
+내용이 모델로 가고, 저장이 보면 git이 모르는 파일을 덮어쓴다. 같은 IPC(`files.search`)를 나눠 쓰므로 필수 인자 `scope`가 가르고 core는 `'pane'`일 때만 넓은 목록을 준다. 고칠 수
+없는 이유는 불리언이 아니라 글이다(`FileOpenResult.readOnly` → `CodeBuffer.readOnly`) — 버퍼 스토어가 섞인 줄바꿈의 이유와 한 칸에 담는다. 읽기 전용 버퍼는 다시 고르거나
+새로고침하면 다시 읽는다(`git init` 뒤에 굳지 않게). 훑기는 링크를 따라가지 않고 `node_modules` 같은 폴더를 건너뛴다. `core/files/pane.test.ts`가 진짜 git과 junction으로,
+`e2e/folder-view.e2e.ts`가 앱으로 본다.
 
 **코드 칸의 둘째 — 터미널** (`docs/sdlc/code-editor/terminal-spec.md`·`terminal-plan.md`). 마이그레이션 없음. 오른쪽 칸의 탭
 `터미널`이 같은 칸을 그 대화 repo의 셸로 바꾼다(칸은 한 번에 한 종류 — `PaneKind = 'files' | 'terminal'`). **셸은 탭마다 하나이고
@@ -1651,6 +1658,7 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/ux-polish/` | UI/UX 분석이 꼽은 여덟 가지 — intent·spec·plan. 상세가 열리면 도크가 하한(FR-1), 빈 상태 하나·리포트의 가까운 preset 제안(FR-2), 한국어 표와 `열림` 배지 생략(FR-3), 전역 단축키 표와 일회성 prop 배선(FR-8·9), 뒤집은 결정(intent), App 배선 변이 표(plan). 시안 비교 https://claude.ai/artifact/VQBSR9ruuhjttD6P9Choqn |
 | `docs/sdlc/home/` | 앱을 열면 "오늘 할 일"이 보이는 홈 — intent·spec·plan. 미해결 질문의 답(spec §0), 할 일 넷과 배지(FR-3·4), core 한 자리와 MCP 제외(FR-1), 렌더러가 넘기는 오늘의 경계(FR-5), 새 대화 카드를 App이 직접 보내던 이유(FR-11·plan 개정 1 — 2026-11-03에 카드를 걷었다), 준비 단계와 CLI 칸(FR-14~16·plan 개정 8), 이름 충돌(NFR-3), 코드를 보고 spec을 고친 여덟(plan §0), 변이 표와 완료 증명(plan). 시안 https://claude.ai/artifact/ST6FQPHU8XPSKXTREZHPVN 셋째 줄 |
 | `docs/sdlc/agent-proposals/` | agent가 알아채 제안하고 사람은 한 번 누른다 — intent·spec·plan(첫째 사이클: 대화의 이슈화). 세 데이터 모양 비교(spec §2-1), 읽기 전용의 새 정의(FR-13), 안내의 조건(FR-15)과 문구(FR-16), 받기 트랜잭션(FR-17·18), 배너(FR-21~23), 사용자가 뒤집을 수 있는 결정(§8). plan에 0단계 실측(중첩 트랜잭션·OpenCode MCP 권한)·변이 표·진짜 claude 측정 |
+| `docs/sdlc/folder-view/` | 폴더 칸이 git이 아닌 폴더와 무시된 파일도 읽기 전용으로 — spec. 숨겨서 얻는 것이 적었던 이유(§1), 저장과 `@`는 git 목록 그대로인 이유(FR-3·5), 건너뛰는 폴더(FR-6), 상한(FR-8), 뒤집은 결정(§3) |
 | `docs/sdlc/drawings/` | repo마다 Excalidraw 그림 — intent·spec·plan. tldraw를 뺀 근거(intent), 패키지를 풀어 읽은 실측(spec §0 — 합치기·직렬화·글꼴·한글), 데이터 모양과 묘비(§2), 낙관적 잠금 저장(FR-1·2), 그림 하나 = 창 하나(FR-8~10), 동기화 규칙 일곱(FR-21), 끄는 것과 막는 길(FR-25~28), 글꼴과 원격 대체 원본 걷기(FR-29·30), 뒤집을 수 있는 결정(§12). plan에 0단계 실측(Electron 하네스)·변이 표·완료 증명 |
 | `docs/sdlc/agent-status/` | 사이드바 하단의 에이전트 현황 — spec. 하단 줄의 이름과 글자 규칙(FR-1·2), 패널의 넷(FR-3~5), 설정 파일을 (종류, repo id)로만 여는 이유(FR-7), 뒤집을 수 있는 결정(§4) |
 | `docs/sdlc/scheduled-runs/` | 정기 실행 — intent·spec·plan. 대화를 어디에 매다는지 비교(spec §2-1 — run 컬럼이 아니라 실행 기록 테이블), anchor 하나로 정시·놓침·절전을 한 판정에(FR-10~12), start 전에 anchor를 쓰는 이유(FR-12), 겹침·답 기다림 건너뛰기(FR-15), 한 run은 한 번 세기(FR-20 개정), 이슈화 안내를 빼는 이유(FR-22), 뒤집을 수 있는 결정 아홉(§8). plan에 croner 실측·변이 표·완료 증명 |

@@ -2,13 +2,13 @@ import { describe, it, expect, vi } from 'vitest'
 import { createCodeBufferStore } from './codeBuffers'
 
 const REF = { workspaceId: 'w1', repoId: 'r1', path: 'src/a.ts' }
-const OPENED = { text: 'a\n', hash: 'h1', eol: 'lf' as const, bom: false }
+const OPENED = { text: 'a\n', hash: 'h1', eol: 'lf' as const, bom: false, readOnly: null }
 
 describe('codeBuffers (docs/sdlc/code-editor/ FR-20)', () => {
   it('연 버퍼는 고치기 전에는 깨끗하고, 고치면 고친 것 목록에 든다', () => {
     const store = createCodeBufferStore()
     store.load(REF, OPENED)
-    expect(store.get(REF)).toMatchObject({ text: 'a\n', baseText: 'a\n', baseHash: 'h1', dirty: false, readOnly: false })
+    expect(store.get(REF)).toMatchObject({ text: 'a\n', baseText: 'a\n', baseHash: 'h1', dirty: false, readOnly: null })
     expect(store.dirty()).toEqual([])
 
     store.edit(REF, 'b\n')
@@ -42,7 +42,7 @@ describe('codeBuffers (docs/sdlc/code-editor/ FR-20)', () => {
     const store = createCodeBufferStore()
     store.load(REF, { ...OPENED, eol: 'mixed' })
     store.edit(REF, 'x')
-    expect(store.get(REF)).toMatchObject({ readOnly: true, text: 'a\n', dirty: false })
+    expect(store.get(REF)).toMatchObject({ readOnly: '줄바꿈이 섞여 있어 고칠 수 없습니다', text: 'a\n', dirty: false })
   })
 
   it('디스크 바뀜을 기억한다 — 지워짐은 null이다 (FR-22)', () => {

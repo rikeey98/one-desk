@@ -2232,7 +2232,7 @@ describe('닫기 확인 (docs/sdlc/code-editor/ FR-21)', () => {
 
     const ref = { workspaceId: 'w1', repoId: 'r1', path: 'src/a.ts' }
     act(() => {
-      buffers.load(ref, { text: 'a\n', hash: 'h', eol: 'lf', bom: false })
+      buffers.load(ref, { text: 'a\n', hash: 'h', eol: 'lf', bom: false, readOnly: null })
       buffers.edit(ref, 'b\n')
       buffers.requestClose()
     })
@@ -2254,7 +2254,7 @@ describe('코드 칸의 자리 (docs/sdlc/code-editor/ FR-2, 안 B)', () => {
     Object.assign(client, {
       files: {
         search: vi.fn().mockResolvedValue({ ok: true, files: [], truncated: false }),
-        tree: vi.fn().mockResolvedValue({ ok: true, files: ['src/a.ts'], truncated: false }),
+        tree: vi.fn().mockResolvedValue({ ok: true, files: ['src/a.ts'], ignored: [], readOnly: null, truncated: false }),
         open: vi.fn(),
         save: vi.fn(),
         probe: vi.fn(() => new Promise(() => {}))

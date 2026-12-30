@@ -12,7 +12,7 @@ function unloadEvent() {
 
 const A = { workspaceId: 'w1', repoId: 'r1', path: 'a.ts' }
 const B = { workspaceId: 'w1', repoId: 'r2', path: 'b.ts' }
-const OPENED = { text: 'x\n', hash: 'h1', eol: 'lf' as const, bom: false }
+const OPENED = { text: 'x\n', hash: 'h1', eol: 'lf' as const, bom: false, readOnly: null }
 
 function setup(save: (input: FileSaveInput) => Promise<FileSaveResult> = async () => ({ ok: true, hash: 'new' })) {
   const saves = createPendingSaves()

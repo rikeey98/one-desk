@@ -11,7 +11,7 @@ import { waitConvStatus, openTab } from './dock'
  * → 디스크 바이트까지 실제로 탄다. 단위 테스트는 CodeMirror를 대신하므로(plan 위험 2) Ctrl+S·바깥 글 교체·처음 갈 줄·
  * 언어 조각 불러오기(위험 3)는 여기서만 본다.
  *
- * repo는 git 저장소여야 한다 — 칸은 `@` 참조와 같은 git 목록만 다룬다(spec §4의 1). 테스트 프로세스의 동기 git은
+ * repo는 git 저장소여야 한다 — git이 아니면 읽기 전용이다(`folder-view.e2e.ts`가 본다). 테스트 프로세스의 동기 git은
  * 앱 밖이라 괜찮다(mention.e2e와 같다).
  */
 

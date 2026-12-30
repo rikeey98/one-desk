@@ -173,7 +173,7 @@ export function RunPanel({
     [conversation, draftCwd, pendingIssue, chips]
   )
   const mismatch = cwdRepo ? cwdMismatch(repos, baseIssue, cwdRepo.path) : []
-  const fileState = useFileSearch(workspaceId, cwdRepo?.id ?? null, mention?.query ?? '', mention !== null)
+  const fileState = useFileSearch(workspaceId, cwdRepo?.id ?? null, mention?.query ?? '', mention !== null, 'mention')
   const mentionReason = mention && !cwdRepo
     ? (effectiveCwd ? '작업 디렉토리가 등록된 repo가 아닙니다' : '작업 디렉토리를 먼저 고르세요')
     : null

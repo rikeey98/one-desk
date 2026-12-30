@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createFileService, MAX_TURN_BYTES, MAX_TURN_FILES } from './service'
 import type { RepoFileList } from './list'
-import type { RepoFileRead } from './read'
-import type { FileOpenResult, FileSaveResult, Repo } from '@shared/models'
+import type { RepoFileOpen, RepoFileRead } from './read'
+import type { ListPane } from './pane'
+import type { FileSaveResult, Repo } from '@shared/models'
 
 const REPO: Repo = {
   id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0
@@ -27,6 +28,9 @@ function fakeRead(contents: Record<string, string | RepoFileRead>) {
   }
 }
 
+/** 진짜 폴더가 없는 테스트의 칸 목록 — git 목록 그대로다. 진짜 목록은 pane.test가 본다 */
+const gitOnly: ListPane = async (_root, _env, git) => git.ok ? { ...git, ignored: [], readOnly: null } : git
+
 const listed = (files: string[]): RepoFileList => ({ ok: true, files, truncated: false })
 
 describe('search (§5-1)', () => {
@@ -36,16 +40,16 @@ describe('search (§5-1)', () => {
     const service = createFileService({ getRepo: () => REPO, listFiles: list, now: () => clock })
 
     const [first] = await Promise.all([
-      service.search({ workspaceId: 'w1', repoId: 'r1', query: 'a' }),
-      service.search({ workspaceId: 'w1', repoId: 'r1', query: 'b' })
+      service.search({ workspaceId: 'w1', repoId: 'r1', scope: 'mention', query: 'a' }),
+      service.search({ workspaceId: 'w1', repoId: 'r1', scope: 'mention', query: 'b' })
     ])
     clock = 9_999
-    await service.search({ workspaceId: 'w1', repoId: 'r1', query: '' })
+    await service.search({ workspaceId: 'w1', repoId: 'r1', scope: 'mention', query: '' })
     expect(list.calls).toHaveLength(1)
     expect(first).toEqual({ ok: true, files: [{ path: 'a.ts' }], truncated: false })
 
     clock = 10_000
-    await service.search({ workspaceId: 'w1', repoId: 'r1', query: '' })
+    await service.search({ workspaceId: 'w1', repoId: 'r1', scope: 'mention', query: '' })
     expect(list.calls).toHaveLength(2)
   })
 
@@ -53,8 +57,8 @@ describe('search (§5-1)', () => {
     const list = fakeList([{ ok: false, reason: 'git 저장소가 아니라 파일 목록을 만들 수 없습니다' }, listed(['a.ts'])])
     const service = createFileService({ getRepo: () => REPO, listFiles: list, now: () => 0 })
 
-    const failed = await service.search({ workspaceId: 'w1', repoId: 'r1', query: '' })
-    const retried = await service.search({ workspaceId: 'w1', repoId: 'r1', query: '' })
+    const failed = await service.search({ workspaceId: 'w1', repoId: 'r1', scope: 'mention', query: '' })
+    const retried = await service.search({ workspaceId: 'w1', repoId: 'r1', scope: 'mention', query: '' })
 
     expect(failed).toEqual({ ok: false, reason: 'git 저장소가 아니라 파일 목록을 만들 수 없습니다' })
     expect(retried.ok).toBe(true)
@@ -64,7 +68,7 @@ describe('search (§5-1)', () => {
   it('다른 workspace의 repo id면 던진다', async () => {
     const service = createFileService({ getRepo: () => REPO, listFiles: fakeList([listed([])]) })
 
-    await expect(service.search({ workspaceId: 'w2', repoId: 'r1', query: '' })).rejects.toThrow('이 workspace의 repo가 아닙니다')
+    await expect(service.search({ workspaceId: 'w2', repoId: 'r1', scope: 'mention', query: '' })).rejects.toThrow('이 workspace의 repo가 아닙니다')
   })
 })
 
@@ -80,7 +84,7 @@ describe('resolveMentions (FR-8·FR-10·FR-13)', () => {
   it('캐시가 아니라 새 목록으로 해석한다 — 피커를 연 뒤에 만든 파일도 잡는다', async () => {
     const list = fakeList([listed(['a.ts']), listed(['a.ts', 'new.ts'])])
     const service = createFileService({ getRepo: () => REPO, listFiles: list, readFile: fakeRead({ 'new.ts': 'N' }), now: () => 0 })
-    await service.search({ workspaceId: 'w1', repoId: 'r1', query: '' })
+    await service.search({ workspaceId: 'w1', repoId: 'r1', scope: 'mention', query: '' })
 
     const resolved = await service.resolveMentions({ repo: REPO, root: REPO.path }, '@new.ts 봐')
 
@@ -161,11 +165,11 @@ describe('resolveMentions (FR-8·FR-10·FR-13)', () => {
 
 describe('코드 칸 (docs/sdlc/code-editor/ spec §3-3·§3-4)', () => {
   const REF = { workspaceId: 'w1', repoId: 'r1', path: 'src/a.ts' }
-  const OPENED: FileOpenResult = { ok: true, text: 'x\n', eol: 'lf', bom: false, hash: 'h1', bytes: 2 }
+  const OPENED: RepoFileOpen = { ok: true, text: 'x\n', eol: 'lf', bom: false, hash: 'h1', bytes: 2 }
 
-  function fakeOpen(result: FileOpenResult = OPENED) {
+  function fakeOpen(result: RepoFileOpen = OPENED) {
     const calls: Array<[string, string]> = []
-    const fn = async (root: string, rel: string): Promise<FileOpenResult> => { calls.push([root, rel]); return result }
+    const fn = async (root: string, rel: string): Promise<RepoFileOpen> => { calls.push([root, rel]); return result }
     return Object.assign(fn, { calls })
   }
 
@@ -181,29 +185,29 @@ describe('코드 칸 (docs/sdlc/code-editor/ spec §3-3·§3-4)', () => {
   describe('tree (FR-8·FR-10)', () => {
     it('목록 전체를 주고, 10초 캐시를 쓴다', async () => {
       const list = fakeList([listed(['src/a.ts', 'README.md'])])
-      const service = createFileService({ getRepo: () => REPO, listFiles: list, now: () => 0 })
+      const service = createFileService({ getRepo: () => REPO, listPane: gitOnly, listFiles: list, now: () => 0 })
 
       expect(await service.tree({ workspaceId: 'w1', repoId: 'r1' }))
-        .toEqual({ ok: true, files: ['src/a.ts', 'README.md'], truncated: false })
+        .toEqual({ ok: true, files: ['src/a.ts', 'README.md'], ignored: [], readOnly: null, truncated: false })
       await service.tree({ workspaceId: 'w1', repoId: 'r1' })
       expect(list.calls).toHaveLength(1)
     })
 
     it('fresh면 캐시를 건너뛰고 새로 받은 목록을 캐시에 둔다', async () => {
       const list = fakeList([listed(['a.ts']), listed(['a.ts', 'new.ts'])])
-      const service = createFileService({ getRepo: () => REPO, listFiles: list, now: () => 0 })
+      const service = createFileService({ getRepo: () => REPO, listPane: gitOnly, listFiles: list, now: () => 0 })
 
       await service.tree({ workspaceId: 'w1', repoId: 'r1' })
       const fresh = await service.tree({ workspaceId: 'w1', repoId: 'r1', fresh: true })
       const cached = await service.tree({ workspaceId: 'w1', repoId: 'r1' })
 
       expect(list.calls).toHaveLength(2)
-      expect(fresh).toEqual({ ok: true, files: ['a.ts', 'new.ts'], truncated: false })
+      expect(fresh).toEqual({ ok: true, files: ['a.ts', 'new.ts'], ignored: [], readOnly: null, truncated: false })
       expect(cached).toEqual(fresh)
     })
 
     it('다른 workspace의 repo id면 던진다', async () => {
-      const service = createFileService({ getRepo: () => REPO, listFiles: fakeList([listed([])]) })
+      const service = createFileService({ getRepo: () => REPO, listPane: gitOnly, listFiles: fakeList([listed([])]) })
       await expect(service.tree({ workspaceId: 'w2', repoId: 'r1' })).rejects.toThrow('이 workspace의 repo가 아닙니다')
     })
   })
@@ -211,36 +215,36 @@ describe('코드 칸 (docs/sdlc/code-editor/ spec §3-3·§3-4)', () => {
   describe('open (FR-15)', () => {
     it('목록에 있으면 repo 경로 기준으로 연다', async () => {
       const open = fakeOpen()
-      const service = createFileService({ getRepo: () => REPO, listFiles: fakeList([listed(['src/a.ts'])]), openFile: open })
+      const service = createFileService({ getRepo: () => REPO, listPane: gitOnly, listFiles: fakeList([listed(['src/a.ts'])]), openFile: open })
 
-      expect(await service.open(REF)).toEqual(OPENED)
+      expect(await service.open(REF)).toEqual({ ...OPENED, readOnly: null })
       expect(open.calls).toEqual([['/tmp/api', 'src/a.ts']])
     })
 
     it('캐시 목록에 없으면 한 번 새로 받아 본다 — agent가 방금 만든 파일도 대화록에서 열린다', async () => {
       const list = fakeList([listed([]), listed(['src/a.ts'])])
       const service = createFileService({
-        getRepo: () => REPO, listFiles: list, openFile: fakeOpen(), now: () => 0
+        getRepo: () => REPO, listPane: gitOnly, listFiles: list, openFile: fakeOpen(), now: () => 0
       })
       await service.tree({ workspaceId: 'w1', repoId: 'r1' })
 
-      expect(await service.open(REF)).toEqual(OPENED)
+      expect(await service.open(REF)).toEqual({ ...OPENED, readOnly: null })
       expect(list.calls).toHaveLength(2)
     })
 
-    it('새 목록에도 없으면(무시된 파일·.git 안) 열지 않고 이유를 준다', async () => {
+    it('새 목록에도 없으면(.git 안 등) 열지 않고 이유를 준다', async () => {
       const open = fakeOpen()
-      const service = createFileService({ getRepo: () => REPO, listFiles: fakeList([listed(['src/a.ts'])]), openFile: open })
+      const service = createFileService({ getRepo: () => REPO, listPane: gitOnly, listFiles: fakeList([listed(['src/a.ts'])]), openFile: open })
 
-      expect(await service.open({ ...REF, path: '.env' }))
-        .toEqual({ ok: false, reason: 'git 목록에 없는 파일이라 열 수 없습니다(무시된 파일일 수 있습니다): .env' })
+      expect(await service.open({ ...REF, path: 'node_modules/x.js' }))
+        .toEqual({ ok: false, reason: '파일 목록에 없어 열 수 없습니다: node_modules/x.js' })
       expect(await service.open({ ...REF, path: '.git/config' })).toMatchObject({ ok: false })
       expect(open.calls).toHaveLength(0)
     })
 
     it('목록을 못 얻으면 그 이유다', async () => {
       const service = createFileService({
-        getRepo: () => REPO,
+        getRepo: () => REPO, listPane: gitOnly,
         listFiles: fakeList([{ ok: false, reason: 'git 저장소가 아니라 파일 목록을 만들 수 없습니다' }]),
         openFile: fakeOpen()
       })
@@ -248,7 +252,7 @@ describe('코드 칸 (docs/sdlc/code-editor/ spec §3-3·§3-4)', () => {
     })
 
     it('다른 workspace의 repo id면 던진다', async () => {
-      const service = createFileService({ getRepo: () => REPO, listFiles: fakeList([listed(['src/a.ts'])]), openFile: fakeOpen() })
+      const service = createFileService({ getRepo: () => REPO, listPane: gitOnly, listFiles: fakeList([listed(['src/a.ts'])]), openFile: fakeOpen() })
       await expect(service.open({ ...REF, workspaceId: 'w2' })).rejects.toThrow('이 workspace의 repo가 아닙니다')
     })
   })
@@ -341,9 +345,9 @@ describe('WSL repo의 목록 (docs/sdlc/wsl-support/ FR-25)', () => {
     const service = createFileService({
       getRepo: (id) => id === 'r-wsl' ? WSL : REPO, listFiles: list, readFile: fakeRead({ 'a.ts': 'A' })
     })
-    await service.search({ workspaceId: 'w1', repoId: 'r-wsl', query: 'a' })
+    await service.search({ workspaceId: 'w1', repoId: 'r-wsl', scope: 'mention', query: 'a' })
     await service.resolveMentions({ repo: WSL, root: WSL.path }, '@a.ts 봐')
-    await service.search({ workspaceId: 'w1', repoId: 'r1', query: 'a' })
+    await service.search({ workspaceId: 'w1', repoId: 'r1', scope: 'mention', query: 'a' })
     expect(asked).toEqual([{ kind: 'wsl', distro: 'Ubuntu' }, { kind: 'wsl', distro: 'Ubuntu' }, { kind: 'host' }])
   })
 })

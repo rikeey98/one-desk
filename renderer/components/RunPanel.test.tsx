@@ -1564,7 +1564,7 @@ describe('RunPanel — @ 파일 참조 (docs/sdlc/input-triggers/)', () => {
 
     expect(await screen.findByRole('option', { name: 'notes/a.txt' })).toBeInTheDocument()
     expect(screen.getByRole('listbox', { name: '파일 참조' })).toBeInTheDocument()
-    expect(files.search).toHaveBeenLastCalledWith({ workspaceId: 'w1', repoId: 'r2', query: 'no' })
+    expect(files.search).toHaveBeenLastCalledWith({ workspaceId: 'w1', repoId: 'r2', query: 'no', scope: 'mention' })
   })
 
   it('Enter·Tab은 `@경로 `를 넣고 실행하지 않는다', async () => {

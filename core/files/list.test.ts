@@ -56,6 +56,7 @@ describe('listRepoFiles (FR-5)', () => {
 
     expect(result.ok).toBe(false)
     expect((result as { reason: string }).reason).toMatch(/^git 저장소가 아니라/)
+    expect(result).toMatchObject({ notRepo: true })
   })
 
   it('git을 못 찾으면 이유를 준다', async () => {

@@ -15,7 +15,9 @@ export type RepoFileRead =
   | { ok: false; reason: string }
 
 /** 코드 칸이 연 파일. `text`는 `\n` 줄바꿈이고 BOM이 없다 — 줄바꿈·BOM은 따로 말한다(FR-18) */
-export type RepoFileOpen = FileOpenResult
+export type RepoFileOpen =
+  | Omit<Extract<FileOpenResult, { ok: true }>, 'readOnly'>
+  | { ok: false; reason: string }
 
 /** repo 상대 경로가 가리키는 곳. 쓰기는 `missing`을 "지워짐"으로, `outside`를 잘못된 호출로 본다 */
 export type RepoPath =

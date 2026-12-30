@@ -51,7 +51,7 @@ export function FilePane({ workspaceId, repo, openRequest, onOpenRequestConsumed
   const buffers = useCodeBuffers()
   const [tree, setTree] = useState<{ repoId: string; result: FileTreeResult } | null>(null)
   const [query, setQuery] = useState('')
-  const search = useFileSearch(workspaceId, repo.id, query, query.trim() !== '')
+  const search = useFileSearch(workspaceId, repo.id, query, query.trim() !== '', 'pane')
   const [openError, setOpenError] = useState<{ repoId: string; path: string; reason: string } | null>(null)
   const [status, setStatus] = useState<{ key: string; kind: 'saving' | 'saved' } | null>(null)
   const [failure, setFailure] = useState<{ key: string; text: string } | null>(null)
@@ -82,13 +82,20 @@ export function FilePane({ workspaceId, repo, openRequest, onOpenRequestConsumed
   }, [client, workspaceId, repo.id])
   useEffect(() => { loadTree(false) }, [loadTree])
 
-  const root = useMemo(
-    () => (tree && tree.repoId === repo.id && tree.result.ok ? buildTree(tree.result.files) : null),
+  const ignored = useMemo(
+    () => new Set(tree && tree.repoId === repo.id && tree.result.ok ? tree.result.ignored : []),
     [tree, repo.id]
+  )
+  const root = useMemo(
+    () => (tree && tree.repoId === repo.id && tree.result.ok ? buildTree(tree.result.files, ignored) : null),
+    [tree, repo.id, ignored]
   )
   const rows = root ? visibleRows(root, buffers.expanded(repo.id)) : []
 
-  /** 파일을 연다 — 스토어에 버퍼가 있으면(고친 것이 있을 수 있다) 그대로 보이고, 없으면 읽어 온다 */
+  /**
+   * 파일을 연다 — 스토어에 버퍼가 있으면(고친 것이 있을 수 있다) 그대로 보이고, 없으면 읽어 온다. 읽기 전용 버퍼는 다시 읽는다: 고칠 수 없는
+   * 이유가 그 사이 풀렸을 수 있고(`git init`, `.gitignore` 수정) 잃을 글이 없다 (docs/sdlc/folder-view/ FR-9)
+   */
   const openFile = useCallback(async (path: string, line: number | null) => {
     const target = { workspaceId, repoId: repo.id, path }
     const targetKey = `${repo.id}\0${path}`
@@ -96,7 +103,8 @@ export function FilePane({ workspaceId, repo, openRequest, onOpenRequestConsumed
     buffers.expand(repo.id, ancestorsOf(path))
     setOpenError(null)
     if (line !== null) setGotoLine({ key: targetKey, line, nonce: ++nonce.current })
-    if (buffers.get(target)) return
+    const held = buffers.get(target)
+    if (held && held.readOnly === null) return
     try {
       const result = await client.files.open(target)
       if (!result.ok) {
@@ -105,7 +113,8 @@ export function FilePane({ workspaceId, repo, openRequest, onOpenRequestConsumed
       }
       epoch.current++
       // 읽는 사이 같은 파일이 이미 세워졌으면(두 번 누름) 덮지 않는다 — 그 사이 친 글이 있을 수 있다
-      if (!buffers.get(target)) buffers.load(target, result)
+      const now = buffers.get(target)
+      if (!now || now.readOnly !== null) buffers.load(target, result)
     } catch (err) {
       setOpenError({ repoId: repo.id, path, reason: message(err) })
     }
@@ -233,7 +242,14 @@ export function FilePane({ workspaceId, repo, openRequest, onOpenRequestConsumed
     if (e.key === 'Escape' && e.defaultPrevented) e.stopPropagation()
   }
 
+  function refresh() {
+    loadTree(true)
+    if (openPath && buffer && buffer.readOnly !== null) void openFile(openPath, null)
+  }
+
   const treeResult = tree && tree.repoId === repo.id ? tree.result : null
+  // 폴더 전체의 이유가 먼저다 — 파일을 고르기 전에도 선다. 둘 다 서면 같은 말이 두 줄이다
+  const readOnlyNote = (treeResult?.ok ? treeResult.readOnly : null) ?? buffer?.readOnly ?? null
   const shownError = openError && openError.repoId === repo.id && openError.path === openPath ? openError.reason : null
   const shownConflict = conflict && conflict.key === key ? conflict : null
   const shownFailure = failure && failure.key === key ? failure.text : null
@@ -276,13 +292,13 @@ export function FilePane({ workspaceId, repo, openRequest, onOpenRequestConsumed
               onConfirm={() => { if (ref) { buffers.discard(ref); setConflict(null) } }}
             />
           )}
-          <button type="button" className="row-action" aria-label="파일 목록 새로고침" title="파일 목록 새로고침" onClick={() => loadTree(true)}>
+          <button type="button" className="row-action" aria-label="파일 목록 새로고침" title="파일 목록 새로고침" onClick={refresh}>
             <IconRefresh width="13" height="13" />
           </button>
         </div>
       </header>
 
-      {buffer?.readOnly && <div className="code-pane-note">줄바꿈이 섞여 있어 고칠 수 없습니다</div>}
+      {readOnlyNote && <div className="code-pane-note">{readOnlyNote}</div>}
       {deleted && <div className="code-pane-note code-pane-warn" role="status">디스크에서 지워졌습니다 — 저장할 수 없습니다</div>}
       {changedOnDisk && !shownConflict && ref && (
         <div className="code-pane-note code-pane-warn" role="status">
@@ -310,6 +326,8 @@ export function FilePane({ workspaceId, repo, openRequest, onOpenRequestConsumed
           : (
             <FileTree
               rows={rows}
+              empty={treeResult?.ok === true && treeResult.files.length === 0}
+              ignored={ignored}
               openPath={openPath}
               dirtyPaths={dirtyPaths}
               query={query}
@@ -321,7 +339,7 @@ export function FilePane({ workspaceId, repo, openRequest, onOpenRequestConsumed
           )}
         <div className="code-pane-editor">
           {treeResult?.ok && treeResult.truncated && (
-            <div className="code-pane-note">파일이 너무 많아 앞의 20만 개만 보입니다</div>
+            <div className="code-pane-note">파일이 너무 많아 일부만 보입니다</div>
           )}
           {shownError
             ? (
@@ -336,7 +354,7 @@ export function FilePane({ workspaceId, repo, openRequest, onOpenRequestConsumed
                   <CodeEditor
                     docKey={key}
                     text={buffer.text}
-                    readOnly={buffer.readOnly}
+                    readOnly={buffer.readOnly !== null}
                     language={languageOf(ref.path)}
                     gotoLine={gotoLine && gotoLine.key === key ? gotoLine : null}
                     label={`${ref.path} 내용`}

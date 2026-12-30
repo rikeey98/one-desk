@@ -34,7 +34,7 @@ vi.mock('./CodeEditor', () => ({
 }))
 
 const REPO: Repo = { id: 'r1', workspaceId: 'w1', name: 'api', path: '/tmp/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
-const OPENED: FileOpenResult = { ok: true, text: 'one\n', eol: 'lf', bom: false, hash: 'h1', bytes: 4 }
+const OPENED = { ok: true as const, text: 'one\n', eol: 'lf' as const, bom: false, hash: 'h1', bytes: 4, readOnly: null }
 
 function makeClient(over: {
   tree?: FileTreeResult
@@ -45,7 +45,7 @@ function makeClient(over: {
   let runListener: ((run: Run) => void) | null = null
   const files = {
     search: vi.fn().mockResolvedValue({ ok: true, files: [], truncated: false }),
-    tree: vi.fn().mockResolvedValue(over.tree ?? { ok: true, files: ['src/a.ts', 'src/b.ts', 'README.md'], truncated: false }),
+    tree: vi.fn().mockResolvedValue(over.tree ?? { ok: true, files: ['src/a.ts', 'src/b.ts', 'README.md'], ignored: [], readOnly: null, truncated: false }),
     open: vi.fn(async (ref: { path: string }) => (over.open ? over.open(ref.path) : OPENED)),
     save: over.save ?? vi.fn(async (): Promise<FileSaveResult> => ({ ok: true, hash: 'h2' })),
     probe: over.probe ?? vi.fn(async () => ({ hash: 'h1' }))
@@ -319,5 +319,59 @@ describe('빈 상태는 하나만 말한다 (docs/sdlc/ux-polish/ FR-2)', () => 
     renderPane(client)
     await screen.findByRole('button', { name: 'README.md' })
     expect(screen.getByText('왼쪽 목록에서 파일을 고르세요')).toBeInTheDocument()
+  })
+})
+
+describe('읽기 전용으로 보이는 파일 (docs/sdlc/folder-view/)', () => {
+  const NOT_REPO = 'git 저장소가 아니라 읽기 전용입니다'
+
+  it('git이 아닌 폴더는 이유를 한 번 말하고, 파일을 열어도 저장이 없다 (FR-1·3)', async () => {
+    const { client, files } = makeClient({
+      tree: { ok: true, files: ['a.md'], ignored: [], readOnly: NOT_REPO, truncated: false },
+      open: () => ({ ...OPENED, readOnly: NOT_REPO })
+    })
+    renderPane(client)
+    expect(await screen.findByText(NOT_REPO)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'a.md' }))
+    const box = await editor('a.md')
+    expect(box).toHaveAttribute('readonly')
+    expect(screen.getAllByText(NOT_REPO)).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: '파일 저장' })).toBeNull()
+    fireEvent.keyDown(box, { key: 's', ctrlKey: true })
+    expect(files.save).not.toHaveBeenCalled()
+  })
+
+  it('무시된 파일은 이름 그대로인 줄에 표시가 붙고, 찾기는 칸의 목록을 본다 (FR-2·4)', async () => {
+    const { client, files } = makeClient({ tree: { ok: true, files: ['.env', 'a.ts'], ignored: ['.env'], readOnly: null, truncated: false } })
+    files.search.mockResolvedValue({ ok: true, files: [{ path: '.env' }], truncated: false })
+    renderPane(client)
+    const row = await screen.findByRole('button', { name: '.env' })
+    expect(row).toHaveTextContent('무시됨')
+    expect(row).toHaveAccessibleDescription('git이 무시함, 읽기 전용')
+    expect(screen.getByRole('button', { name: 'a.ts' })).not.toHaveTextContent('무시됨')
+
+    await userEvent.type(screen.getByRole('searchbox', { name: '파일 이름으로 찾기' }), 'env')
+    expect(await screen.findByRole('option', { name: '.env' })).toHaveTextContent('무시됨')
+    expect(files.search).toHaveBeenLastCalledWith({ workspaceId: 'w1', repoId: 'r1', query: 'env', scope: 'pane' })
+  })
+
+  it('새로고침하면 읽기 전용이던 파일을 다시 읽어 고칠 수 있게 된다 (FR-9)', async () => {
+    let reason: string | null = 'git이 무시하는 파일이라 읽기 전용입니다'
+    const { client } = makeClient({ open: () => ({ ...OPENED, readOnly: reason }) })
+    renderPane(client)
+    await userEvent.click(await screen.findByRole('button', { name: 'README.md' }))
+    expect(await editor('README.md')).toHaveAttribute('readonly')
+    expect(screen.getByText(reason)).toBeInTheDocument()
+
+    reason = null
+    await userEvent.click(screen.getByRole('button', { name: '파일 목록 새로고침' }))
+    await waitFor(async () => expect(await editor('README.md')).not.toHaveAttribute('readonly'))
+    expect(screen.getByRole('button', { name: '파일 저장' })).toBeInTheDocument()
+  })
+
+  it('빈 폴더는 파일이 없다고 말한다', async () => {
+    const { client } = makeClient({ tree: { ok: true, files: [], ignored: [], readOnly: NOT_REPO, truncated: false } })
+    renderPane(client)
+    expect(await screen.findByText('파일이 없습니다')).toBeInTheDocument()
   })
 })

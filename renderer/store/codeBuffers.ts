@@ -15,6 +15,8 @@ export interface OpenedFile {
   hash: string
   eol: FileEol
   bom: boolean
+  /** 고칠 수 없는 이유 (docs/sdlc/folder-view/ FR-3) */
+  readOnly: string | null
 }
 
 export interface CodeBuffer extends FileRef {
@@ -29,8 +31,8 @@ export interface CodeBuffer extends FileRef {
   eol: FileEol
   bom: boolean
   dirty: boolean
-  /** 줄바꿈이 섞인 파일은 고칠 수 없다 (FR-16) */
-  readOnly: boolean
+  /** 고칠 수 없는 이유 — git이 모르는 파일(core가 준다)이거나 줄바꿈이 섞였다(FR-16). 고칠 수 있으면 null */
+  readOnly: string | null
 }
 
 export interface CloseFailure {
@@ -46,6 +48,7 @@ interface Entry {
   diskHash: string | null
   eol: FileEol
   bom: boolean
+  readOnly: string | null
 }
 
 const keyOf = (ref: { repoId: string; path: string }) => `${ref.repoId}\0${ref.path}`
@@ -73,7 +76,7 @@ export function createCodeBufferStore() {
       eol: entry.eol,
       bom: entry.bom,
       dirty: entry.text !== entry.baseText,
-      readOnly: entry.eol === 'mixed'
+      readOnly: entry.readOnly
     }
   }
 
@@ -92,7 +95,8 @@ export function createCodeBufferStore() {
         baseHash: opened.hash,
         diskHash: opened.hash,
         eol: opened.eol,
-        bom: opened.bom
+        bom: opened.bom,
+        readOnly: opened.readOnly ?? (opened.eol === 'mixed' ? '줄바꿈이 섞여 있어 고칠 수 없습니다' : null)
       })
       changed()
     },
@@ -100,7 +104,7 @@ export function createCodeBufferStore() {
     /** 편집기의 글. 읽기 전용이거나 같은 글이면 아무것도 하지 않는다 */
     edit(ref: { repoId: string; path: string }, text: string): void {
       const entry = entries.get(keyOf(ref))
-      if (!entry || entry.eol === 'mixed' || entry.text === text) return
+      if (!entry || entry.readOnly !== null || entry.text === text) return
       entry.text = text
       changed()
     },

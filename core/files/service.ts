@@ -1,7 +1,8 @@
 import { listRepoFiles, type RepoFileList } from './list'
 import { envOfRepo, type ProcessEnvSpec } from '../wsl/env'
 import { matchFiles } from './match'
-import { hashRepoFile, openRepoFile, readRepoFile, statRepoFile, type RepoFileRead } from './read'
+import { listPaneFiles, type ListPane } from './pane'
+import { hashRepoFile, openRepoFile, readRepoFile, statRepoFile, type RepoFileOpen, type RepoFileRead } from './read'
 import { writeRepoFile } from './write'
 import { longestFileMatch, scanMentions } from '@shared/mentions'
 import type {
@@ -47,7 +48,9 @@ export interface FileServiceDeps {
   listFiles?: (root: string, env: ProcessEnvSpec) => Promise<RepoFileList>
   readFile?: (root: string, rel: string) => Promise<RepoFileRead>
   /** 코드 칸 (docs/sdlc/code-editor/) — 열기·쓰기·바뀜 확인. 테스트가 바꿔 끼운다 */
-  openFile?: (root: string, rel: string) => Promise<FileOpenResult>
+  openFile?: (root: string, rel: string) => Promise<RepoFileOpen>
+  /** 폴더 칸의 목록 (docs/sdlc/folder-view/) */
+  listPane?: ListPane
   writeFile?: (root: string, rel: string, text: string, expectedHash: string) => Promise<FileSaveResult>
   statFile?: (root: string, rel: string) => Promise<{ size: number; mtimeMs: number } | null>
   hashFile?: (root: string, rel: string) => Promise<string | null>
@@ -58,6 +61,9 @@ export interface FileServiceDeps {
 /**
  * `@` 파일 참조의 core 쪽 (§5-2). 피커의 검색과 보낼 때의 해석이 **같은 목록 함수**를 쓴다 —
  * 따로 두면 피커에 없는 `.env`가 손으로 치면 실린다(spec §7의 3).
+ *
+ * 폴더 칸(트리·찾기·열기)은 더 넓은 `paneList`를 본다 — 무시된 파일과 git이 아닌 폴더까지, 읽기 전용으로
+ * (docs/sdlc/folder-view/). **저장과 `@`는 그 목록을 보지 않는다.**
  */
 export function createFileService(deps: FileServiceDeps) {
   const listFiles = deps.listFiles ?? ((root: string, env: ProcessEnvSpec) => listRepoFiles(root, { env }))
@@ -67,6 +73,7 @@ export function createFileService(deps: FileServiceDeps) {
     ?? ((root: string, rel: string, text: string, expected: string) => writeRepoFile(root, rel, text, expected))
   const statFile = deps.statFile ?? ((root: string, rel: string) => statRepoFile(root, rel))
   const hashFile = deps.hashFile ?? ((root: string, rel: string) => hashRepoFile(root, rel))
+  const listPane = deps.listPane ?? listPaneFiles
   const now = deps.now ?? Date.now
   const platform = deps.platform ?? process.platform
   /** repo 경로 → 목록. **프로미스째** 담아 동시에 온 질의가 git을 한 번만 띄운다 */
@@ -96,6 +103,23 @@ export function createFileService(deps: FileServiceDeps) {
     })
   }
 
+  /** 폴더 칸 목록의 캐시 — git 목록의 것과 같은 규칙이다 */
+  const paneCache = new Map<string, { at: number; list: Promise<FileTreeResult> }>()
+
+  function paneList(repo: Repo, fresh: boolean): Promise<FileTreeResult> {
+    const root = repo.path
+    const hit = paneCache.get(root)
+    if (!fresh && hit && now() - hit.at < CACHE_MS) return hit.list
+    const list = (fresh ? freshList(repo) : cachedList(repo))
+      .then((git) => listPane(root, envOfRepo(repo), git))
+      .then((result) => {
+        if (!result.ok && paneCache.get(root)?.list === list) paneCache.delete(root)
+        return result
+      })
+    paneCache.set(root, { at: now(), list })
+    return list
+  }
+
   /** 잘못된 호출(다른 workspace의 repo)은 던진다 — 화면이 만들 수 없는 요청이다 */
   function ownedRepo(workspaceId: string, repoId: string): Repo {
     const repo = deps.getRepo(repoId)
@@ -107,11 +131,14 @@ export function createFileService(deps: FileServiceDeps) {
   const probed = new Map<string, { size: number; mtimeMs: number; hash: string }>()
 
   return {
-    /** 피커의 검색 (§5-1). 못 찾는 이유는 `ok: false`, 잘못된 호출(다른 workspace의 repo)은 던진다. */
+    /**
+     * 피커와 폴더 칸의 검색 (§5-1). 못 찾는 이유는 `ok: false`, 잘못된 호출(다른 workspace의 repo)은 던진다.
+     * `scope`가 정확히 `pane`일 때만 넓은 목록이다 — 모르는 값은 좁은 쪽이다 (folder-view FR-5).
+     */
     async search(input: FileSearchInput): Promise<FileSearchResult> {
       const repo = ownedRepo(input.workspaceId, input.repoId)
-      const list = await cachedList(repo)
-      if (!list.ok) return list
+      const list = await (input.scope === 'pane' ? paneList(repo, false) : cachedList(repo))
+      if (!list.ok) return { ok: false, reason: list.reason }
       return {
         ok: true,
         files: matchFiles(list.files, input.query).map((path) => ({ path })),
@@ -163,33 +190,33 @@ export function createFileService(deps: FileServiceDeps) {
     },
 
     /**
-     * 코드 칸의 트리 (docs/sdlc/code-editor/ FR-8·FR-10). `@` 피커와 **같은 목록**이다. `fresh`면 10초 캐시를 건너뛴다.
+     * 코드 칸의 트리 (docs/sdlc/code-editor/ FR-8·FR-10, docs/sdlc/folder-view/). `fresh`면 10초 캐시를 건너뛴다.
      */
     async tree(input: FileTreeInput): Promise<FileTreeResult> {
       const repo = ownedRepo(input.workspaceId, input.repoId)
-      return input.fresh ? freshList(repo) : cachedList(repo)
+      return paneList(repo, input.fresh === true)
     },
 
     /**
-     * 파일 열기 (FR-15). **목록에 있는 파일만 연다** — `.git/`·무시된 파일은 화면에 오지 않는다(spec §4의 3).
+     * 파일 열기 (FR-15). **트리에 있는 파일만 연다** — `.git/`은 화면에 오지 않는다. 고칠 수 없는 파일은 이유를 `readOnly`로 준다.
      * 캐시 목록에 없으면 한 번 새로 받아 본다: agent가 방금 만든 파일을 대화록에서 열 수 있어야 한다. 그래도 없으면
-     * 던지지 않고 이유를 준다 — 대화록의 편집 줄은 무시된 파일(`.env`)을 가리킬 수 있어 사람이 만나는 실패다.
+     * 던지지 않고 이유를 준다 — 대화록의 편집 줄은 보이지 않는 폴더(`node_modules`)를 가리킬 수 있어 사람이 만나는 실패다.
      */
     async open(ref: FileRef): Promise<FileOpenResult> {
       const repo = ownedRepo(ref.workspaceId, ref.repoId)
-      let list = await cachedList(repo)
-      if (list.ok && !list.files.includes(ref.path)) list = await freshList(repo)
+      let list = await paneList(repo, false)
+      if (list.ok && !list.files.includes(ref.path)) list = await paneList(repo, true)
       if (!list.ok) return list
-      if (!list.files.includes(ref.path)) {
-        return { ok: false, reason: `git 목록에 없는 파일이라 열 수 없습니다(무시된 파일일 수 있습니다): ${ref.path}` }
-      }
-      return openFile(repo.path, ref.path)
+      if (!list.files.includes(ref.path)) return { ok: false, reason: `파일 목록에 없어 열 수 없습니다: ${ref.path}` }
+      const readOnly = list.readOnly ?? (list.ignored.includes(ref.path) ? 'git이 무시하는 파일이라 읽기 전용입니다' : null)
+      const opened = await openFile(repo.path, ref.path)
+      return opened.ok ? { ...opened, readOnly } : opened
     },
 
     /**
      * 저장 (FR-17·FR-19, spec §3-4). 목록은 **캐시가 아니라 새로 받는다**(§3-4의 2) — 그 사이 무시 목록에 들어간 파일이나
-     * `.git/hooks/*`를 쓰는 길을 막는다. 목록에 없으면 던진다(화면은 연 파일만 저장한다). 목록을 못 얻으면 쓰지 않고
-     * 그 이유를 실패로 돌려준다.
+     * `.git/hooks/*`를 쓰는 길을 막는다. **폴더 칸의 넓은 목록이 아니라 git 목록이다**(folder-view FR-3) — 무시된 파일과 git이 아닌 폴더는
+     * 볼 수만 있다. 목록에 없으면 던지고, 목록을 못 얻으면 쓰지 않고 그 이유를 실패로 돌려준다.
      */
     async save(input: FileSaveInput): Promise<FileSaveResult> {
       const repo = ownedRepo(input.workspaceId, input.repoId)

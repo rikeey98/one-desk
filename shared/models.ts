@@ -759,11 +759,16 @@ export interface FileSearchInput {
   workspaceId: string
   repoId: string
   query: string
+  /**
+   * 어느 목록에서 찾나 (docs/sdlc/folder-view/ FR-5). `mention`은 git 목록이다 — 고른 파일의 내용이 모델로 간다. `pane`은 폴더 칸이 보이는 전부다
+   * (무시된 파일, git이 아닌 폴더). **필수다** — 선택이면 `@` 피커가 넓은 목록을 써도 조용히 컴파일된다
+   */
+  scope: 'mention' | 'pane'
 }
 
 /**
  * 코드 칸이 가리키는 파일 (docs/sdlc/code-editor/ spec §3-3). `path`는 repo 상대, `/` 구분이다 — **절대 경로를 받는
- * 통로는 없다**(`assets.readBody`·`reveal.ts`와 같은 원칙). core가 그 repo의 git 목록에 있는지 다시 본다.
+ * 통로는 없다**(`assets.readBody`·`reveal.ts`와 같은 원칙). core가 그 repo의 목록에 있는지 다시 본다.
  */
 export interface FileRef {
   workspaceId: string
@@ -778,9 +783,17 @@ export interface FileTreeInput {
   fresh?: boolean
 }
 
-/** 트리의 재료 — `git ls-files -co --exclude-standard`의 경로 전체. 모양은 검색 결과에서 퍼지만 뺀 것이다 */
+/** 트리의 재료 — git 목록에 무시된 파일을 더한 경로 전체. git이 아닌 폴더면 직접 훑은 것이다 (docs/sdlc/folder-view/) */
 export type FileTreeResult =
-  | { ok: true; files: string[]; truncated: boolean }
+  | {
+    ok: true
+    files: string[]
+    /** `files` 중 git이 무시하는 것 — 읽기 전용이다 */
+    ignored: string[]
+    /** 폴더 전체가 읽기 전용인 이유(git 저장소가 아님 등). git 저장소면 null */
+    readOnly: string | null
+    truncated: boolean
+  }
   | { ok: false; reason: string }
 
 /** 디스크 파일의 줄바꿈. `mixed`(CRLF와 LF, 외톨이 CR)는 저장할 수 없다 — 읽기 전용이다(FR-16) */
@@ -791,7 +804,16 @@ export type FileEol = 'lf' | 'crlf' | 'mixed' | 'none'
  * 되살린다(FR-18). `hash`는 디스크 바이트의 sha256이고 저장의 기대값이다(FR-19). 열 수 없는 이유는 던지지 않는다.
  */
 export type FileOpenResult =
-  | { ok: true; text: string; eol: FileEol; bom: boolean; hash: string; bytes: number }
+  | {
+    ok: true
+    text: string
+    eol: FileEol
+    bom: boolean
+    hash: string
+    bytes: number
+    /** 고칠 수 없는 이유(git이 무시함·git 저장소가 아님). 섞인 줄바꿈은 여기가 아니라 `eol`이 말한다 */
+    readOnly: string | null
+  }
   | { ok: false; reason: string }
 
 export interface FileSaveInput extends FileRef {

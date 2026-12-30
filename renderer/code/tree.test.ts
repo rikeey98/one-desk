@@ -26,8 +26,16 @@ describe('buildTree · visibleRows (docs/sdlc/code-editor/ FR-8)', () => {
 
   it('줄은 전체 경로와 펼침 여부를 함께 준다', () => {
     const [dir, file] = visibleRows(buildTree(['src/a.ts']), new Set(['src']))
-    expect(dir).toEqual({ kind: 'dir', name: 'src', path: 'src', depth: 0, expanded: true })
-    expect(file).toEqual({ kind: 'file', name: 'a.ts', path: 'src/a.ts', depth: 1, expanded: false })
+    expect(dir).toEqual({ kind: 'dir', name: 'src', path: 'src', depth: 0, expanded: true, ignored: false, marked: false })
+    expect(file).toEqual({ kind: 'file', name: 'a.ts', path: 'src/a.ts', depth: 1, expanded: false, ignored: false, marked: false })
+  })
+
+  it('무시된 것 중 가장 위의 줄만 표시한다 — 무시된 폴더 안에서 되풀이하지 않는다 (docs/sdlc/folder-view/ FR-2)', () => {
+    const ignored = new Set(['.env', 'logs/a/1.log', 'logs/2.log', 'src/.env'])
+    const shown = visibleRows(buildTree([...ignored, 'src/a.ts'], ignored), new Set(['logs', 'logs/a', 'src']))
+    const of = (key: 'ignored' | 'marked') => shown.filter((r) => r[key]).map((r) => r.path)
+    expect(of('ignored')).toEqual(['logs', 'logs/a', 'logs/a/1.log', 'logs/2.log', 'src/.env', '.env'])
+    expect(of('marked')).toEqual(['logs', 'src/.env', '.env'])
   })
 
   it('한글 이름도 같은 규칙이다', () => {

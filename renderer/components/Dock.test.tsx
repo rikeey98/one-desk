@@ -1553,8 +1553,8 @@ describe('코드 칸 (docs/sdlc/code-editor/ FR-1~FR-7·FR-23)', () => {
     const client = makeClient()
     const files = {
       search: vi.fn().mockResolvedValue({ ok: true, files: [], truncated: false }),
-      tree: vi.fn().mockResolvedValue({ ok: true, files: ['src/auth.ts', 'README.md'], truncated: false }),
-      open: vi.fn().mockResolvedValue({ ok: true, text: 'x\n', eol: 'lf', bom: false, hash: 'h', bytes: 2 }),
+      tree: vi.fn().mockResolvedValue({ ok: true, files: ['src/auth.ts', 'README.md'], ignored: [], readOnly: null, truncated: false }),
+      open: vi.fn().mockResolvedValue({ ok: true, text: 'x\n', eol: 'lf', bom: false, hash: 'h', bytes: 2, readOnly: null }),
       save: vi.fn(),
       probe: vi.fn(() => new Promise(() => {}))
     }

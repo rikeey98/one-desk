@@ -1804,6 +1804,10 @@ button.report-flow-line:hover { background: var(--bg-muted); }
 .app-narrow .titlebar-title { position: static; transform: none; flex: 0 1 auto; min-width: 0; max-width: none; margin-inline: auto; }
 /* ⑦ 접힌 사이드바의 workspace 타일 */
 .ws-tiles { list-style: none; margin: 0 0 8px; padding: 0 0 8px; display: flex; flex-direction: column; gap: 4px; align-items: center; border-bottom: 1px solid var(--border); }
+/* git이 무시하는 파일 (docs/sdlc/folder-view/ FR-2) — 흐린 글자와 맨 위 줄의 표시. 고른 줄은 고른 색이 이긴다 */
+.code-tree-ignored { color: var(--text-muted); }
+.code-tree-ignored:is(.code-tree-current, .code-tree-picked) { color: var(--accent-text); }
+.code-tree-ignored-mark { flex: 0 0 auto; margin-left: auto; font-size: .625rem; color: var(--text-muted); }
 .ws-tile { position: relative; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text-secondary); box-shadow: var(--shadow-panel); font: inherit; font-size: .75rem; font-weight: 700; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
 .ws-tile:hover { border-color: var(--border-strong); color: var(--text); }
 .ws-tile-selected, .ws-tile-selected:hover { background: var(--accent); border-color: var(--accent-strong); color: var(--on-accent); }

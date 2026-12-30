@@ -508,7 +508,7 @@ describe('@ 파일 검색 배선 (docs/sdlc/input-triggers/)', () => {
     writeFileSync(join(repoPath, 'notes', 'a.txt'), 'x')
     const repoId = (await core.repos.create({ workspaceId, name: 'api', path: repoPath })).id
 
-    const result = await core.files.search({ workspaceId, repoId, query: 'a.txt' })
+    const result = await core.files.search({ workspaceId, repoId, query: 'a.txt', scope: 'mention' })
 
     expect(result).toEqual({ ok: true, files: [{ path: 'notes/a.txt' }], truncated: false })
     close(core)

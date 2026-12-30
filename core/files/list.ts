@@ -8,7 +8,8 @@ const DEFAULT_TIMEOUT_MS = 5_000
 
 export type RepoFileList =
   | { ok: true; files: string[]; truncated: boolean }
-  | { ok: false; reason: string }
+  /** `notRepo`는 git이 "저장소가 아니다"라고 답했을 때만이다 — git이 없거나 시간 초과면 알 수 없다 */
+  | { ok: false; reason: string; notRepo?: true }
 
 export interface ListDeps {
   /** 어디서 띄우나 (wsl-support FR-25) — WSL repo면 그 distro의 git이고 Windows의 git은 찾지 않는다. 기본 host */
@@ -40,13 +41,11 @@ export async function listRepoFiles(root: string, deps: ListDeps = {}): Promise<
     return { ok: false, reason: `git을 띄우지 못했습니다: ${result.failure.message}` }
   }
   if (result.code !== 0) {
-    const first = result.stderr.trim().split('\n')[0] ?? ''
-    return {
-      ok: false,
-      reason: /not a git repository/i.test(result.stderr)
-        ? 'git 저장소가 아니라 파일 목록을 만들 수 없습니다'
-        : `git이 파일 목록을 주지 못했습니다${first ? `: ${first}` : ''}`
+    if (/not a git repository/i.test(result.stderr)) {
+      return { ok: false, reason: 'git 저장소가 아니라 파일 목록을 만들 수 없습니다', notRepo: true }
     }
+    const first = result.stderr.trim().split('\n')[0] ?? ''
+    return { ok: false, reason: `git이 파일 목록을 주지 못했습니다${first ? `: ${first}` : ''}` }
   }
   const all = result.stdout.split('\0').filter(Boolean)
   return {
@@ -54,4 +53,22 @@ export async function listRepoFiles(root: string, deps: ListDeps = {}): Promise<
     files: all.length > MAX_LISTED_FILES ? all.slice(0, MAX_LISTED_FILES) : all,
     truncated: all.length > MAX_LISTED_FILES
   }
+}
+
+/**
+ * git이 무시하는 것 — 폴더 칸만 쓴다 (docs/sdlc/folder-view/ FR-2). 폴더째 무시되면 `--directory`가 안을 훑지 않고 `node_modules/`처럼
+ * 끝에 `/`를 붙여 이름만 준다. 못 얻으면 빈 목록이다 — 트리는 추적 중인 파일로 선다.
+ */
+export async function listIgnored(root: string, deps: ListDeps = {}): Promise<string[]> {
+  const result = await runGit(
+    { env: deps.env ?? HOST_ENV, cwd: root },
+    ['ls-files', '-oi', '--exclude-standard', '--directory', '-z'],
+    {
+      timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      ...(deps.findGit ? { findGit: deps.findGit } : {}),
+      ...(deps.spawn ? { spawn: deps.spawn } : {})
+    }
+  )
+  if (result.failure || result.code !== 0) return []
+  return result.stdout.split('\0').filter(Boolean).slice(0, MAX_LISTED_FILES)
 }
