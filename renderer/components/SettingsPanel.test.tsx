@@ -84,6 +84,8 @@ function makeClient(
       summaryModel: vi.fn(async () => 'haiku'),
       setSummaryModel: vi.fn(async (model: string) => model.trim() || 'haiku'),
       // 맡긴 이슈의 자동 모델 (delegated-issues FR-32) — 기본은 정하지 않은 상태
+      homeModel: vi.fn(async () => ({ saved: null, effective: null })),
+      setHomeModel: vi.fn(async (m: DelegationModel | null) => ({ saved: m, effective: m })),
       delegationModel: vi.fn(async () => null),
       setDelegationModel: vi.fn(async (m: DelegationModel | null) => m),
       sessionIdleMinutes: vi.fn(async () => 10),
@@ -1480,6 +1482,25 @@ describe('SettingsPanel — 맡긴 이슈 (docs/sdlc/delegated-issues/ FR-32~34)
       expect(screen.getByText('모델을 비우고 저장하면 맡긴 이슈가 더는 자동으로 돌지 않습니다.')).toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: '자동 모델 저장' }))
       expect(setDelegationModel).toHaveBeenCalledWith(null)
+    })
+
+    it('홈 대화 모델은 제 칸에서 읽고 저장한다 — 자동 모델을 건드리지 않는다 (home-dispatch FR-9)', async () => {
+      const setHomeModel = vi.fn(async (m: DelegationModel | null) => ({ saved: m, effective: m }))
+      const setDelegationModel = vi.fn(async (m: DelegationModel | null) => m)
+      const free: DelegationModel = { agentKind: 'opencode', model: 'corp/free', effort: null }
+      await openApp(makeClient({
+        homeModel: vi.fn(async () => ({ saved: null, effective: free })), delegationModel: vi.fn(async () => free), setHomeModel, setDelegationModel
+      }))
+      // 따르고 있는 자동 모델을 칸에 채우지 않는다 — 저장하면 그 값에 굳는다
+      expect(await screen.findByLabelText('홈 모델')).toHaveValue('')
+      await userEvent.type(screen.getByLabelText('홈 모델'), 'sonnet')
+      await userEvent.click(screen.getByRole('tab', { name: '정보' }))
+      await userEvent.click(screen.getByRole('tab', { name: '앱' }))
+      await userEvent.click(screen.getByRole('button', { name: '홈 모델 저장' }))
+      expect(setHomeModel).toHaveBeenCalledWith({ agentKind: 'claude-code', model: 'sonnet', effort: null })
+      expect(setDelegationModel).not.toHaveBeenCalled()
+      await userEvent.clear(screen.getByLabelText('홈 모델'))
+      expect(screen.getByText('모델을 비우고 저장하면 맡긴 이슈의 자동 모델을 따릅니다.')).toBeInTheDocument()
     })
 
     it('저장이 실패하면 까닭을 보이고 고치던 값이 남는다', async () => {

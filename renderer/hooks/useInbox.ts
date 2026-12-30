@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useClient } from '../client/ClientProvider'
-import type { InboxCounts, Run } from '@shared/models'
+import type { InboxBlocked, InboxCounts, Run } from '@shared/models'
 import { conversationIdOf } from '../conversation'
 import type { InboxDigests } from '../inboxView'
 
@@ -22,6 +22,7 @@ const EMPTY: InboxCounts = { total: 0, byWorkspace: {} }
 export function useInbox(open: boolean) {
   const client = useClient()
   const [items, setItems] = useState<Run[]>([])
+  const [blocked, setBlocked] = useState<InboxBlocked[]>([])
   const [counts, setCounts] = useState<InboxCounts>(EMPTY)
   const [digests, setDigests] = useState<InboxDigests>(new Map())
   const [error, setError] = useState<string | null>(null)
@@ -31,9 +32,10 @@ export function useInbox(open: boolean) {
   const refresh = useCallback(async () => {
     const turn = ++latest.current
     try {
-      const [list, next] = await Promise.all([client.runs.inbox(), client.runs.inboxCounts()])
+      const [list, stuck, next] = await Promise.all([client.runs.inbox(), client.runs.inboxBlocked(), client.runs.inboxCounts()])
       if (turn !== latest.current) return
       setItems(list)
+      setBlocked(stuck)
       setCounts(next)
       const read = await client.runs.inboxDigests(list.map(conversationIdOf))
       if (turn !== latest.current) return
@@ -64,5 +66,5 @@ export function useInbox(open: boolean) {
     else setError(null)
   }), [client, open, refresh])
 
-  return { items, digests, counts, error, refresh }
+  return { items, blocked, digests, counts, error, refresh }
 }

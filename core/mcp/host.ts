@@ -161,7 +161,7 @@ export function createMcpHost(opts: McpHostOptions) {
       // 얻는 것은 "권한이 절대 섞이지 않는다"는 보장이다 (실측 노트 Q28).
       // 도구가 보는 run은 **지금 열려 있는 턴**이다 — `propose_issue`가 그 턴의 id를 적는다
       const mcp = ctx.scope === 'all'
-        ? buildAllServer(opts.deps)
+        ? buildAllServer(opts.deps, { workspaceId: ctx.workspaceId, rootRunId: ctx.rootRunId, runId: ctx.turnRunId })
         : buildWorkspaceServer({
           runId: ctx.turnRunId, rootRunId: ctx.rootRunId, workspaceId: ctx.workspaceId, permission: ctx.permission,
           agentKind: ctx.agentKind, dialect: ctx.dialect, env: ctx.env

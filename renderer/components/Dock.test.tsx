@@ -12,8 +12,7 @@ import { CodePaneSlotContext } from './code/CodePaneContext'
 import { createCodeBufferStore } from '../store/codeBuffers'
 import { createCloseGuard } from '../store/closeGuard'
 import { createPendingSaves } from '../store/pendingSaves'
-import { Dock, type DockVariant } from './Dock'
-import { MIN_DOCK_PX } from '../dockHeight'
+import { Dock } from './Dock'
 import type { PaneKind } from '../code/layout'
 import type { OneDeskClient } from '@shared/client'
 import type { IssueProposal, ItemChange, Repo, Run, Workspace } from '@shared/models'
@@ -117,7 +116,7 @@ function makeClient(
   } as unknown as OneDeskClient
 }
 
-const WORKSPACE: DockVariant = { kind: 'workspace', pane: null, onOpenPane: () => {}, onReveal: () => {}, listSlot: null }
+const WORKSPACE = { pane: null, onOpenPane: () => {}, onReveal: () => {}, listSlot: null }
 
 function renderDock(
   runs: Run[],
@@ -149,37 +148,8 @@ function renderDock(
             selectedRepoId={null}
             onClearRepoFilter={vi.fn()}
             focusConversationId={focusConversationId}
-            onFocusConsumed={vi.fn()} focusReply={false} variant={WORKSPACE}
+            onFocusConsumed={vi.fn()} {...WORKSPACE}
           />
-        </DraftProvider>
-      </RunEventProvider>
-    </ClientProvider>
-  )
-}
-
-/** 접기 · 최대화 · 높이는 홈 도크에만 있다 (docs/sdlc/right-tabs/ FR-14·15). 펼침은 App이 쥐므로 그 자리를 대신한다 */
-function HomeDock({ runs, focus, over }: { runs: Run[]; focus: string | null; over: Partial<Parameters<typeof Dock>[0]> }) {
-  const [open, setOpen] = useState(true)
-  return (
-    <Dock
-      variant={{ kind: 'home', cwd: '/data/home-conversation', open, onOpenChange: setOpen }}
-      runs={runs} error={null} workspaceId="w1" workspaces={workspaces} repos={[]} reposError={null}
-      queue={null} queueError={null} onChangeLimit={vi.fn()} chips={[]} onRemoveChip={vi.fn()} onRunStarted={vi.fn()}
-      draftPrompt="" draftCwd={null} selectedRepoId={null} onClearRepoFilter={vi.fn()}
-      focusConversationId={focus} onFocusConsumed={vi.fn()} focusReply={false}
-      {...over}
-    />
-  )
-}
-
-function renderHomeDock(
-  runs: Run[], focus: string | null = null, over: Partial<Parameters<typeof Dock>[0]> = {}, store: RunEventStore = createRunEventStore()
-) {
-  return render(
-    <ClientProvider client={makeClient()}>
-      <RunEventProvider store={store}>
-        <DraftProvider store={createDraftStore()}>
-          <HomeDock runs={runs} focus={focus} over={over} />
         </DraftProvider>
       </RunEventProvider>
     </ClientProvider>
@@ -480,19 +450,6 @@ describe('Dock', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('큐 상태를 불러오지 못했습니다')
   })
 
-  it('홈 도크를 접으면 본문이 사라진다', async () => {
-    const store = createRunEventStore()
-    store.hydrate('run-1', [textEvent('run-1', '로그 줄')])
-    renderHomeDock([makeRun()], null, {}, store)
-
-    await userEvent.click(screen.getByText('토큰 버그 고쳐줘'))
-    // 진행 중인 턴은 접힌 채로도 지금까지의 마지막 텍스트를 답 칸에 흘린다
-    // (docs/sdlc/conversation-timeline/ spec FR-12) — 펼치지 않아도 보인다.
-    expect(await screen.findByText('로그 줄', { selector: '.turn-answer p' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '대화창 숨기기' }))
-    expect(screen.queryByText('로그 줄')).toBeNull()
-  })
-
   it('탭을 옮기면 입력 중이던 프롬프트가 다른 대화로 따라가지 않는다', async () => {
     // key가 없으면 탭만 옮겨도 RunPanel 인스턴스가 그대로 남아, 입력 중이던
     // 프롬프트가 다른 대화의 입력부에 그대로 나타난다 — 예전에는 로그 뷰로
@@ -680,7 +637,7 @@ describe('Dock workspace 전환', () => {
       runs: [], error: null, workspaceId: 'w1', workspaces, repos, reposError: null,
       queue: null, queueError: null, onChangeLimit: vi.fn(), chips: [], onRemoveChip: vi.fn(),
       onRunStarted: vi.fn(), draftPrompt: '', draftCwd: null, selectedRepoId: null, onClearRepoFilter: vi.fn(),
-      focusConversationId: null, onFocusConsumed: vi.fn(), focusReply: false, variant: WORKSPACE,
+      focusConversationId: null, onFocusConsumed: vi.fn(), ...WORKSPACE,
       ...over
     }
   }
@@ -989,224 +946,52 @@ describe('Dock 자동 확인', () => {
   })
 })
 
-describe('Dock 크기 조절', () => {
-  // jsdom은 레이아웃을 계산하지 않는다 — 여기서 답할 수 있는 것은 "핸들이
-  // 있는가"와 "드래그가 높이 값을 바꾸는가"뿐이고, "실제로 커 보이는가"는
-  // 앱을 열어야 안다. 그 경계를 흐리지 않으려고 스타일 값만 단언한다.
-  function dock() {
-    return document.querySelector('.dock') as HTMLElement
+describe('도크 안쪽의 Esc (docs/sdlc/conversation-timeline/ spec FR-39)', () => {
+  // App은 document의 Esc로 보이는 탭의 열린 항목을 닫는다 — 메뉴나 편집을 닫는 Esc가 거기까지 가면 보던 상세가 같이 닫힌다
+  const spyDocument = () => {
+    const seen = vi.fn()
+    document.addEventListener('keydown', seen)
+    return { seen, off: () => document.removeEventListener('keydown', seen) }
   }
+  const conv = [makeRun({ id: 'a1', rootRunId: 'a1', status: 'succeeded', userPrompt: '보던 대화' })]
 
-  // pointerdown은 React 핸들러가 받아야 하므로 fireEvent로 보낸다(raw dispatch는
-  // 합성 이벤트 계층에 닿지 않는다). move/up은 Dock이 window에 직접 걸어둔
-  // 네이티브 리스너라 window로 보낸다 — 포인터가 도크 밖으로 나가도 따라오게
-  // 하려고 그렇게 돼 있다.
-  function drag(handle: HTMLElement, fromY: number, toY: number) {
-    // fireEvent.pointerDown은 이 jsdom에서 clientY를 싣지 않아 startY가
-    // undefined가 된다. MouseEvent는 좌표를 제대로 나르고, bubbles:true면
-    // React 루트 리스너까지 올라가 onPointerDown이 받는다.
-    handle.dispatchEvent(new MouseEvent('pointerdown', { clientY: fromY, bubbles: true }))
-    // window로 직접 보내는 이벤트는 React의 합성 계층을 거치지 않으므로
-    // 상태 갱신이 자동으로 flush되지 않는다 — act로 감싸야 DOM에 반영된다.
-    act(() => {
-      window.dispatchEvent(new MouseEvent('pointermove', { clientY: toY }))
-      window.dispatchEvent(new MouseEvent('pointerup'))
-    })
-  }
-
-  beforeEach(() => { localStorage.clear() })
-
-  it('열려 있으면 크기 조절 핸들이 있다', () => {
-    renderHomeDock([makeRun({ id: 'a1', rootRunId: 'a1' })])
-    expect(screen.getByRole('separator', { name: '대화창 크기 조절' })).toBeInTheDocument()
-  })
-
-  it('접혀 있으면 핸들이 없다 — 접힌 도크는 헤더뿐이라 조절할 것이 없다', async () => {
-    renderHomeDock([makeRun({ id: 'a1', rootRunId: 'a1' })])
-    await userEvent.click(screen.getByRole('button', { name: '대화창 숨기기' }))
-    expect(screen.queryByRole('separator', { name: '대화창 크기 조절' })).not.toBeInTheDocument()
-  })
-
-  it('핸들은 키보드로도 닿고 ↑↓로 높이가 바뀐다', async () => {
-    renderHomeDock([makeRun({ id: 'a1', rootRunId: 'a1' })])
-    const handle = screen.getByRole('separator', { name: '대화창 크기 조절' })
-    expect(handle).toHaveAttribute('tabindex', '0')
-    const before = parseFloat(dock().style.height)
-    expect(handle).toHaveAttribute('aria-valuenow', String(Math.round(before)))
-
-    handle.focus()
-    await userEvent.keyboard('{ArrowUp}')
-    const grown = parseFloat(dock().style.height)
-    expect(grown).toBeGreaterThan(before)
-    expect(handle).toHaveAttribute('aria-valuenow', String(Math.round(grown)))
-
-    await userEvent.keyboard('{ArrowDown}')
-    expect(parseFloat(dock().style.height)).toBe(before)
-  })
-
-  it('창이 줄면 도크도 줄고, 창이 돌아오면 끌어 둔 높이로 돌아간다', () => {
-    const original = window.innerHeight
+  it.each([
+    ['대화 메뉴', '대화 메뉴', () => screen.queryByRole('menu')],
+    ['이름 편집', '보던 대화 이름 바꾸기', () => screen.queryByRole('textbox', { name: '보던 대화 새 이름' })],
+    ['슬롯 상한 편집', /실행 슬롯/, () => screen.queryByLabelText('동시 실행 상한')]
+  ] as const)('%s을 닫는 Esc는 document까지 가지 않는다', async (_, button, opened) => {
+    render(
+      <ClientProvider client={makeClient()}>
+        <RunEventProvider store={createRunEventStore()}>
+          <DraftProvider store={createDraftStore()}>
+            <Dock
+              {...WORKSPACE} runs={conv} error={null} workspaceId="w1" workspaces={workspaces} repos={repos} reposError={null}
+              queue={{ running: 0, limit: 3, waiting: 0 }} queueError={null} onChangeLimit={vi.fn()} chips={[]} onRemoveChip={vi.fn()}
+              onRunStarted={vi.fn()} draftPrompt="" draftCwd={null} selectedRepoId={null} onClearRepoFilter={vi.fn()}
+              focusConversationId="a1" onFocusConsumed={vi.fn()}
+            />
+          </DraftProvider>
+        </RunEventProvider>
+      </ClientProvider>
+    )
+    await userEvent.click(screen.getByRole('button', { name: button }))
+    expect(opened()).not.toBeNull()
+    const { seen, off } = spyDocument()
     try {
-      renderHomeDock([makeRun({ id: 'a1', rootRunId: 'a1' })])
-      drag(screen.getByRole('separator', { name: '대화창 크기 조절' }), 500, 300)
-      const dragged = dock().style.height
-
-      window.innerHeight = 454
-      act(() => { window.dispatchEvent(new Event('resize')) })
-      expect(parseFloat(dock().style.height)).toBe(MIN_DOCK_PX)
-
-      window.innerHeight = original
-      act(() => { window.dispatchEvent(new Event('resize')) })
-      expect(dock().style.height).toBe(dragged)
-    } finally {
-      window.innerHeight = original
-    }
-  })
-
-  it('위로 끌면 대화창이 커진다', () => {
-    renderHomeDock([makeRun({ id: 'a1', rootRunId: 'a1' })])
-    const before = dock().style.height
-    drag(screen.getByRole('separator', { name: '대화창 크기 조절' }), 500, 300)
-    const after = dock().style.height
-    expect(parseFloat(after)).toBeGreaterThan(parseFloat(before))
-  })
-
-  it('핸들을 더블클릭하면 기본 높이로 돌아간다', async () => {
-    renderHomeDock([makeRun({ id: 'a1', rootRunId: 'a1' })])
-    const handle = screen.getByRole('separator', { name: '대화창 크기 조절' })
-    const original = dock().style.height
-    drag(handle, 500, 300)
-    expect(dock().style.height).not.toBe(original)
-
-    await userEvent.dblClick(handle)
-    expect(dock().style.height).toBe(original)
-  })
-})
-
-/**
- * 도크 헤더 — 토글·최대화·Esc (`docs/sdlc/conversation-timeline/` spec FR-37~FR-39).
- *
- * jsdom은 레이아웃을 계산하지 않는다 — "세 패널이 정말 숨는가"는 CSS(`.main:has(> .dock-max)`)와
- * e2e(`composer.e2e.ts`)가 답한다. 여기서는 클래스·인라인 높이·이름·키 처리만 본다.
- */
-describe('Dock 헤더 — 토글·최대화·Esc', () => {
-  function dock() {
-    return document.querySelector('.dock') as HTMLElement
-  }
-
-  beforeEach(() => { localStorage.clear() })
-
-  it('토글의 이름은 대화창 숨기기/보이기다 — 글자에 "실행"이 없다', async () => {
-    // 아이콘이 aria-hidden이면 이름이 정확히 "실행"이 되어 전송 버튼의
-    // `{ name: '실행', exact: true }`와 부딪힌다(FR-37). "접기"/"펼치기"는 턴의 `접기`와 부딪힌다.
-    renderHomeDock([])
-    const toggle = screen.getByRole('button', { name: '대화창 숨기기' })
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(toggle).not.toHaveTextContent('실행')
-    expect(toggle).toHaveTextContent('대화')
-
-    await userEvent.click(toggle)
-    expect(screen.getByRole('button', { name: '대화창 보이기' })).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByLabelText('지시')).toBeNull()
-  })
-
-  it('최대화하면 도크에 dock-max가 붙고 인라인 높이·크기 조절 핸들이 없다', async () => {
-    renderHomeDock([])
-    expect(dock().style.height).not.toBe('')
-    await userEvent.click(screen.getByRole('button', { name: '대화창 최대화' }))
-
-    expect(dock()).toHaveClass('dock-max')
-    expect(dock().style.height).toBe('')
-    expect(screen.queryByRole('separator', { name: '대화창 크기 조절' })).toBeNull()
-
-    // 같은 단추가 되돌린다 — "축소"라 부르지 않는다: 패널의 `축소`와 부분 일치로 부딪힌다(FR-38).
-    await userEvent.click(screen.getByRole('button', { name: '대화창 원래 크기로' }))
-    expect(dock()).not.toHaveClass('dock-max')
-    expect(dock().style.height).not.toBe('')
-  })
-
-  it('접힌 도크에서 최대화를 누르면 펼치면서 최대화한다', async () => {
-    renderHomeDock([])
-    await userEvent.click(screen.getByRole('button', { name: '대화창 숨기기' }))
-    await userEvent.click(screen.getByRole('button', { name: '대화창 최대화' }))
-    expect(dock()).toHaveClass('dock-max')
-    expect(screen.getByLabelText('지시')).toBeInTheDocument()
-  })
-
-  it('최대화한 도크를 접으면 최대화도 풀린다 — 접힌 도크가 본문을 가리면 안 된다', async () => {
-    renderHomeDock([])
-    await userEvent.click(screen.getByRole('button', { name: '대화창 최대화' }))
-    await userEvent.click(screen.getByRole('button', { name: '대화창 숨기기' }))
-    expect(dock()).not.toHaveClass('dock-max')
-    expect(screen.getByRole('button', { name: '대화창 최대화' })).toBeInTheDocument()
-    // 접힌 도크는 최대화 여부와 상관없이 dock-max가 없다(`open && maximized`) — 위 두 단언은 접는 것만으로
-    // 참이다. 풀렸는지는 **다시 펼쳐야** 드러난다(리뷰가 찾은 공허한 테스트).
-    await userEvent.click(screen.getByRole('button', { name: '대화창 보이기' }))
-    expect(dock()).not.toHaveClass('dock-max')
-    expect(dock().style.height).not.toBe('')
-  })
-
-  it('슬롯 상한을 고치다 누른 Esc는 편집만 닫는다 — 최대화는 그대로다 (FR-39 안쪽부터)', async () => {
-    const onChangeLimit = vi.fn()
-    renderHomeDock([], null, { queue: { running: 0, limit: 3, waiting: 0 }, onChangeLimit })
-    await userEvent.click(screen.getByRole('button', { name: '대화창 최대화' }))
-    await userEvent.click(screen.getByRole('button', { name: /실행 슬롯/ }))
-    expect(screen.getByLabelText('동시 실행 상한')).toHaveFocus()
-    await userEvent.keyboard('{Escape}')
-    expect(screen.queryByLabelText('동시 실행 상한')).toBeNull()
-    expect(dock()).toHaveClass('dock-max')
-    expect(onChangeLimit).not.toHaveBeenCalled()
-  })
-
-  it('Esc가 최대화를 풀고, 그 Esc는 document까지 가지 않는다', async () => {
-    // App은 document의 Esc로 열린 항목을 닫는다 — 최대화를 푸는 Esc에 그것까지 같이 돌면
-    // 숨어 있던 패널이 돌아오면서 보던 상세가 닫혀 있다(FR-39).
-    const onDocument = vi.fn()
-    document.addEventListener('keydown', onDocument)
-    try {
-      renderHomeDock([])
-      await userEvent.click(screen.getByRole('button', { name: '대화창 최대화' }))
       await userEvent.keyboard('{Escape}')
-      expect(dock()).not.toHaveClass('dock-max')
-      expect(onDocument).not.toHaveBeenCalled()
-    } finally {
-      document.removeEventListener('keydown', onDocument)
-    }
+      expect(opened()).toBeNull()
+      expect(seen).not.toHaveBeenCalled()
+    } finally { off() }
   })
 
-  it('최대화하지 않았으면 Esc를 삼키지 않는다 — 열린 항목 닫기가 그대로 돈다', async () => {
-    const onDocument = vi.fn()
-    document.addEventListener('keydown', onDocument)
+  it('안쪽에 풀 것이 없으면 Esc를 삼키지 않는다', async () => {
+    renderDock([])
+    await userEvent.click(screen.getByLabelText('지시'))
+    const { seen, off } = spyDocument()
     try {
-      renderHomeDock([])
-      await userEvent.click(screen.getByLabelText('지시'))
       await userEvent.keyboard('{Escape}')
-      expect(onDocument).toHaveBeenCalled()
-    } finally {
-      document.removeEventListener('keydown', onDocument)
-    }
-  })
-
-  it('안쪽의 Esc가 먼저다 — 메뉴를 닫는 Esc는 최대화를 풀지 않는다', async () => {
-    renderHomeDock([makeRun({ id: 'a1', rootRunId: 'a1', status: 'succeeded', userPrompt: '보던 대화' })], 'a1')
-    await userEvent.click(screen.getByRole('button', { name: '대화창 최대화' }))
-    await userEvent.click(screen.getByRole('button', { name: '대화 메뉴' }))
-    await userEvent.keyboard('{Escape}')
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(dock()).toHaveClass('dock-max')
-
-    // 두 번째 Esc는 안쪽에 풀 것이 없으니 최대화를 푼다.
-    await userEvent.keyboard('{Escape}')
-    expect(dock()).not.toHaveClass('dock-max')
-  })
-
-  it('이름 편집을 취소하는 Esc도 최대화를 풀지 않는다', async () => {
-    renderHomeDock([makeRun({ id: 'a1', rootRunId: 'a1', status: 'succeeded', userPrompt: '보던 대화' })])
-    await userEvent.click(screen.getByRole('button', { name: '대화창 최대화' }))
-    await userEvent.click(screen.getByRole('button', { name: '보던 대화 이름 바꾸기' }))
-    await userEvent.keyboard('{Escape}')
-    expect(screen.queryByRole('textbox', { name: '보던 대화 새 이름' })).toBeNull()
-    expect(dock()).toHaveClass('dock-max')
+      expect(seen).toHaveBeenCalled()
+    } finally { off() }
   })
 })
 
@@ -1367,7 +1152,7 @@ describe('Dock 대화 헤더', () => {
               error={null} workspaceId="w1" workspaces={workspaces} repos={repos} reposError={null}
               queue={null} queueError={null} onChangeLimit={vi.fn()} chips={[]} onRemoveChip={vi.fn()}
               onRunStarted={vi.fn()} draftPrompt="" draftCwd={null} selectedRepoId={null} onClearRepoFilter={vi.fn()}
-              focusConversationId="a1" onFocusConsumed={vi.fn()} focusReply={false} variant={WORKSPACE}
+              focusConversationId="a1" onFocusConsumed={vi.fn()} {...WORKSPACE}
             />
           </DraftProvider>
         </RunEventProvider>
@@ -1388,7 +1173,7 @@ describe('Dock 대화 헤더', () => {
       error: null, workspaceId: 'w1', workspaces, repos: named, reposError: null,
       queue: null, queueError: null, onChangeLimit: vi.fn(), chips: [], onRemoveChip: vi.fn(),
       onRunStarted: vi.fn(), draftPrompt: '', draftCwd: null, selectedRepoId: null, onClearRepoFilter: vi.fn(),
-      focusConversationId: 'a1', onFocusConsumed: vi.fn(), focusReply: false, variant: WORKSPACE
+      focusConversationId: 'a1', onFocusConsumed: vi.fn(), ...WORKSPACE
     }
     render(
       <ClientProvider client={makeClient()}>
@@ -1482,7 +1267,7 @@ describe('repo 구획과 사이드바 거름 (docs/sdlc/dock-repo-sections/)', (
               reposError={null} queue={null} queueError={null} onChangeLimit={vi.fn()} chips={[]} onRemoveChip={vi.fn()}
               onRunStarted={vi.fn()} draftPrompt="" draftCwd={null} selectedRepoId={opts.selectedRepoId ?? null}
               onClearRepoFilter={opts.onClear ?? vi.fn()}
-              focusConversationId={opts.focus ?? null} onFocusConsumed={vi.fn()} focusReply={false} variant={WORKSPACE}
+              focusConversationId={opts.focus ?? null} onFocusConsumed={vi.fn()} {...WORKSPACE}
             />
           </DraftProvider>
         </RunEventProvider>
@@ -1641,8 +1426,8 @@ describe('코드 칸 (docs/sdlc/code-editor/ FR-1~FR-7·FR-23)', () => {
           runs={list} error={null} workspaceId="w1" workspaces={workspaces} repos={repoList} reposError={null}
           queue={null} queueError={null} onChangeLimit={vi.fn()} chips={[]} onRemoveChip={vi.fn()}
           onRunStarted={vi.fn()} draftPrompt="" draftCwd={null} selectedRepoId={null} onClearRepoFilter={vi.fn()}
-          focusConversationId={null} onFocusConsumed={vi.fn()} focusReply={false}
-          variant={{ kind: 'workspace', pane, onOpenPane: setPane, onReveal, listSlot: null }}
+          focusConversationId={null} onFocusConsumed={vi.fn()}
+          pane={pane} onOpenPane={setPane} onReveal={onReveal} listSlot={null}
         />
       </>
     )
@@ -1866,41 +1651,6 @@ describe('코드 칸 (docs/sdlc/code-editor/ FR-1~FR-7·FR-23)', () => {
   })
 })
 
-describe('홈의 답하기 — focusReply (docs/sdlc/home/ FR-9)', () => {
-  function renderReply(focusReply: boolean) {
-    const onFocusConsumed = vi.fn()
-    render(
-      <ClientProvider client={makeClient()}>
-        <RunEventProvider store={createRunEventStore()}>
-          <DraftProvider store={createDraftStore()}>
-            <Dock
-              runs={[makeRun({ id: 'a1', rootRunId: 'a1', userPrompt: '답을 기다리는 대화', needsAnswer: true })]}
-              error={null} workspaceId="w1" workspaces={workspaces} repos={repos} reposError={null}
-              queue={null} queueError={null} onChangeLimit={vi.fn()} chips={[]} onRemoveChip={vi.fn()} onRunStarted={vi.fn()}
-              draftPrompt="" draftCwd={null} selectedRepoId={null} onClearRepoFilter={vi.fn()}
-              focusConversationId="a1" onFocusConsumed={onFocusConsumed} focusReply={focusReply}
-              variant={WORKSPACE}
-            />
-          </DraftProvider>
-        </RunEventProvider>
-      </ClientProvider>
-    )
-    return onFocusConsumed
-  }
-
-  it('focusConversationId와 함께 서면 그 대화의 입력칸에 포커스하고, 같은 onFocusConsumed로 치운다', async () => {
-    const consumed = renderReply(true)
-    await waitFor(() => expect(screen.getByRole('textbox', { name: '지시' })).toHaveFocus())
-    expect(consumed).toHaveBeenCalled()
-  })
-
-  it('focusReply가 없으면 대화만 열고 입력칸에 포커스하지 않는다', async () => {
-    const consumed = renderReply(false)
-    await waitFor(() => expect(consumed).toHaveBeenCalled())
-    expect(screen.getByRole('textbox', { name: '지시' })).not.toHaveFocus()
-  })
-})
-
 describe('이슈화 제안 (docs/sdlc/agent-proposals/ FR-21~24)', () => {
   const proposal = (over: Partial<IssueProposal> = {}): IssueProposal => ({
     id: 'p1', workspaceId: 'w1', rootRunId: 'run-1', runId: 'run-1', status: 'pending', createdAt: 1, decidedAt: null,
@@ -1964,53 +1714,6 @@ describe('이슈화 제안 (docs/sdlc/agent-proposals/ FR-21~24)', () => {
   })
 })
 
-describe('홈 도크 (docs/sdlc/home-conversation/ FR-12·FR-13a, plan §0-11)', () => {
-  const HOME_CWD = '/data/home-conversation'
-
-  function homeDock(open: boolean, onOpenChange = vi.fn(), runs: Run[] = []) {
-    return (
-      <ClientProvider client={makeClient()}>
-        <RunEventProvider store={createRunEventStore()}>
-          <DraftProvider store={createDraftStore()}>
-            <Dock
-              variant={{ kind: 'home', cwd: HOME_CWD, open, onOpenChange }}
-              runs={runs} error={null} workspaceId="w1" workspaces={workspaces} repos={[]} reposError={null}
-              queue={null} queueError={null} onChangeLimit={vi.fn()} chips={[]} onRemoveChip={vi.fn()} onRunStarted={vi.fn()}
-              draftPrompt="" draftCwd={null} selectedRepoId={null} onClearRepoFilter={vi.fn()}
-              focusConversationId={null} onFocusConsumed={vi.fn()} focusReply={false}
-            />
-          </DraftProvider>
-        </RunEventProvider>
-      </ClientProvider>
-    )
-  }
-
-  it('펼침은 App이 쥔다 — 접힌 채 그리고, 토글은 onOpenChange로 나간다', async () => {
-    const onOpenChange = vi.fn()
-    const homeRun = makeRun({ id: 'h1', cwd: HOME_CWD, userPrompt: '내가 뭐 하고 있었지' })
-    render(homeDock(false, onOpenChange, [homeRun]))
-    expect(screen.getByRole('button', { name: '대화창 보이기' })).toHaveTextContent('홈 대화')
-    expect(screen.getByText('모든 workspace를 읽습니다')).toBeInTheDocument()
-    expect(screen.getByText('읽기 전용')).toBeInTheDocument()
-    expect(screen.getByText(/^대화 1 · /)).toBeInTheDocument()
-    expect(screen.queryByRole('textbox', { name: '지시' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '대화창 보이기' }))
-    expect(onOpenChange).toHaveBeenCalledWith(true)
-  })
-
-  it('펼치면 대화 줄과 헤더에 내부 폴더 이름이 없고, 메뉴에 이슈 할당이 없다', async () => {
-    const homeRun = makeRun({ id: 'h1', cwd: HOME_CWD, userPrompt: '내가 뭐 하고 있었지' })
-    render(homeDock(true, vi.fn(), [homeRun]))
-    // 줄 버튼 — 줄 끝의 이름 바꾸기·끝내기도 제목을 이름에 품는다
-    await userEvent.click(document.querySelector<HTMLElement>('button.dock-conv')!)
-    await screen.findByText('내가 뭐 하고 있었지', { selector: '.conv-title' })
-    expect(document.body.textContent).not.toContain('home-conversation')
-    await userEvent.click(screen.getByRole('button', { name: '대화 메뉴' }))
-    expect(screen.getByRole('menuitem', { name: '이름 바꾸기' })).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: '이슈 할당' })).not.toBeInTheDocument()
-  })
-})
-
 describe('사이드바로 옮긴 대화 목록 (docs/sdlc/sidebar-conversations/)', () => {
   function Host({ inSidebar, runs, onReveal }: { inSidebar: boolean; runs: Run[]; onReveal: () => void }) {
     const [slot, setSlot] = useState<HTMLElement | null>(null)
@@ -2021,8 +1724,8 @@ describe('사이드바로 옮긴 대화 목록 (docs/sdlc/sidebar-conversations/
           runs={runs} error={null} workspaceId="w1" workspaces={workspaces} repos={repos} reposError={null}
           queue={null} queueError={null} onChangeLimit={vi.fn()} chips={[]} onRemoveChip={vi.fn()} onRunStarted={vi.fn()}
           draftPrompt="" draftCwd={null} selectedRepoId={null} onClearRepoFilter={vi.fn()}
-          focusConversationId={null} onFocusConsumed={vi.fn()} focusReply={false}
-          variant={{ kind: 'workspace', pane: null, onOpenPane: vi.fn(), onReveal, listSlot: slot }}
+          focusConversationId={null} onFocusConsumed={vi.fn()}
+          pane={null} onOpenPane={vi.fn()} onReveal={onReveal} listSlot={slot}
         />
       </>
     )

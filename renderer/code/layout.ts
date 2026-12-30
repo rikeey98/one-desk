@@ -1,6 +1,6 @@
 /**
  * 코드 칸의 폭 (docs/sdlc/code-editor/ spec FR-4). 열림과 종류는 `rightBar.ts`가 쥔다. 화면 기하값이라 core가 아니라 이 장비의 localStorage에 둔다
- * (`listWidth.ts`·`dockHeight.ts`와 같은 방식). 경계값을 렌더링 없이 고정하려고 순수 함수로 뗀다.
+ * (`listWidth.ts`와 같은 방식). 경계값을 렌더링 없이 고정하려고 순수 함수로 뗀다.
  */
 
 /** 칸의 종류 — 한 번에 하나만 보인다(spec FR-3). 그림은 docs/sdlc/drawings/ FR-11. 변경사항은 셋째 사이클에서 더한다 */

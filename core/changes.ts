@@ -227,6 +227,16 @@ export function notifyingProposals(repo: ProposalRepository, notify: Notify): Pr
       notify({ workspaceId: made.workspaceId, kind: 'proposal' })
       return made
     },
+    createTaskProposal(input) {
+      const made = repo.createTaskProposal(input)
+      notify({ workspaceId: made.workspaceId, kind: 'proposal' })
+      return made
+    },
+    acceptTask(id, result) {
+      const accepted = repo.acceptTask(id, result)
+      notify({ workspaceId: accepted.workspaceId, kind: 'proposal' })
+      return accepted
+    },
     decide(id, status) {
       const decided = repo.decide(id, status)
       notify({ workspaceId: decided.workspaceId, kind: 'proposal' })

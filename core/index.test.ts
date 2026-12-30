@@ -6,11 +6,17 @@ import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { createAdapters, createCore, type Core } from './index'
 import { DEFAULT_CONCURRENCY_LIMIT } from './db/repositories/setting'
-import type { InboxCounts, ItemChange, McpStatus, Run, TerminalData } from '@shared/models'
+import type { InboxCounts, ItemChange, McpStatus, Run, TaskPayload, TerminalData } from '@shared/models'
 import type { PtyProcess, SpawnPty } from './terminal/service'
 import { INBOX_RULES, inboxCategory } from '@shared/inbox'
 import { ORIGINAL_LD_LIBRARY_PATH } from './runner/userEnv'
 import { APP_LD_LIBRARY_PATH, USER_LD_LIBRARY_PATH, asLinuxPackage } from './runner/fixtures/linuxPackageEnv'
+
+// README의 300ms 상한은 readme.test가 본다 — 여기서는 느린 CI가 그 상한에 걸리지 않게 넉넉히 준다
+vi.mock('./home/readme', async (original) => {
+  const real = await original<typeof import('./home/readme')>()
+  return { ...real, readRepoLead: (path: string) => real.readRepoLead(path, 20_000) }
+})
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const MIGRATIONS_DIR = resolve(HERE, '../drizzle')
@@ -2007,28 +2013,21 @@ describe('core.terminal (docs/sdlc/code-editor/terminal-spec.md, docs/sdlc/termi
 })
 
 describe('홈 배선 (docs/sdlc/home/)', () => {
-  it('core.home.summary가 실제 DB에서 workspace 둘을 넘어 모으고, count는 todos.length와 같다', () => {
+  it('돌고 있는 것이 홈과 워크스페이스를 넘어 모이고, 준비 단계가 등록을 따라간다', () => {
     const dataDir = makeDataDir()
     const core = open(dataDir)
-    const a = core.workspaces.create({ name: '회사' }).id
-    const b = core.workspaces.create({ name: '개인' }).id
-    core.issues.create({ workspaceId: a, title: '정리 안 된 이슈' }) // triagedAt null → 정리 안 됨
-    const seeded = seedRun(core, dataDir, '어느 브랜치로 할까요?')
-    core.runs.markFinished(seeded.id, {
-      status: 'succeeded', resultText: '[NEEDS_ANSWER] 어느 브랜치?', externalSessionId: null, needsAnswer: true, exitCode: 0,
-      errorMessage: null, usage: null
+    expect(core.home.setup()).toEqual({ workspace: false, repo: false, conversation: false })
+    const seeded = seedRun(core, dataDir, '배치 고치기')
+    core.runs.markStarted(seeded.id)
+    const { workspace: home, cwd } = core.workspaces.home()
+    const asked = core.runs.create({
+      workspaceId: home.id, agentKind: 'claude-code', model: null, effort: null, cwd, permission: 'read_only',
+      userPrompt: '뭐 하고 있었지', assembledPrompt: '', logPath: join(dataDir, 'x.jsonl'), context: []
     })
-    const now = Date.now()
-    const summary = core.home.summary({ now, dayStart: now - 60 * 60 * 1000 })
-
-    // workspaces.list()는 최신 먼저다 — 홈 카드도 그 순서다
-    expect(summary.workspaces.map((w) => w.name)).toEqual(['ws', '개인', '회사'])
-    expect(summary.todos.map((t) => t.kind)).toEqual(['needs-answer', 'untriaged'])
-    expect(summary.todos[0]).toMatchObject({ workspaceName: 'ws', conversationId: seeded.id, title: '어느 브랜치로 할까요?' })
-    expect(summary.setup).toEqual({ workspace: true, repo: false, firstRun: true })
-    expect(summary.timeline.find((r) => r.workspaceId === seeded.workspaceId)?.bars.map((x) => x.conversationId)).toEqual([seeded.id])
-    expect(core.home.count({ now })).toBe(summary.todos.length)
-    expect(b).toBeTruthy()
+    core.runs.markStarted(asked.id)
+    expect(core.home.running().map((r) => [r.workspaceName, r.title]).sort()).toEqual([['ws', '배치 고치기'], ['홈', '뭐 하고 있었지']].sort())
+    core.repos.create({ workspaceId: seeded.workspaceId, name: 'api', path: dataDir })
+    expect(core.home.setup()).toEqual({ workspace: true, repo: true, conversation: true })
     close(core)
   })
 
@@ -2419,23 +2418,6 @@ describe('홈 대화 (docs/sdlc/home-conversation/)', () => {
     expect(core.runs.list(workspace.id)).toEqual([])
   })
 
-  it('홈 대화의 답변 필요는 홈 요약의 할 일에 홈으로 선다 — core가 요약에 홈을 넘긴다 (FR-14)', () => {
-    const dataDir = makeDataDir()
-    const core = open(dataDir)
-    const { workspace, cwd } = core.workspaces.home()
-    const run = core.runs.create({
-      workspaceId: workspace.id, agentKind: 'claude-code', model: null, effort: null, cwd, permission: 'read_only',
-      userPrompt: '내가 뭐 하고 있었지', assembledPrompt: '<task/>', logPath: join(dataDir, 'x.jsonl'), context: []
-    })
-    core.runs.markStarted(run.id)
-    core.runs.markFinished(run.id, {
-      status: 'succeeded', resultText: '어느 쪽부터?', externalSessionId: null, needsAnswer: true, exitCode: 0, errorMessage: null, usage: null
-    })
-    const todos = core.home.summary({ now: Date.now(), dayStart: 0 }).todos
-    expect(todos).toEqual([expect.objectContaining({ kind: 'needs-answer', workspaceName: '홈', conversationId: run.id })])
-    expect(core.home.count({ now: Date.now() })).toBe(1)
-  })
-
   it('보통 workspace는 가드에 걸리지 않는다', async () => {
     const dataDir = makeDataDir()
     const core = open(dataDir)
@@ -2739,11 +2721,10 @@ describe('맡긴 이슈 (docs/sdlc/delegated-issues/)', () => {
       expect(core.repos.get(repo.id).worktreePaths).toEqual([worktreePath])
       expect(kinds).toEqual(expect.arrayContaining(['delegation', 'repo', 'issue']))
       expect(phasesOnNotify).toEqual(expect.arrayContaining(['queued', 'running', 'review']))
-      // 홈이 확인 대기를 할 일로 세운다 — core가 요약에 맡김을 넘긴다
-      const summary = core.home.summary({ now: Date.now(), dayStart: 0 })
-      expect(summary.delegations).toMatchObject({ review: 1, queued: 0 })
-      expect(summary.todos).toContainEqual(expect.objectContaining({ kind: 'review', issueId: issue.id, title: '로그인 고치기' }))
-      expect(core.home.count({ now: Date.now() })).toBe(summary.todos.length)
+      // 사람이 대화를 열어 봐서 확인 표시가 찍혀도 인박스와 배지에 남는다 (home-dispatch review FR-1·2)
+      core.inbox.markReviewed(run.id, 'confirmed')
+      expect(core.inbox.list().map((r) => r.id)).toEqual([run.id])
+      expect(core.inbox.counts()).toEqual({ total: 1, byWorkspace: { [workspaceId]: 1 } })
 
       // agent가 고친 것 — 커밋 안 한 변경이 있으면 한 번 되묻는다
       writeFileSync(join(worktreePath, 'fix.txt'), 'fixed\n')
@@ -2759,6 +2740,8 @@ describe('맡긴 이슈 (docs/sdlc/delegated-issues/)', () => {
       expect(kinds.filter((k) => k === 'issue').length - before).toBe(1)
       expect(existsSync(worktreePath)).toBe(false)
       expect(core.delegations.list(null)).toEqual([])
+      expect(core.inbox.list()).toEqual([])
+      expect(core.inbox.counts()).toEqual({ total: 0, byWorkspace: {} })
       expect(core.issues.get(issue.id).status).toBe('done')
       expect(core.runs.get(run.id).closedAt).not.toBeNull()
       expect(git(repo.path, 'log', '-1', '--format=%s', `one-desk/${issue.id.slice(0, 8)}`)).toBe(`로그인 고치기 (one-desk ${issue.id.slice(0, 8)})`)
@@ -2824,6 +2807,133 @@ describe('맡긴 이슈 (docs/sdlc/delegated-issues/)', () => {
       await core.delegations.end(issue.id, { complete: false })
       await core.delegations.end(second.id, { complete: false })
     })
+  }, 60_000)
+
+  /** 홈 대화의 한 턴과 그 턴이 낸 제안 — agent 대신 저장소에 쓴다 */
+  async function homeTurn(core: Core, propose: Partial<TaskPayload>[], parentRunId?: string) {
+    const home = core.workspaces.home()
+    const run = await core.execution.start({
+      workspaceId: home.workspace.id, agentKind: 'claude-code', cwd: home.cwd, permission: 'read_only', userPrompt: '할 일', context: [],
+      ...(parentRunId ? { parentRunId } : {})
+    })
+    const rootRunId = run.rootRunId ?? run.id
+    const { default: Database } = await import('better-sqlite3')
+    const db = new Database(core.paths().dbFile)
+    const made = propose.map((over, n) => {
+      const id = `p-${run.id}-${n}`
+      const payload = { title: '제안한 제목', body: '제안한 본문', candidates: [{ repoId: 'r0', reason: '' }], confident: true, existingIssueId: null, result: null, ...over }
+      db.prepare("INSERT INTO proposal (id, workspace_id, root_run_id, run_id, kind, payload, status, created_at) VALUES (?, ?, ?, ?, 'task', ?, 'pending', ?)")
+        .run(id, home.workspace.id, rootRunId, run.id, JSON.stringify({ task: payload }), n)
+      return { id }
+    })
+    db.close()
+    return { run, rootRunId, made }
+  }
+  const ended = (core: Core, id: string) => vi.waitFor(() => expect(core.runs.get(id).endedAt).not.toBeNull(), { timeout: 20_000 })
+
+  it('홈 대화의 제안을 받으면 보고 있던 글로 이슈가 생겨 돌고, 다 답한 대화는 인박스에서 내려간다 (home-dispatch FR-19)', async () => {
+    await withFakeAgent(async () => {
+      const dataDir = makeDataDir()
+      const core = open(dataDir)
+      const { workspaceId, repo } = await seed(core, dataDir)
+      core.settings.setDelegationModel(FREE)
+      const candidates = [{ repoId: repo.id, reason: '까닭' }]
+      const { run, rootRunId, made } = await homeTurn(core, [{ candidates }, { candidates }])
+      await ended(core, run.id)
+      expect(core.proposals.tasks(rootRunId).map((t) => t.status)).toEqual(['pending', 'pending'])
+
+      const kinds: string[] = []
+      core.onItemChanged((c) => kinds.push(`${c.workspaceId === workspaceId ? 'ws' : 'home'}:${c.kind}`))
+      const input = { title: '사람이 고친 제목', body: '사람이 고친 본문', repoId: repo.id, existingIssueId: null, delegate: true, enableWorkspace: true }
+      const handed = await core.proposals.acceptTask(made[0]!.id, input)
+      expect(core.issues.get(handed.issueId)).toMatchObject({ title: '사람이 고친 제목', body: '사람이 고친 본문', repoIds: [repo.id] })
+      expect(kinds.filter((k) => k === 'home:proposal')).toHaveLength(1)
+      expect(core.runs.get(rootRunId).reviewedAt).toBeNull()
+
+      core.proposals.decline(made[1]!.id)
+      expect(core.runs.get(rootRunId).reviewedAt).not.toBeNull()
+      await vi.waitFor(() => expect(phaseOf(core, handed.issueId)).toBe('review'), { timeout: 20_000 })
+      expect(core.inbox.list().map((r) => r.workspaceId)).toEqual([workspaceId])
+      await core.delegations.end(handed.issueId, { complete: false })
+    })
+  }, 60_000)
+
+  it('턴이 끝나기 전에 받아도 턴의 끝이 확인 처리를 한다. 제안이 없던 턴은 그대로 남는다 (home-dispatch §0의 3)', async () => {
+    await withFakeAgent(async () => {
+      const core = open(makeDataDir())
+      const { run, rootRunId, made } = await homeTurn(core, [{}])
+      core.proposals.decline(made[0]!.id)
+      expect(core.runs.get(rootRunId).reviewedAt).toBeNull()
+      await ended(core, run.id)
+      expect(core.runs.get(rootRunId).reviewedAt).not.toBeNull()
+
+      const next = await homeTurn(core, [], rootRunId)
+      await ended(core, next.run.id)
+      expect(core.runs.get(rootRunId).reviewedAt).toBeNull()
+    })
+  }, 60_000)
+
+  it('repo를 미리 골라 보내도 같은 길이고, 홈 대화의 첫 턴은 등록한 repo와 README를 안다 (home-dispatch FR-10·11·20)', async () => {
+    await withFakeAgent(async () => {
+      const dataDir = makeDataDir()
+      const core = open(dataDir)
+      const { workspaceId, repo } = await seed(core, dataDir)
+      writeFileSync(join(repo.path, 'README.md'), '# 결제\n\n환불을 맡는다')
+      core.settings.setDelegationModel(FREE)
+      core.delegations.setPolicy(workspaceId, { enabled: true, permission: 'edit' })
+      const handed = await core.delegations.handNew({
+        title: '한 줄', body: '', repoId: repo.id, existingIssueId: null, delegate: true, enableWorkspace: false
+      })
+      expect(core.issues.get(handed.issueId)).toMatchObject({ title: '한 줄', body: '한 줄' })
+      await vi.waitFor(() => expect(phaseOf(core, handed.issueId)).toBe('review'), { timeout: 20_000 })
+      expect(core.delegations.targets()).toMatchObject({ blocked: null, repos: [{ repoId: repo.id, auto: 'on', lastDelegatedAt: expect.any(Number) }] })
+      await core.delegations.end(handed.issueId, { complete: false })
+
+      const { run } = await homeTurn(core, [])
+      await ended(core, run.id)
+      const prompt = core.runs.get(run.id).assembledPrompt
+      expect(prompt).toContain(`- ${repo.id} · ws-repo/repo · 결제 — 환불을 맡는다`)
+      expect(prompt).toContain('로그인 고치기')
+    })
+  }, 60_000)
+
+  it('준비 명령이 실패해 막히면 run이 없어도 배지가 push되고 인박스에 한 줄로 선다 (home-dispatch FR-7)', async () => {
+    await withFakeAgent(async () => {
+      const dataDir = makeDataDir()
+      const core = open(dataDir)
+      const { workspaceId, repo, issue } = await seed(core, dataDir)
+      core.repos.update({
+        id: repo.id, name: repo.name, path: repo.path, description: null, agentEnv: 'host', setupCommand: 'node -e "process.exit(3)"'
+      })
+      core.settings.setDelegationModel(FREE)
+      core.delegations.setPolicy(workspaceId, { enabled: true, permission: 'edit' })
+      const pushed: number[] = []
+      core.onInboxUpdate((c) => pushed.push(c.total))
+      await core.delegations.create(issue.id)
+      await vi.waitFor(() => expect(phaseOf(core, issue.id)).toBe('blocked'), { timeout: 20_000 })
+      expect(pushed.at(-1)).toBe(1)
+      expect(core.inbox.list()).toEqual([])
+      expect(core.inbox.blocked()).toEqual([expect.objectContaining({ issueId: issue.id, repoId: repo.id, title: '로그인 고치기' })])
+      await core.delegations.end(issue.id, { complete: false })
+      expect(pushed.at(-1)).toBe(0)
+    })
+  }, 60_000)
+
+  it('workspace를 지우면 그 막힌 맡김이 빠진 수가 push된다', async () => {
+    const dataDir = makeDataDir()
+    const core = open(dataDir)
+    const { workspaceId, issue } = await seed(core, dataDir)
+    // worktree를 만들기 전에 막힌 것 — git이 아닌 폴더가 됐다
+    core.settings.setDelegationModel(FREE)
+    await core.delegations.create(issue.id)
+    rmSync(join(core.repos.list(workspaceId)[0]!.path, '.git'), { recursive: true, force: true })
+    core.delegations.setPolicy(workspaceId, { enabled: true, permission: 'edit' })
+    await vi.waitFor(() => expect(core.inbox.counts().total).toBe(1), { timeout: 20_000 })
+    const pushed: number[] = []
+    core.onInboxUpdate((c) => pushed.push(c.total))
+    core.workspaces.remove(workspaceId)
+    expect(pushed).toEqual([0])
+    close(core)
   }, 60_000)
 
   it('살아 있는 worktree의 주인은 지울 수 없다 — repo · workspace · 이슈 · WSL로 바꾸기 (FR-21)', async () => {

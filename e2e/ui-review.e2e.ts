@@ -169,7 +169,9 @@ describe('좁은 창의 레이아웃', () => {
     await expect.poll(() => widthOf(page, issue)).toBeGreaterThanOrEqual(70)
     expect(await page.evaluate(NO_SIDEWAYS_SCROLL)).toBe(true)
 
+    // 넓은 배치를 지나야 좁아질 때 칸이 닫힌다 — 두 크기 변경이 한 프레임에 묶이면 열어 둔 칸이 그대로 떠 있다
     await resize(app, 1440, 900)
+    await page.locator('.right-bar:not(.right-overlay)').waitFor({ state: 'attached', timeout: 10_000 })
     await setZoom(app, 2)
     await expect.poll(() => page.evaluate<number>('window.innerWidth')).toBeLessThan(900)
     await waitNarrow(page)

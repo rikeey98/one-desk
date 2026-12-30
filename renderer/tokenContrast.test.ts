@@ -61,7 +61,6 @@ describe('글자 대비', () => {
 
     it(`${scheme} · 경고 배지의 글자가 4.5:1을 넘는다`, () => {
       expect(ratio(declared('.badge-error', 'color') ?? '', 'var(--warn)', map)).toBeGreaterThanOrEqual(4.5)
-      expect(ratio(declared('.home-link .badge', 'color') ?? '', 'var(--warn)', map)).toBeGreaterThanOrEqual(4.5)
     })
 
     it(`${scheme} · 호버한 대화 줄의 메타가 4.5:1을 넘는다`, () => {
@@ -86,7 +85,7 @@ describe('상태 점은 색이 아니라 모양으로도 갈린다', () => {
   it('상태마다 모양이 다르다', () => {
     const shapes = [
       '.status-dot.status-running', '.status-dot.status-succeeded', '.status-dot.status-failed',
-      '.status-dot.status-canceled', '.status-dot.status-pending', '.status-dot.status-needs-answer'
+      '.status-dot.status-canceled', '.status-dot.status-pending'
     ].map(shapeOf)
     expect(new Set(shapes).size).toBe(shapes.length)
   })

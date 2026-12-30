@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from 'react'
 import { inboxCategory, isOngoing, CATEGORY_LABELS, type InboxCategory } from '@shared/inbox'
 import { titleOf } from '@shared/conversationTitle'
-import type { DelegationView, InboxDigest, Run, SummarySettings, Workspace } from '@shared/models'
+import type { DelegationView, InboxBlocked, InboxDigest, Run, SummarySettings, Workspace } from '@shared/models'
 import { conversationIdOf } from '../conversation'
+import { splitBlocked } from '../delegationPhase'
 import { previewOf } from '../itemPreview'
 import {
-  groupByStatus, groupByWorkspace, isOngoingRun, readInboxCollapsed, readInboxView, sortInbox, sourceLabel, stampOf, summaryLines,
-  wantsSummary,
+  groupByStatus, groupByWorkspace, isBlockedEntry, isOngoingRun, readInboxCollapsed, readInboxView, sortInbox, sourceLabel, stampOf,
+  STATUS_LABELS, summaryLines, wantsSummary,
   writeInboxCollapsed, writeInboxView,
-  type InboxContent, type InboxDigests, type InboxMode, type InboxOrder, type InboxView, type ReposByWorkspace
+  type InboxContent, type InboxDigests, type InboxEntry, type InboxMode, type InboxOrder, type InboxView, type ReposByWorkspace
 } from '../inboxView'
 import { Markdown } from './Markdown'
 import { DelegationStrip } from './DelegationStrip'
@@ -27,7 +28,7 @@ function when(ms: number | null): string {
 }
 
 /** 카드 머리의 시각 — 끝나지 않은 턴은 `… 시작`·`… 보냄` (`stampOf`) */
-function stamp(run: Run): string {
+function stamp(run: InboxEntry): string {
   const { at, suffix } = stampOf(run)
   return suffix === null ? when(at) : `${when(at)} ${suffix}`
 }
@@ -38,8 +39,12 @@ function stamp(run: Run): string {
  * **도는 대화에는 `대화 열기`뿐이다** (`docs/sdlc/inbox-views/` spec §6 FR-24). 확인함·보관은 뿌리에 확인 표시를 찍는데, 그
  * 표시는 새 턴을 만들 때만 지워진다 — 도는 중에 찍으면 그 턴의 결과가 인박스에 오지 않는다.
  */
-function shows(category: InboxCategory, action: 'open' | 'restart' | 'confirm' | 'archive' | 'makeIssue' | 'closeIssue'): boolean {
+function shows(
+  category: InboxCategory, action: 'open' | 'restart' | 'confirm' | 'archive' | 'makeIssue' | 'closeIssue', reviewing: boolean
+): boolean {
   if (isOngoing(category)) return action === 'open'
+  // 확인 대기인 맡김은 확인 표시로 내려가지 않는다 — 눌러도 남는 단추를 두지 않는다 (home-dispatch review-spec FR-3)
+  if (reviewing && (action === 'confirm' || action === 'archive')) return false
   switch (action) {
     // 대화창이 로그와 이어서 실행을 함께 주므로 "대화 열기" 하나로 충분하다
     // (설계 §5 — 옛 "로그 보기"·"이어서 실행" 두 조건의 합집합). dropped라고
@@ -70,6 +75,8 @@ interface ItemActions {
   onRestart: (run: Run) => void
   onCloseIssue: (run: Run, issueId: string) => void
   onMakeIssue: (run: Run) => void
+  /** 막힌 맡김의 `이슈 열기` — 그 workspace의 그 이슈 상세다. 거기 띠에 까닭 전부와 `맡김 다시 시도`가 있다 */
+  onOpenIssue: (workspaceId: string, issueId: string) => void
   /** AI 요약을 맡긴다 — 대화 id. 진행과 결과는 `digests`로 돌아온다 */
   onSummarize: (conversationIds: string[]) => void
 }
@@ -152,6 +159,7 @@ function InboxItem({ run, digest, content, showCategory, source, delegation, act
   actions: ItemActions
 }) {
   const category = inboxCategory(run)
+  const reviewing = delegation?.phase === 'review'
   const original = content === 'original' || !digest?.summary
   // 맡긴 이슈는 띠의 `확인하고 닫기`로만 닫는다 — worktree를 치우는 길이 그것뿐이고, 그냥 닫으면 core의 가드가 막는다
   const issueIds = run.contextItems
@@ -160,7 +168,9 @@ function InboxItem({ run, digest, content, showCategory, source, delegation, act
   return (
     <li className="inbox-item">
       <div className="inbox-head">
-        {showCategory && <span className={`status status-${run.status}`}>{CATEGORY_LABELS[category]}</span>}
+        {showCategory && (
+          <span className={`status status-${run.status}`}>{reviewing ? STATUS_LABELS['delegation-review'] : CATEGORY_LABELS[category]}</span>
+        )}
         {/* 전역 목록이라 어느 workspace 것인지가 없으면 맥락이 사라진다. */}
         {source !== null && <span className="inbox-ws">{source}</span>}
         {digest && digest.turns > 1 && <span className="inbox-turns">{digest.turns}턴</span>}
@@ -178,31 +188,57 @@ function InboxItem({ run, digest, content, showCategory, source, delegation, act
       {content === 'ai' && digest && <Summary digest={digest} />}
       {delegation && <InboxDelegation view={delegation} />}
       <div className="inbox-actions">
-        {shows(category, 'open') && (
+        {shows(category, 'open', reviewing) && (
           <button type="button" onClick={() => actions.onOpenConversation(run)}>
             대화 열기
           </button>
         )}
-        {shows(category, 'restart') && (
+        {shows(category, 'restart', reviewing) && (
           <button type="button" onClick={() => actions.onRestart(run)}>다시 실행</button>
         )}
-        {shows(category, 'makeIssue') && (
+        {shows(category, 'makeIssue', reviewing) && (
           <button type="button" onClick={() => actions.onMakeIssue(run)}>이슈로 만들기</button>
         )}
-        {shows(category, 'closeIssue') && issueIds.map((id) => (
+        {shows(category, 'closeIssue', reviewing) && issueIds.map((id) => (
           <button key={id} type="button" onClick={() => actions.onCloseIssue(run, id)}>
             관련 이슈 닫기
           </button>
         ))}
-        {shows(category, 'confirm') && (
+        {shows(category, 'confirm', reviewing) && (
           <button type="button" onClick={() => actions.onReview(run, 'confirmed')}>확인함</button>
         )}
-        {shows(category, 'archive') && (
+        {shows(category, 'archive', reviewing) && (
           <button type="button" onClick={() => actions.onReview(run, 'archived')}>보관</button>
         )}
         {content === 'ai' && digest?.summarizable && (
           <SummarizeButton digest={digest} onSummarize={() => actions.onSummarize([digest.conversationId])} />
         )}
+      </div>
+    </li>
+  )
+}
+
+/**
+ * 시작하기 전에 막힌 맡김 (home-dispatch FR-7) — 이슈 제목 · 까닭 한 줄 · `이슈 열기`. 대화가 없어 답도 요약도 없고, 고치는 일(준비
+ * 명령 · 다시 시도 · 거두기)은 이슈 상세의 띠가 한다.
+ */
+function BlockedItem({ item, showCategory, source, onOpenIssue }: {
+  item: InboxBlocked
+  showCategory: boolean
+  source: string | null
+  onOpenIssue: ItemActions['onOpenIssue']
+}) {
+  return (
+    <li className="inbox-item">
+      <div className="inbox-head">
+        {showCategory && <span className="status status-failed">{STATUS_LABELS['delegation-blocked']}</span>}
+        {source !== null && <span className="inbox-ws">{source}</span>}
+        <span className="inbox-when">{stamp(item)}</span>
+      </div>
+      <div className="inbox-title">{item.title}</div>
+      <div className="inbox-error">{splitBlocked(item.reason).head}</div>
+      <div className="inbox-actions">
+        <button type="button" onClick={() => onOpenIssue(item.workspaceId, item.issueId)}>이슈 열기</button>
       </div>
     </li>
   )
@@ -249,10 +285,15 @@ function InboxGroup({ groupKey, label, name, title, count, needsAnswer, level, c
 }
 
 export function InboxPanel({
-  items, digests, workspaces, reposByWorkspace, homeWorkspaceId, delegations, error,
-  onReview, onOpenConversation, onRestart, onCloseIssue, onMakeIssue, onSummarize, summarySettings, onSummarySettings
+  items, blocked, digests, workspaces, reposByWorkspace, homeWorkspaceId, delegations, error,
+  onReview, onOpenConversation, onRestart, onCloseIssue, onMakeIssue, onOpenIssue, onSummarize, summarySettings, onSummarySettings
 }: {
   items: Run[]
+  /**
+   * 시작하기 전에 막힌 맡김 (home-dispatch FR-7). **필수다** — 선택이면 App의 한 줄을 지워도 조용히 컴파일되고, 배지는 세는데 목록에는
+   * 없는 줄이 된다.
+   */
+  blocked: InboxBlocked[]
   digests: InboxDigests
   workspaces: Workspace[]
   /**
@@ -281,7 +322,9 @@ export function InboxPanel({
   // 보기·정렬·접힘은 보기 취향이라 이 장비에 남는다 (FR-3·14). 인박스는 화면을 옮길 때마다 다시 마운트되므로 저장소에서 연다.
   const [view, setView] = useState<InboxView>(readInboxView)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(readInboxCollapsed)
-  const actions: ItemActions = { onReview, onOpenConversation, onRestart, onCloseIssue, onMakeIssue, onSummarize }
+  const actions: ItemActions = { onReview, onOpenConversation, onRestart, onCloseIssue, onMakeIssue, onOpenIssue, onSummarize }
+  const entries: InboxEntry[] = [...items, ...blocked]
+  const reviewing = new Set(Object.values(delegations).filter((d) => d.phase === 'review').map((d) => d.conversationId ?? ''))
   // 도는 대화는 뺀다 — 곧 턴이 늘어 방금 쓴 요약이 낡는다. 카드의 `요약하기`로는 맡길 수 있다 (spec §6 FR-25)
   const pendingSummaries = items
     .filter((run) => !isOngoingRun(run))
@@ -302,12 +345,14 @@ export function InboxPanel({
     writeInboxCollapsed(next)
   }
 
-  const source = (run: Run) => sourceLabel(run, workspaces, reposByWorkspace, homeWorkspaceId)
+  const source = (run: InboxEntry) => sourceLabel(run, workspaces, reposByWorkspace, homeWorkspaceId)
 
-  function list(runs: readonly Run[], show: { category: boolean; source: boolean }) {
+  function list(shown: readonly InboxEntry[], show: { category: boolean; source: boolean }) {
     return (
       <ul className="inbox-list">
-        {runs.map((run) => (
+        {shown.map((run) => isBlockedEntry(run) ? (
+          <BlockedItem key={run.id} item={run} showCategory={show.category} source={show.source ? source(run) : null} onOpenIssue={onOpenIssue} />
+        ) : (
           <InboxItem
             key={run.id}
             run={run}
@@ -324,11 +369,11 @@ export function InboxPanel({
   }
 
   function body() {
-    if (view.mode === 'time') return list(sortInbox(items, view.order), { category: true, source: true })
+    if (view.mode === 'time') return list(sortInbox(entries, view.order), { category: true, source: true })
     if (view.mode === 'workspace') {
       return (
         <ul className="inbox-groups">
-          {groupByWorkspace(items, view.order, workspaces, reposByWorkspace, homeWorkspaceId).map((ws) => (
+          {groupByWorkspace(entries, view.order, workspaces, reposByWorkspace, homeWorkspaceId).map((ws) => (
             <InboxGroup
               key={ws.key} groupKey={ws.key} label={ws.label} name={`${ws.label} 묶음`} count={ws.count}
               needsAnswer={ws.needsAnswer} level="top" collapsed={collapsed} onToggle={toggle}
@@ -351,7 +396,7 @@ export function InboxPanel({
     }
     return (
       <ul className="inbox-groups">
-        {groupByStatus(items, view.order).map((g) => (
+        {groupByStatus(entries, view.order, reviewing).map((g) => (
           <InboxGroup
             key={g.key} groupKey={g.key} label={g.label} name={`${g.label} 묶음`} count={g.items.length}
             // 답변 필요 묶음은 이름이 곧 그것이고, 다른 카테고리 묶음에는 답변 필요가 들 수 없다
@@ -367,10 +412,10 @@ export function InboxPanel({
   return (
     <section className="inbox">
       {error && <div role="alert" className="form-error">{error}</div>}
-      {items.length === 0 && !error && (
+      {entries.length === 0 && !error && (
         <div className="panel-empty">처리할 결과가 없습니다</div>
       )}
-      {items.length > 0 && (
+      {entries.length > 0 && (
         <div className="inbox-toolbar">
           <div className="inbox-mode" role="group" aria-label="인박스 보기">
             {MODE_LABELS.map(([mode, text]) => (
@@ -422,7 +467,7 @@ export function InboxPanel({
           </button>
         </div>
       )}
-      {items.length > 0 && body()}
+      {entries.length > 0 && body()}
     </section>
   )
 }

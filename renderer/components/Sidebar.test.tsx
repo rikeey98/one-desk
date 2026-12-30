@@ -47,7 +47,6 @@ function renderSidebar(over: {
   onSelect?: (id: string) => void
   view?: 'home' | 'workspace' | 'inbox' | 'report' | 'schedules' | 'settings'
   onSelectHome?: () => void
-  homeCount?: number
   focusWorkspaceAdd?: boolean
   onFocusWorkspaceAddConsumed?: () => void
   onSelectInbox?: () => void
@@ -93,7 +92,6 @@ function renderSidebar(over: {
         activityOpen={over.activityOpen ?? false}
         onToggleActivity={over.onToggleActivity ?? vi.fn()}
         onSelectHome={over.onSelectHome ?? vi.fn()}
-        homeCount={over.homeCount ?? 0}
         focusWorkspaceAdd={over.focusWorkspaceAdd ?? false}
         onFocusWorkspaceAddConsumed={over.onFocusWorkspaceAddConsumed ?? vi.fn()}
       />
@@ -185,7 +183,6 @@ function renderSidebarRaw(mcpStatus: McpStatus) {
           activityOpen={false}
           onToggleActivity={vi.fn()}
         onSelectHome={vi.fn()}
-        homeCount={0}
         focusWorkspaceAdd={false}
         onFocusWorkspaceAddConsumed={vi.fn()}
         />
@@ -468,26 +465,21 @@ describe('접힌 사이드바의 workspace 타일 (docs/sdlc/ux-polish/ FR-7)', 
 })
 
 describe('홈 진입점 (docs/sdlc/home/ FR-12·FR-16·FR-17)', () => {
-  it('홈은 인박스 위에 서고 누르면 onSelectHome이다 — 배지는 오늘 할 일의 수', async () => {
+  it('홈은 인박스 위에 서고 누르면 onSelectHome이다 — 배지는 없다', async () => {
     const onSelectHome = vi.fn()
-    renderSidebar({ onSelectHome, homeCount: 4, view: 'home' })
+    renderSidebar({ onSelectHome, view: 'home' })
     const nav = screen.getByRole('button', { name: /^홈/ }).parentElement!
     const labels = within(nav).getAllByRole('button').map((b) => b.textContent?.replace(/\d+$/, ''))
     expect(labels.slice(0, 2)).toEqual(['홈', '인박스'])
     const home = screen.getByRole('button', { name: /^홈/ })
     expect(home).toHaveAttribute('aria-current', 'page')
-    expect(within(home).getByText('4')).toHaveClass('badge')
+    expect(home.querySelector('.badge')).toBeNull()
     await userEvent.click(home)
     expect(onSelectHome).toHaveBeenCalled()
   })
 
-  it('할 일이 없으면 배지가 없다', () => {
-    renderSidebar({ homeCount: 0 })
-    expect(within(screen.getByRole('button', { name: '홈' })).queryByText('0')).not.toBeInTheDocument()
-  })
-
   it('접혀도 홈 타일은 남는다', () => {
-    renderSidebar({ collapsed: true, homeCount: 2 })
+    renderSidebar({ collapsed: true })
     expect(screen.getByRole('button', { name: /^홈/ })).toBeInTheDocument()
   })
 
@@ -520,6 +512,10 @@ describe('대화 목록의 자리 (docs/sdlc/sidebar-conversations/ FR-1·2·4)'
     ['고른 워크스페이스가 없으면', { selectedId: null }]
   ])('%s 없다', (_name, over) => {
     expect(slotOf(over)).toBeUndefined()
+  })
+
+  it('홈에서도 선다 — 고른 워크스페이스가 없어도 (docs/sdlc/home-dispatch/ dispatch FR-4)', () => {
+    expect(slotOf({ view: 'home', selectedId: null })).toBeInstanceOf(HTMLElement)
   })
 })
 

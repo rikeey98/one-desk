@@ -332,10 +332,12 @@ export function createRunRepository(db: Database) {
    *
    * **순서**(FR-21): 도는 것(최근에 시작한 것부터) → 기다리는 것(최근에 보낸 것부터) → 끝난 것(최근에 끝난 것부터).
    * 화면의 `최신 먼저`가 이 순서를 쓰고 `오래된 먼저`가 정확히 뒤집는다.
+   *
+   * `keep`은 확인 표시와 무관하게 남아야 하는 대화의 뿌리다 — 확인 대기인 맡김(`core/inbox.ts`가 정한다).
    */
-  function inbox(): Run[] {
+  function inbox(keep: readonly string[] = []): Run[] {
     // 확인 표시가 있는 대화는 턴이 도는 동안에만 온다 — 끝나면 `ongoingRootIds`에서 빠져 스스로 내려간다
-    const rootIds = [...new Set([...unreviewedRootIds(), ...ongoingRootIds()])]
+    const rootIds = [...new Set([...unreviewedRootIds(), ...ongoingRootIds(), ...keep])]
     const items = lastTurnsOf(rootIds, (ids) => db.select().from(run)
       .where(or(inArray(run.rootRunId, ids), inArray(run.id, ids)))
       .orderBy(...byLatest).all())

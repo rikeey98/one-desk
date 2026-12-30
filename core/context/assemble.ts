@@ -1,6 +1,8 @@
 import type { Repo, Issue, Memo, AssetKind } from '@shared/models'
 import { rewriteMentions } from '@shared/mentions'
 import { PROPOSE_ISSUE_GUIDE } from '../proposals/guide'
+import { PROPOSE_TASK_GUIDE } from '../proposals/taskGuide'
+import { esc } from './escape'
 
 /** 지시문의 `@경로`에서 해석해 읽은 파일 (docs/sdlc/input-triggers/ FR-14). 본문은 호출자가 읽는다 */
 export interface FileForPrompt {
@@ -37,23 +39,17 @@ export interface AssembleInput {
    */
   proposeIssue: boolean
   /**
+   * 홈 대화의 턴이면 할 일 제안 안내를 붙이고, 첫 턴이면 repo 목록을 앞에 싣는다 (`docs/sdlc/home-dispatch/dispatch-spec.md` FR-10·13).
+   * 홈 대화가 아니면 null. **필수다** — 위와 같은 이유. `roster`는 이미 이스케이프된 글이다(`buildRoster`)
+   */
+  proposeTask: { roster: string | null } | null
+  /**
    * 이 agent가 지시문 맨 앞의 슬래시 커맨드를 받는가 (`docs/sdlc/agent-sessions/` spec FR-19). claude는 받는다 — 그래서 커맨드를
    * 맨 앞에 둔다. **opencode는 아니다**: `opencode acp`는 `/`로 시작하는 프롬프트를 커맨드로 돌리고, 모르는 커맨드면 모델을
    * 부르지 않고 턴을 끝낸다. OpenCode 슬래시 커맨드를 정식으로 들이기 전까지는 글자로 넘긴다(맥락이 앞에 오면 글자다).
    * **필수다** — 선택이면 호출 자리가 빠뜨려도 조용히 컴파일되고 그 길의 지시가 사라진다.
    */
   slashCommands: boolean
-}
-
-/**
- * 본문이 태그 구조를 깨뜨리지 못하게 막는다.
- *
- * **`@`도 엔티티로 바꾼다** — claude는 맥락 본문 속 `@경로`(태그 안, `&lt;` 뒤라도)를 도구 권한 밖에서
- * 펼치고 `..`·절대 경로로 repo 밖까지 읽는다(docs/sdlc/input-triggers/ spec §6 실측, §7의 2). 이
- * 치환을 지우면 이슈·메모·asset·파일 본문이 권한 밖 읽기 통로가 된다.
- */
-function esc(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/@/g, '&#64;')
 }
 
 /**
@@ -66,7 +62,11 @@ function attr(text: string): string {
 
 /** 끝의 안내들 — NEEDS_ANSWER 바로 뒤에 제안 안내가 온다(FR-14). 슬래시 갈래와 보통 갈래가 같이 쓴다 */
 function guides(input: AssembleInput): string[] {
-  return input.proposeIssue ? [NEEDS_ANSWER_GUIDE, PROPOSE_ISSUE_GUIDE] : [NEEDS_ANSWER_GUIDE]
+  return [
+    NEEDS_ANSWER_GUIDE,
+    ...(input.proposeIssue ? [PROPOSE_ISSUE_GUIDE] : []),
+    ...(input.proposeTask ? [PROPOSE_TASK_GUIDE] : [])
+  ]
 }
 
 const NEEDS_ANSWER_GUIDE = `
@@ -131,8 +131,10 @@ export function assemblePrompt(input: AssembleInput): string {
   assetBlock('skill', 'skills')
   assetBlock('agent', 'agents')
 
-  const contextBlock =
-    sections.length > 0 ? `<context>\n${sections.join('\n')}\n</context>` : null
+  const contextBlock = [
+    ...(input.proposeTask?.roster ? [input.proposeTask.roster] : []),
+    ...(sections.length > 0 ? [`<context>\n${sections.join('\n')}\n</context>`] : [])
+  ].join('\n\n') || null
 
   // 슬래시로 시작하면 조립 결과의 첫 글자도 '/'여야 CLI가 커맨드로 확장한다. 맥락과
   // 안내문을 뒤로 밀고 <task> 래퍼는 쓰지 않는다(FR-7). 앞 공백을 남겨 보내면 우리는

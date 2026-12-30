@@ -28,6 +28,8 @@ export function registerSettingHandlers(core: Core) {
   ipcMain.handle(CHANNELS.settingsSetSummarySettings, (_e, value: SummarySettings) => core.settings.setSummarySettings(value))
   ipcMain.handle(CHANNELS.settingsGetDelegationModel, () => core.settings.delegationModel())
   ipcMain.handle(CHANNELS.settingsSetDelegationModel, (_e, value: DelegationModel | null) => core.settings.setDelegationModel(value))
+  ipcMain.handle(CHANNELS.settingsGetHomeModel, () => core.settings.homeModel())
+  ipcMain.handle(CHANNELS.settingsSetHomeModel, (_e, value: DelegationModel | null) => core.settings.setHomeModel(value))
   // WSL (docs/sdlc/wsl-support/ FR-4·12·27) — core 호출 한 줄씩
   ipcMain.handle(CHANNELS.settingsGetWslClaudePath, () => core.settings.wslClaudePath())
   ipcMain.handle(CHANNELS.settingsSetWslClaudePath, (_e, path: string | null) => core.settings.setWslClaudePath(path))

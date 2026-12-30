@@ -73,7 +73,7 @@ function setup(options: SetupOptions = {}) {
     ...(options.onError ? { onError: options.onError } : {}),
     ...(options.files ? { files: options.files } : {}),
     ...(options.wsl ? { wsl: options.wsl } : {}),
-    home: homeId ? { workspaceId: homeId, cwd: homeCwd } : null,
+    home: homeId ? { workspaceId: homeId, cwd: homeCwd, roster: async () => '<repos>\n- r1 · 회사/api\n</repos>' } : null,
     resolveExecutable: options.preflight ?? (async () => ({ ok: true, executable: process.execPath })),
     onRunUpdate: (run) => {
       updates.push(run)
@@ -2474,6 +2474,29 @@ describe('홈 대화의 실행 규칙 (docs/sdlc/home-conversation/ FR-5·FR-6·
     await expect(startHome({ cwd: process.cwd() })).rejects.toThrow('홈 대화는 홈 폴더에서만')
     expect(h.runs.list(h.homeId!)).toEqual([])
   })
+
+  it('홈 대화는 턴마다 할 일 안내를, 첫 턴에만 repo 목록을 받는다. 연동 테스트와 보통 workspace는 받지 않는다 (home-dispatch FR-10·13)', async () => {
+    const ended = async (id: string) => {
+      await vi.waitFor(() => expect(h.runs.get(id).endedAt).toBeTypeOf('number'), { timeout: 10_000 })
+      return h.runs.get(id).assembledPrompt
+    }
+    const first = await startHome()
+    const prompt = await ended(first.id)
+    expect(prompt.startsWith('<repos>\n- r1 · 회사/api\n</repos>\n\n<task>')).toBe(true)
+    expect(prompt).toContain('propose_task')
+    const next = await h.service.resume({ conversationId: first.id, permission: 'read_only', userPrompt: '더', context: [] })
+    expect(await ended(next.id)).toContain('propose_task')
+    expect(h.runs.get(next.id).assembledPrompt).not.toContain('<repos>')
+
+    const test = await h.service.start({
+      workspaceId: h.homeId!, agentKind: 'claude-code', cwd: h.homeCwd, permission: 'read_only', userPrompt: '연결됐나', context: []
+    }, { integrationTest: true })
+    expect(await ended(test.id)).not.toMatch(/propose_task|<repos>/)
+    const normal = await h.service.start({
+      workspaceId: h.workspaceId, agentKind: 'claude-code', cwd: process.cwd(), permission: 'read_only', userPrompt: '고쳐줘', context: []
+    })
+    expect(await ended(normal.id)).not.toMatch(/propose_task|<repos>/)
+  }, 30_000)
 
   it('홈 run을 이을 때도 읽기 전용이 아니면 행을 만들기 전에 던진다 — resume', async () => {
     const first = await startHome()

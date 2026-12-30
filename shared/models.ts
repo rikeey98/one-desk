@@ -88,8 +88,71 @@ export interface IssueProposal extends ProposalBase {
   existingIssue: { id: string; title: string; status: IssueStatus } | null
 }
 
-/** 둘째 사이클이 갈래를 더한다 */
-export type Proposal = IssueProposal
+/**
+ * 홈 대화가 낸 할 일 하나 (`docs/sdlc/home-dispatch/dispatch-spec.md` FR-14). 어느 repo의 일인지는 후보일 뿐이고, 사람이 `맡기기`를 눌러야
+ * 이슈와 맡김이 생긴다.
+ */
+export interface TaskPayload {
+  /** 한 줄, 1~200자 */
+  title: string
+  body: string
+  /** 가장 맞을 것부터 */
+  candidates: TaskCandidate[]
+  /** 첫 후보에 근거가 있는가. 거짓이면 사람이 repo를 고르기 전에는 맡기지 않는다 */
+  confident: boolean
+  existingIssueId: string | null
+  /** 받을 때 core가 적는다 — 맡긴 뒤의 줄이 이슈로 가는 링크가 되려면 어느 이슈가 됐는지 알아야 한다 */
+  result: TaskResult | null
+}
+export interface TaskCandidate { repoId: string; reason: string }
+export interface TaskResult {
+  issueId: string
+  /** 거짓이면 `이슈로만 만들기`다 */
+  delegated: boolean
+}
+
+export interface TaskProposal extends ProposalBase {
+  kind: 'task'
+  /** 지워진 repo의 후보는 빠져 있다. 첫 후보가 빠졌으면 `confident`도 거짓이다 */
+  payload: TaskPayload
+  /** 어느 workspace의 이슈든. 지워졌으면 null */
+  existingIssue: { id: string; title: string; workspaceId: string; repoIds: string[]; status: IssueStatus } | null
+  /** 받아서 된 이슈의 지금 모습. 아직 받지 않았거나 그 이슈를 지웠으면 null */
+  madeIssue: { id: string; title: string; workspaceId: string } | null
+}
+
+export type Proposal = IssueProposal | TaskProposal
+
+/** 맡길 수 있는 곳 전부 (`docs/sdlc/home-dispatch/dispatch-spec.md` FR-18·20) — 제안 줄의 repo 고르기와 입력칸의 고르기가 같은 것을 본다 */
+export interface DispatchTargets {
+  /** 맡겨도 돌지 않을 까닭 가운데 앱 전체에 걸린 것 — 자동 모델이 없거나, 동시 실행 상한이 1이다 */
+  blocked: 'model' | 'limit' | null
+  repos: DispatchTarget[]
+}
+export interface DispatchTarget {
+  repoId: string
+  name: string
+  workspaceId: string
+  workspaceName: string
+  /** 그 workspace의 자동 실행. `stopped`는 연속 실패로 저절로 꺼진 것이다 */
+  auto: 'on' | 'off' | 'stopped'
+  /** 값만 봐도 아는, 맡길 수 없는 까닭 (WSL · 드라이브 뿌리). git에 물어야 아는 것은 `delegations.repoReason`이다 */
+  reason: string | null
+  lastDelegatedAt: number | null
+}
+/** 할 일 하나를 이슈로 만들어 맡긴다 (FR-19·20) */
+export interface HandInput {
+  title: string
+  body: string
+  repoId: string
+  /** 있으면 새 이슈를 만들지 않고 그것을 맡긴다 */
+  existingIssueId: string | null
+  /** 거짓이면 `이슈로만 만들기` */
+  delegate: boolean
+  /** 그 workspace의 자동 실행이 꺼져 있으면 켠다 — `켜고 맡기기` */
+  enableWorkspace: boolean
+}
+export interface HandResult { issueId: string; workspaceId: string; delegated: boolean }
 
 /** 이슈화 제안을 받는 방법 (FR-17). `new`는 사람이 고친 제목으로 새 이슈를, `existing`은 제안한 기존 이슈를 */
 export type AcceptIssueProposal = { mode: 'new'; title: string } | { mode: 'existing' }
@@ -721,6 +784,25 @@ export interface InboxDigest {
   job: { state: 'idle' } | { state: 'running' } | { state: 'failed'; error: string }
 }
 
+/**
+ * 시작하기 전에 막힌 맡김 (`docs/sdlc/home-dispatch/dispatch-spec.md` FR-7). 대화가 없어 인박스 목록(`Run[]`)에 들 수 없으므로 따로
+ * 온다. `kind`가 run과 갈리는 표식이다 — run에는 그 이름의 칸이 없다.
+ */
+export interface InboxBlocked {
+  kind: 'delegation-blocked'
+  /** `blocked:<이슈 id>` — 목록의 key다 */
+  id: string
+  issueId: string
+  workspaceId: string
+  /** 이슈에 태그한 repo. 하나가 아니면 null */
+  repoId: string | null
+  title: string
+  /** 막힌 까닭 전부 — 화면은 첫 줄만 보인다 */
+  reason: string
+  /** 막힌 때 */
+  at: number
+}
+
 /** 사이드바 배지가 쓰는 미처리 건수. 인박스는 모든 workspace를 가로지른다. */
 export interface InboxCounts {
   total: number
@@ -1092,7 +1174,7 @@ export interface ReportData {
 }
 
 // ---------------------------------------------------------------------------
-// 홈 (`docs/sdlc/home/` spec §3). 읽기 전용 요약 — IPC에만 열리고 MCP에는 넘기지 않는다(FR-1).
+// 워크스페이스를 넘어 읽는 것 — 돌고 있는 턴과 홈의 준비 단계. IPC에만 열리고 MCP에는 넘기지 않는다 (`docs/sdlc/home/` FR-1).
 // ---------------------------------------------------------------------------
 
 /** 돌고 있는 턴 — 대화마다 하나(`conversation.active`와 같은 판정) */
@@ -1113,135 +1195,12 @@ export interface HomeRunning {
   lastText: string | null
 }
 
-/** 오늘 할 일 한 줄 — 종류는 넷이고 순서는 FR-3 */
-export type HomeTodo =
-  | {
-      kind: 'needs-answer' | 'failed' | 'interrupted'
-      workspaceId: string
-      workspaceName: string
-      repoId: string | null
-      repoName: string | null
-      conversationId: string
-      /** 대표 턴(인박스와 같은 턴) */
-      runId: string
-      title: string
-      /** 답변 필요면 질문(resultText 앞 160자), 실패·중단이면 실패 이유. 없으면 null */
-      detail: string | null
-      /** 대표 턴이 끝난 때 */
-      at: number | null
-    }
-  | {
-      kind: 'untriaged' | 'stale'
-      workspaceId: string
-      workspaceName: string
-      count: number
-      /** 앞 세 제목 */
-      titles: string[]
-    }
-  | {
-      /**
-       * 맡긴 이슈 (`docs/sdlc/delegated-issues/` FR-41) — 확인을 기다리거나(`review`), 시작하기 전에 막혔다(`delegation-blocked`).
-       * 그 대화의 실패·답변 필요는 위의 대화 줄이 맡는다 — 같은 대화를 두 줄로 세지 않는다.
-       */
-      kind: 'review' | 'delegation-blocked'
-      workspaceId: string
-      workspaceName: string
-      issueId: string
-      /** 이슈 제목 */
-      title: string
-      /** 막힌 까닭의 앞부분. `review`면 null */
-      detail: string | null
-    }
-
-export interface HomeTimelineBar {
-  conversationId: string
-  title: string
-  /** 오늘로 클립한 `[from, to]` — `to`는 도는 중이면 `now` */
-  from: number
-  to: number
-  status: RunStatus
-  needsAnswer: boolean
-}
-
-export interface HomeTimelineRow {
-  workspaceId: string
-  name: string
-  bars: HomeTimelineBar[]
-}
-
-/** repo 줄의 상태 — 그 repo의 대화 중 가장 급한 것 (FR-6) */
-export type HomeRepoState = 'running' | 'needs-answer' | 'failed' | 'done' | 'none'
-
-export interface HomeRepo {
-  repoId: string
-  name: string
-  /** 새 대화 카드의 cwd와 WSL 규칙에 쓴다 (plan 개정 2) */
-  path: string
-  agentEnv: AgentEnv
-  /** 이 repo에 태그된 열린(done 아님) 이슈 수 */
-  open: number
-  /** 끝내지 않은 대화 수 */
-  conversations: number
-  state: HomeRepoState
-}
-
-export interface HomeWorkspace {
-  workspaceId: string
-  name: string
-  /** `open` 상태 이슈 */
-  open: number
-  /** `doing` 상태 이슈 */
-  doing: number
-  /** 오늘 done이 된 이슈 (`closedAt >= dayStart`) */
-  doneToday: number
-  untriaged: number
-  repos: HomeRepo[]
-}
-
-export interface HomeDoneIssue {
-  workspaceId: string
-  workspaceName: string
-  issueId: string
-  title: string
-  closedAt: number
-}
-
-/** 준비 단계 — core가 아는 셋. CLI 칸과 `done`은 렌더러가 합친다(plan 개정 8) */
+/** 홈의 준비 단계 가운데 core가 아는 둘. CLI 칸은 렌더러가 합친다 (`docs/sdlc/home-dispatch/dispatch-spec.md` FR-9a) */
 export interface HomeSetup {
   workspace: boolean
   repo: boolean
-  firstRun: boolean
-}
-
-export interface HomeSummary {
-  running: HomeRunning[]
-  /** pending 턴 수(예약 + 슬롯 대기) */
-  queued: number
-  slots: { used: number; limit: number }
-  todos: HomeTodo[]
-  timeline: HomeTimelineRow[]
-  workspaces: HomeWorkspace[]
-  doneToday: HomeDoneIssue[]
-  setup: HomeSetup
-  /** 맡긴 일의 수 — 전부 0이면 홈이 그 줄을 그리지 않는다 (delegated-issues FR-41) */
-  delegations: HomeDelegations
-}
-
-export interface HomeDelegations {
-  queued: number
-  preparing: number
-  running: number
-  needsAnswer: number
-  review: number
-  blocked: number
-  /** 기다리는 것이 있는데 돌지 않는 까닭 — workspace의 것은 이름이 앞에 붙는다 */
-  notes: string[]
-}
-
-export interface HomeSummaryInput {
-  now: number
-  /** 이 장비의 로컬 자정 — 렌더러가 넘긴다. core는 시간대를 모른다(FR-5) */
-  dayStart: number
+  /** 홈 대화가 하나라도 있다 — 그러면 CLI가 막혀도 준비 화면이 지난 대화를 가리지 않는다 */
+  conversation: boolean
 }
 
 // ---- 정기 실행 (`docs/sdlc/scheduled-runs/`) ----
@@ -1420,6 +1379,9 @@ export interface DelegationModel {
   model: string
   effort: string | null
 }
+
+/** 홈 대화의 모델 (`docs/sdlc/home-dispatch/dispatch-spec.md` FR-9). `effective`가 null이면 CLI의 기본 모델이다 */
+export interface HomeModelSetting { saved: DelegationModel | null; effective: DelegationModel | null }
 
 /** 닫기(`complete: true`)와 거두기(`false`) — 커밋 안 한 변경을 어떻게 할지는 한 번 되묻는다 (spec FR-23) */
 export interface EndDelegationInput {

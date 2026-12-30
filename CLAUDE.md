@@ -229,7 +229,7 @@ SKILL.md의 frontmatter는 평문 칸으로 뗀다. 그리고 **창을 닫기 �
   멈추기 · 컨텍스트 링(누르면 누적 토큰과 추정 비용). "이 대화에 담긴 것" 줄도 헤더로 올라왔다.
   lifecycle의 남은 일("끝내기가 hover에만 있다")이 이것으로 풀렸다.
 - **도크 헤더는 토글 · 슬롯 표시기 · 최대화다** — 취소가 없어졌다. 최대화는 세 패널을 숨기고
-  Esc로 푼다. 기본 높이가 창의 34% → 50%, 하한이 120 → 280px이다(**지금은 홈 도크의 이야기다** — workspace의 대화는 위아래를 다 쓴다, right-tabs). **스크롤은 대화록만 한다** —
+  Esc로 푼다. 기본 높이가 창의 34% → 50%, 하한이 120 → 280px이다(**지금은 없다** — 대화가 위아래를 다 쓴다, right-tabs · home-dispatch). **스크롤은 대화록만 한다** —
   헤더와 입력부가 고정이고, 바닥에 붙어 있으면 새 내용을 따라 내려가며 위로 올려 두면
   `최신으로 이동`이 뜬다.
 - 실패·중단된 마지막 턴에는 **"다시 보내기"**(같은 대화에 같은 지시·맥락·조건 — `runs.resume`),
@@ -301,8 +301,8 @@ SKILL.md의 frontmatter는 평문 칸으로 뗀다. 그리고 **창을 닫기 �
 기간(월요일 시작 주·지난 7/30일·직접 지정)과 workspace(체크, 기본 전부)를 골라 **여러 workspace를 넘어** 이슈·메모·대화를
 모은다. 보기는 탭 셋 — `문서`(내보낼 마크다운과 같은 순서)·`요일`(workspace × 날 보드)·`이슈 흐름`(기간 축 트랙) — 이고
 조건은 셋이 같이 쓴다(App이 `reportQuery`로 쥔다 — 이슈를 열러 갔다 와도 남는다). 내보내기는 `마크다운 복사`·
-`<workspace>에 메모로 저장`·`agent에게 다듬기`(2026-11-03부터 메모 없이 리포트 화면 바닥의 **홈 도크** 새 대화 칸에 지시 + 리포트
-마크다운, **보내지 않는다** — 아래 홈 대화 절). **workspace를 넘는 읽기는 `core.reports.build` 하나이고 MCP `deps`에 넘기지 않는다** —
+`<workspace>에 메모로 저장`·`agent에게 다듬기`(2026-11-03부터 메모 없이 **홈의 입력칸**에 지시 + 리포트
+마크다운을 덧붙이고 **보내지 않는다** — 아래 홈 절). **workspace를 넘는 읽기는 `core.reports.build` 하나이고 MCP `deps`에 넘기지 않는다** —
 workspace 대화의 agent는 여전히 토큰의 workspace만 본다(전체 설계 §8, 예외는 홈 대화 하나). "기간 안"의 판정(`touchedIn`·대화 겹침)은
 `core/period/`로 옮겨 MCP `list_*`와 리포트가 같이 쓰고, 대화 제목 사다리는 `shared/conversationTitle.ts`로 옮겨 도크와
 리포트가 같이 쓴다 — 따로 두면 agent가 센 수와 화면의 수, 도크의 이름과 리포트의 이름이 갈린다. 칸 분류·합계·요일·트랙·
@@ -398,7 +398,7 @@ workspace 이름 그대로이고 펼친 목록과 동시에 서지 않아 같은
 - 카드 머리의 시각은 `… 시작`·`… 보냄`이다(`stampOf`). `모두 요약`은 도는 대화를 빼고 센다. 진행(지금 도는 도구)은 보이지 않는다 —
   턴의 시작과 끝에 core가 이미 내는 인박스 알림으로만 다시 읽는다.
 - **인박스가 비었다고 가정하는 e2e는 도는 턴이 없을 때만 맞다** — `처리할 결과가 없습니다`와 `.inbox-item` 개수를 보는 시나리오는 턴이
-  끝난 뒤에 인박스를 연다. 홈의 할 일은 달라지지 않는다(`badgeRuns`가 배지 칸으로 거른다).
+  끝난 뒤에 인박스를 연다. 맡긴 이슈의 확인 대기도 남는다(아래 맡긴 이슈 절).
 
 **WSL2 안의 repo를 WSL 안의 claude로 돌린다** (`docs/sdlc/wsl-support/`). **첫 실행에 마이그레이션 `0011`이 돈다** —
 `repo.agent_env` 하나(기본 `host`, 백필 없음). repo 탭의 라디오 `claude 실행 환경`(`Windows` | `WSL`, Windows에서만 보인다)이
@@ -453,12 +453,11 @@ DOM을 짚지 않는다. 수정키 없는 `?`는 글을 받는 자리(`isEditabl
 바뀐 것이 있을 때만 활성이고, CLI 상태의 `확인 중…`은 버튼이 아니라 `role="status"` 글자다(`다시 확인` 버튼은 잠긴 채 남는다).
 
 **UI 검토의 HIGH 10건을 고쳤다** (2026-11-08, better-interface 검토). 마이그레이션 없음. 색과 모양의 규칙은 jsdom이 못 재므로 `renderer/tokenContrast.test.ts`가
-`index.css`를 글자로 읽어 두 스킴에서 잰다(도구는 `renderer/cssTokens.testkit.ts`, `diffContrast.test`와 같이 쓴다). 조용히 깨지는 넷.
+`index.css`를 글자로 읽어 두 스킴에서 잰다(도구는 `renderer/cssTokens.testkit.ts`, `diffContrast.test`와 같이 쓴다). 조용히 깨지는 셋.
 **입력 칸의 테두리는 `--border-control`이다** — 새 입력 칸에 `--border`를 쓰면 1.27:1이라 칸이 보이지 않는다. **`repos.create`는 없는 폴더를 거부한다** — 다만 WSL 경로는 보지 않는다(stat이
 꺼진 VM을 깨운다, `update`는 경로를 바꿀 때 본다). 등록 뒤 폴더가 사라지면 manager가 ENOENT를 `작업 디렉토리가 없습니다`로 바꾼다(Node는 cwd가 없어도 실행 파일 이름을 단 ENOENT를 낸다).
-**도크는 창이 낮아지면 보이는 높이만 줄인다**(`shownHeight`) — `height`까지 깎으면 창을 되돌려도 끌어 둔 높이가 돌아오지 않는다. 상한은 비율과 `PANELS_RESERVED_PX`(위 화면에
-남기는 높이) 둘이다. 홈 도크에만 있는 이야기다. **`aria-label`로 보이는 수를 가리지 말 것** — 이름을 e2e가 부분 일치로 잡으면 수를 이름에 넣어도 되고(`실행 슬롯, 실행 중 0/3`), 단위 테스트의
-전체 일치를 지키려면 `aria-description`(인박스 묶음 머리, id 알약, 삭제 확인)이나 `aria-describedby`(홈 카드)를 쓴다. 터미널에서 나가는 키는 `Ctrl+Shift+Tab`이다(`TerminalView`의 키 처리).
+**`aria-label`로 보이는 수를 가리지 말 것** — 이름을 e2e가 부분 일치로 잡으면 수를 이름에 넣어도 되고(`실행 슬롯, 실행 중 0/3`), 단위 테스트의
+전체 일치를 지키려면 `aria-description`(인박스 묶음 머리, id 알약, 삭제 확인)이나 `aria-describedby`를 쓴다. 터미널에서 나가는 키는 `Ctrl+Shift+Tab`이다(`TerminalView`의 키 처리).
 
 **레이아웃 검토의 HIGH 4건을 고쳤다** (2026-11-09, better-layout 검토). 마이그레이션·IPC 없음. 실측은 `e2e/ui-review.e2e.ts`의 "좁은 창의 레이아웃"이고,
 넷 다 jsdom이 못 재는 것이라 단위 테스트가 없다(사이드바 규칙만 `App.test`). 조용히 깨지는 다섯.
@@ -470,26 +469,30 @@ DOM을 짚지 않는다. 수정키 없는 `?`는 글을 받는 자리(`isEditabl
 누르는 e2e는 못 찾는다**(200% 기본 창이 727px). 앱 창의 최소 크기는 760×500이라 그보다 작게 `setContentSize`해도 줄지 않는다(`home.e2e`의 1100×520은 그 위다).
 **상세 스크롤 칸의 `scroll-padding-block-end`(48px)는 바닥의 삭제 띠 몫이다** — 지우면 Tab으로 내려간 링크가 띠 밑에 통째로 숨는다.
 
-**앱을 열면 홈이다 — "오늘 할 일"** (`docs/sdlc/home/`, 2026-10-21). 마이그레이션·스키마 변경 없음.
-사이드바 맨 위 `홈`(인박스 위)이 workspace를 넘어 **할 일 넷**을 한 목록으로 보인다 — 답변 필요 대화(`답하기`) · 실패·중단 대화(`다시
-보내기`·`대화 열기`) · workspace마다 정리 안 된 이슈(`훑기`) · 오래 안 본 이슈(`방치 이슈 보기`). 줄마다 버튼 하나이고 끝나면 요약을
-다시 읽을 때 줄이 빠진다. 그 수가 홈 배지다(인박스 배지와 **다른 수**). 그 위에 지금 돌고 있는 것(실행 슬롯·대기, 지금 도는 도구·마지막
-텍스트는 **core 메모리의 스냅샷** `core/home/live.ts` — 요금제 사용률과 같은 모양, 앱을 다시 켜면 빈다), 1280px 이상에서만 오늘
-타임라인, workspace 카드(repo별 상태 점), 오늘 완료, 바닥의 홈 도크(아래 홈 대화 절 — 그 workspace로 보내던 새 대화 카드와 "마지막으로
-보낸 곳" `home.lastTarget`은 2026-11-03에 걷었다. DB에 남은 그 `app_setting` 행은 읽는 곳이 없다). **workspace를 넘는 읽기는 `core.home.summary`·`count` 한
-자리이고 MCP `deps`에는 넘기지 않는다**(`reports`와 같은 규칙 — `core/index.test`가 소스를 읽어 지킨다). 판정은 전부 재사용이다:
-대표 턴·배지 카테고리는 `shared/inbox.ts`, **정리 안 됨·오래 안 본(14일)은 `shared/issueRules.ts`로 옮겼다**(`STALE_MS`·`isStale`·
-`isUntriaged` — 이슈 패널도 그것을 import한다), 경로로 repo 찾기는 `shared/repoPath.ts`(`pathKey`·`repoOfCwd`), 제목은
-`shared/conversationTitle.ts`. "오늘"의 경계는 **렌더러가 로컬 자정을 넘긴다**(core는 시간대를 모른다). **처음 켰을 때는 준비 단계 넷**(workspace →
-repo → CLI → 첫 대화)이 그 자리에 서고, 단계마다 가는 곳은 이미 있는 자리다 — 사이드바의 두 폼(일회성 prop `focusWorkspaceAdd`·
-`openRequested`)·설정 실행 탭·새 대화. CLI 칸은 설정의 `AgentStatusRow`를 세 번째로 그리는 자리이고 `useCliReadiness`가 **①·②가 끝나고** 홈이
-보이며 준비가 안 끝났을 때만 묻는다(workspace를 만든 직후의 probe가 뒤이은 run의 가짜 CLI 캡처 파일을 덮어 e2e가 깨졌다) — core의 `setup`은 셋이고 `cli`·`done`은 렌더러의 `renderer/home/setup.ts`가 합친다. 단축키
-`Ctrl+Shift+H`(`Ctrl+H`는 코드 칸의 바꾸기). 홈의 `답하기`는 `Dock`의 필수 prop `focusReply`(`focusConversationId`와 함께 서고 같은
-`onFocusConsumed`로 치워진다, 대화가 실제로 열린 뒤에만 입력칸에 간다), `훑기`는 `IssuePanel`의 일회성 `startTriage`다. 첫 화면이
-바뀌었지만 **기존 e2e는 그대로다** — 전부 사이드바 폼으로 workspace를 만든 뒤 그 버튼을 누르고, `selectWorkspace`가 workspace
-화면으로 데려간다. 홈 e2e(`e2e/home.e2e.ts`)는 가짜 CLI의 `ONE_DESK_FAKE_SCRIPT=home`(지시문에 `[질문]`·`[실패]`가 있으면 답변 필요·
-실패)과 `ONE_DESK_FAKE_AUTH=ok`(`auth status`에 로그인된 JSON — 기본은 init을 찍어 "인증 확인 불가", `agent-setup.e2e`가 그것에
-기댄다)를 쓴다. 오래 안 본 이슈는 UI로 못 만들어 main에서 SQL로 심는다.
+**앱을 열면 홈이고, 홈은 입력칸 하나다 — 할 일을 적으면 어느 repo의 일인지 찾아 한 번에 맡긴다** (`docs/sdlc/home-dispatch/`, 2026-12-30). 마이그레이션 없음. `docs/sdlc/home/`의
+"오늘 할 일"(할 일 목록 · 돌고 있는 것 · 타임라인 · 카드 · 홈 배지)과 바닥의 홈 도크를 **걷었다** — 사용자가 카드 많은 시안을 물리고 "보자마자 피곤함이 없어야 해"로 정했다.
+홈 화면에 무엇을 더하기 전에 `docs/sdlc/home-dispatch/mock/`의 여섯 장을 본다.
+- **길이 둘이다.** 맡길 곳을 고르지 않고 보내면 홈 대화(아래 홈 대화 절)의 agent가 MCP `propose_task`로 할 일마다 한 줄(제목 + repo)을 제안하고, 줄들 아래의 단추 하나(`맡기기` · `3개 맡기기` ·
+  `켜고 3개 맡기기`)가 이슈를 만들어 맡긴다. `알아서 고르기`에서 repo를 미리 고르면 **AI를 거치지 않고** 그 자리에서 맡긴다(`delegations.handNew`). 둘 다 `core/tasks/hand.ts`의 `hand` 하나를 탄다.
+  순서가 곧 규칙이다: 맡길 수 있는지 먼저 묻고(git을 기다린다) → 한 트랜잭션에서 이슈를 **다시 읽고** 이슈 · 자동 실행 · 맡김 · 제안을 쓴다 → 알린다. 다시 읽지 않으면 기다리는 사이 사람이 쓴 본문을 agent의 글이 덮는다. 맨 저장소를 쓴다(agent-proposals의 받기와 같은 규칙).
+- **줄의 판정은 순수 함수 `renderer/home/taskRows.ts` 하나다**(`taskRow` · `handLabel` · `pickRows` · `hidesAnswer`). `confident: false`면 첫 후보를 고른 것으로 치지 않는다 — 사람이 `repo 고르기`를 눌러야 단추가 센다.
+  agent가 근거 없이 고른 repo에서 일이 저절로 돌지 않게 하려는 것이다. 맡길 수 없는 까닭은 값만 봐도 아는 것(`targets().repos[].reason`)과 고른 repo만 git에 묻는 것(`repoReason`) 둘이다. repo 알림이 오면 다시 묻되 옛 까닭을 먼저 지우지 않는다(`useDispatchTargets`) — 지우면 그 사이 맡길 수 없는 줄을 단추가 센다.
+- **agent가 repo를 아는 것은 첫 턴에 싣는 목록 덕분이다** (`core/context/roster.ts` — repo마다 id · 설명(비면 README 첫머리) · 최근 이슈 다섯, 12,000자). 없이 `list_*`를 부르게 하면 첫 제안이 늦다. 이어지는 턴에는
+  싣지 않고 연동 테스트에도 싣지 않는다. 이슈 제목 · README는 신뢰할 수 없는 글이라 `esc`를 거친다(`@` 중화 포함). WSL repo의 README는 읽지 않고(VM을 깨운다), 심링크도 읽지 않으며, 300ms에 포기한다.
+- **`propose_task`는 제안 저장소에만 쓴다** — 홈 범위의 "읽기만"에 난 하나뿐인 예외다. 한 대화에 기다리는 것은 열까지다. payload는 `{ task: … }`로 한 겹 싸서 저장한다(예전 버전이 이슈화 제안으로 읽지 않게).
+  이슈화 배너(`bannerOf`)와 저장소의 부분 유니크 인덱스는 종류(`kind`)로 갈린다 — 종류를 보지 않는 읽기를 새로 만들지 말 것.
+- **제안에 다 답한 홈 대화는 확인한 것으로 친다** (`core/tasks/settle.ts`) — 마지막 턴이 제안을 낸 턴일 때만이고, 받기 · 그만두기 · **턴의 끝**이 같은 함수를 부른다. 제안은 턴이 끝나기 전에 오므로 하나만 두면
+  도는 중에 다 맡긴 대화가 인박스에 남는다.
+- **홈 대화의 모델은 설정 앱 탭의 `홈 대화 모델`이다**(`home.agent` · `home.model` · `home.effort`, 비면 자동 모델, 그것도 없으면 CLI 기본). 입력칸에는 모델도 권한도 없다. 대화를 만든 CLI와 설정의 CLI가 다르면 그 대화의 마지막 조건으로 잇는다.
+- **준비 화면은 앞의 셋(워크스페이스 · 폴더 · CLI)만이고, CLI는 못 쓰는 것이 확실할 때만 막는다** (`renderer/home/setup.ts` — 실행 파일이 하나도 없거나 전부 로그아웃). 인증 확인 불가 · 모델 이름 모름 · 판정 전은
+  `pending`이고 입력칸이 선다. 되돌리면 앱을 켤 때마다 준비 화면이 1~2초 섰다 사라지고, `auth status`가 시간을 넘긴 날에는 입력칸이 아예 없다. CLI는 **홈의 id로** 묻는다(`useCliReadiness(homeId)`) — 첫 워크스페이스로 물으면 그 예외 경로나 WSL이 홈을 막거나 연다. 지난 홈 대화가 있으면 CLI가 막혀도 세우지 않는다.
+- **App이 홈에 주는 일회성 지시는 `homeRequest` 하나다**(`{ kind: 'new' }` | `{ kind: 'open', conversationId }`). 도크의 `focusConversationId`와 나누지 않으면 홈이 준비 화면인 동안 남은 지시가 workspace 도크로 샌다. 사이드바의
+  `홈` · `Ctrl+Shift+H` · 홈에서의 `Ctrl+N`은 늘 빈 첫 화면이다. 리포트의 `agent에게 다듬기`와 홈 대화의 `다시 실행`은 `draftAtHome`(초안 스토어의 `append` — 쓰던 글 뒤에 붙인다)이다.
+- **홈의 대화 목록은 사이드바에만 선다** — 접힌 사이드바에는 없고 대화 칸으로 돌아오지도 않는다(workspace 화면과 다르다). 줄에 `제안 N`이 붙는다. 대화를 고르는 state는 `useConversationDesk` 훅이고 도크와 홈이 같이 쓴다.
+- **포커스는 첫 화면과 보낸 직후에만 준다**(`HomeScreen`의 `wantFocus`) — 매 렌더 보는 effect다. 보내면 입력칸이 새 대화의 것으로 갈아끼워지므로, 목록이 온 뒤에 주지 않으면 이어 치던 글자가 사라진다.
+- **워크스페이스를 넘는 읽기는 `core.home`의 `running()` · `setup()` 둘이고 MCP `deps`에 넘기지 않는다** (`index.test`가 소스를 읽어 지킨다). `running()`은 에이전트 현황 패널이 쓴다(지금 도는 도구는 core 메모리의 스냅샷 `core/home/live.ts`).
+- 가짜 MCP CLI의 `ONE_DESK_FAKE_MCP_CALL`은 배열도 받는다 — 항목의 `when`은 지시문의 부분 문자열이고 후보는 repo 이름으로 적는다. **지시문에는 repo 목록(이슈 제목까지)이 들어 있으므로 `when`은 이슈 제목과 겹치지 않아야 한다.**
+  `e2e/home-dispatch.e2e.ts`가 제안 → 맡기기 → worktree → 인박스를 진짜 git으로 보고, `e2e/home-dispatch-real.e2e.ts`(`ONE_DESK_REAL_CLI=1` · `ONE_DESK_REAL_AGENT_PATH`)가 진짜 claude로 고르는 정확도와 시간을 잰다.
 
 **agent가 대화를 이슈로 제안하고 사람은 한 번 누른다** (`docs/sdlc/agent-proposals/` 첫째 사이클, 2026-10-27). **첫 실행에 마이그레이션
 `0012`가 돈다** — `proposal` 테이블 하나(종류 · JSON payload · 상태 `pending`/`accepted`/`declined`, 백필 없음). 이슈 없는
@@ -572,15 +575,11 @@ App의 `useAgentAvailability`가 고른 workspace(없으면 첫 workspace)로 �
   돌게 하고, main의 SQL로 anchor를 이틀 전으로 돌린 뒤 `relaunch()`해 "놓쳐서 실행" 한 줄을 본다.
 
 **홈에서 모든 workspace를 넘어 읽는 대화 — 홈 대화** (`docs/sdlc/home-conversation/`, 2026-11-03). **첫 실행에 마이그레이션
-`0015`가 돈다** — `workspace.kind`(`'normal' | 'home'`, 기본 `normal`, 백필 없음). 홈 화면 바닥에 **접힌 채 시작하는** 도크(`홈 대화 · 모든
-workspace를 읽습니다 · 읽기 전용`)가 서고, 거기서 보낸 대화의 agent는 홈을 뺀 **모든 workspace를 읽기만** 한다 — 전체 설계 §8의 "토큰의
-workspace만"을 이 대화 하나에 한해 사용자가 뒤집었다(§8에 한 줄). **같은 도크가 리포트 화면 바닥에도 서고**(펼침 상태 하나, JSX 자리가
-하나라 두 화면을 오가도 같은 인스턴스), 리포트의 `agent에게 다듬기`는 메모를 만들지 않고 그 새 대화 칸에 지시 + 지금 리포트의 마크다운을
-채운다(보내지 않는다). 홈에서 보내는 칸은 이 도크 하나다 — 그 workspace로 보내던 새 대화 카드는 걷었다(spec FR-13·FR-15·FR-15a·§6, 2026-11-03
-사용자 결정).
+`0015`가 돈다** — `workspace.kind`(`'normal' | 'home'`, 기본 `normal`, 백필 없음). 홈의 입력칸에서 보낸 대화의 agent는 홈을 뺀 **모든 workspace를 읽기만** 한다 — 전체 설계 §8의 "토큰의
+workspace만"을 이 대화 하나에 한해 사용자가 뒤집었다(§8에 한 줄). 화면은 위 홈 절이다 — 접히는 홈 도크와 리포트 바닥의 도크는 2026-12-30에 걷었다.
 - **홈 대화는 숨은 workspace 한 행에 산다.** core가 부팅 때 없으면 만든다(`ensureHome`, 이름 `홈`, 권한 기본 읽기 전용). **저장소의 `list()`는
-  `normal`만 준다** — 사이드바·리포트·홈 카드·asset 부팅 스캔·`panelScope`·정기 실행 화면이 손대지 않고 홈을 안 본다. 홈이 필요한 자리는
-  `home()`을 부른다(홈 요약의 할 일·돌고 있는 것). 렌더러는 IPC `workspaces.home()`의 `{ workspace, cwd }`로 알고 **id로** 가른다.
+  `normal`만 준다** — 사이드바·리포트·asset 부팅 스캔·`panelScope`·정기 실행 화면이 손대지 않고 홈을 안 본다. 홈이 필요한 자리는
+  `home()`을 부른다(돌고 있는 것). 렌더러는 IPC `workspaces.home()`의 `{ workspace, cwd }`로 알고 **id로** 가른다.
 - **홈 행에 손대는 길은 `core/homeGuard.ts`가 막는다** — `workspaces.rename`·`remove`·`updateDefaults`·`updatePaths`, `repos.create`·
   `issues.create`·`memos.create`·`assets.createAuthored`가 홈 id면 `홈 workspace는 바꿀 수 없습니다`. 저장소를 만드는 자리에서 한 번 감싸
   IPC와 MCP `deps`가 같이 받는다(바뀜 알림과 같은 규칙). **workspace id를 받는 쓰기를 새로 만들면 가드에 더한다.** 정기 실행 입력 검증은
@@ -590,19 +589,12 @@ workspace만"을 이 대화 하나에 한해 사용자가 뒤집었다(§8에 �
   이슈화 안내가 붙지 않는다(`shouldProposeIssue`의 필수 `home`).
 - **MCP 범위는 `prepare`가 정한다** (`core/mcp/host.ts`의 `McpScope`) — run의 workspace가 `deps.workspaces.home()`이면 `all`이다. **`RunContext`에
   범위를 넣지 말 것** — 호출자가 범위를 넘길 길이 생긴다. `all` 토큰은 `core/mcp/allTools.ts`의 `buildAllServer`로 가고, 도구는 **읽기 여덟**
-  (`list_workspaces`·`list_repos`·`list_issues`·`list_memos`·`list_conversations`·`get_issue`·`get_memo`·`get_conversation`)뿐이다 — 쓰기도
+  (`list_workspaces`·`list_repos`·`list_issues`·`list_memos`·`list_conversations`·`get_issue`·`get_memo`·`get_conversation`)과 `propose_task`(제안 저장소에만 쓴다 — 위 홈 절)뿐이다 — 이슈 · 메모 쓰기도
   `propose_issue`도 등록하는 자리가 없다(권한과 별개인 두 번째 겹). 항목마다 `workspaceId`·`workspaceName`이 붙고 `list_conversations`는
   `closed`를 받는다. 홈 대화는 홈 대화를 읽지 않는다(없는 id와 같은 말). **workspace 범위 서버는 한 글자도 바뀌지 않았다** — `tools.test`의
   `tools/list` 스냅샷(`core/mcp/__snapshots__/`)이 지킨다. 설명을 고치면 스냅샷이 빨개지는 것이 맞다(`-u`로 갱신하기 전에 의도인지 본다).
-- **도크의 필수 prop `variant`** — `{ kind: 'workspace' }` 또는 `{ kind: 'home'; cwd; open; onOpenChange }`. 홈 갈래는 펼침을 App이 쥐고(이
-  장비의 localStorage `one-desk.homeDock.open`, 기본 접힘 — `renderer/homeDock.ts`). **홈 도크의 초안은 App의 `homeDraftPrompt`이고 workspace
-  도크의 `draftPrompt`와 따로다** — 하나를 나누면 보내지 않은 다듬기 초안이 workspace 화면의 새 대화 칸으로 샌다(`App.test`의 "보내지 않은 다듬기
-  초안은 workspace의 새 대화 칸으로 새지 않는다"). 입력부는 `RunPanel`의 필수 `homeCwd`로 작업 디렉토리 알약이 없고 권한이
-  `읽기 전용`에 잠기며, 헤더 `⋯`에 이슈 할당이 없고(`canAssignIssue`), 목록 줄·부제에 repo 이름이 없다(`repoNames`·`showRepo` — 없으면 내부
-  폴더 이름 `home-conversation`이 보였다, 캡처로 찾음). **홈 도크는 코드 칸 slot Provider 밖에 둔다** — 안에 두면 홈·리포트 제목 줄에 파일·터미널·그림이 선다.
-- 인박스·홈 할 일·"지금 돌고 있는 것"에서 홈 대화는 `홈`이고(`InboxPanel`의 필수 `homeWorkspaceId`, workspace별 보기에서 `홈 묶음`은 맨 아래),
-  `대화 열기`·`답하기`·`다시 보내기`·`다시 실행`은 workspace 화면이 아니라 **홈 화면의 도크로** 간다 — App의 `goToRun`·`openReportConversation`
-  두 자리가 가른다. 실행 슬롯이 홈 턴을 세므로 홈 요약의 `running`도 홈 대화를 훑는다(`HomeSources`의 필수 `home`).
+- 인박스·"지금 돌고 있는 것"에서 홈 대화는 `홈`이고(`InboxPanel`의 필수 `homeWorkspaceId`, workspace별 보기에서 `홈 묶음`은 맨 아래), `대화 열기`·`다시 실행`은 workspace 화면이 아니라
+  **홈으로** 간다 — App의 `goToRun`·`openReportConversation` 두 자리가 가른다. 홈 대화의 목록 줄에는 repo 이름이 없다(`repoNames` — 없으면 내부 폴더 이름 `home-conversation`이 보였다).
 - App을 그리는 테스트의 가짜 클라이언트에 `workspaces.home`이 있어야 한다(App이 마운트하며 부른다). 가짜 MCP CLI는 `ONE_DESK_FAKE_MCP_CAPTURE`가
   있으면 `{ cwd, argv, result }`를 남긴다 — `e2e/home-conversation.e2e.ts`가 실제 프로세스의 cwd·권한 인자와 두 workspace의 대화를 본다.
 
@@ -725,7 +717,7 @@ workspace를 사이드바와 따로 고른다(App의 `settingsWorkspaceId`). **�
 **이슈를 앱에 맡긴다 — 맡긴 이슈는 이슈마다 따로 만든 git worktree에서 저절로 돈다** (`docs/sdlc/delegated-issues/`, 2026-12-23). **첫 실행에
 마이그레이션 `0017`이 돈다** — 테이블 셋(`delegation` · `worktree` · `delegation_policy`)과 `repo.setup_command` 하나(백필 없음). 이슈 상세의
 `이 이슈 맡기기`(훑기 카드는 `정리하고 맡기기`)가 그 이슈에 표식을 찍으면, 앱이 workspace를 넘어 차례로 꺼내 **repo 옆의
-`.one-desk-worktrees/<repo 폴더>/<짧은 id>`**(브랜치 `one-desk/<짧은 id>`)에서 설정의 **자동 모델**로 한 턴을 돌린다. 사람은 인박스와 홈에서
+`.one-desk-worktrees/<repo 폴더>/<짧은 id>`**(브랜치 `one-desk/<짧은 id>`)에서 설정의 **자동 모델**로 한 턴을 돌린다. 사람은 인박스에서
 결과를 보고 `확인하고 닫기`로 닫는다 — 닫으면 worktree 폴더가 사라지고 **브랜치와 커밋만 남는다**(합치는 것은 사람이 한다). 사람이 보내는
 대화는 예전 그대로 repo 폴더에서 돈다: worktree는 맡긴 이슈만 쓴다(사용자 결정).
 
@@ -744,13 +736,13 @@ workspace를 사이드바와 따로 고른다(App의 `settingsWorkspaceId`). **�
   트랜잭션(worktree `removed_at` · 맡김 삭제 · 닫기면 이슈 `완료` · 대화 끝내기). 거두기(`맡김 거두기`)는 이슈를 완료로 치지 않는 같은 길이다.
   **worktree 행은 지우지 않는다** — 그 대화의 `cwd`가 영영 그 경로이고 `repoOfCwd`가 그것으로 대화의 repo를 찾는다(`Repo.worktreePaths`).
 - **자동 모델은 앱 전체에 하나다**(설정 앱 탭 `맡긴 이슈 — 자동 모델`, `app_setting`의 `delegation.agent` · `model` · `effort`). **모델은 비울 수
-  없다** — CLI의 기본 모델로 조용히 돌지 않게 하려는 것이다. 정하지 않으면 맡긴 이슈는 기다리기만 하고 띠와 홈이 까닭을 말한다. workspace마다
+  없다** — CLI의 기본 모델로 조용히 돌지 않게 하려는 것이다. 정하지 않으면 맡긴 이슈는 기다리기만 하고 띠가 까닭을 말한다. workspace마다
   켜고 끄는 것과 권한(`편집 허용` · `전체 허용` — 읽기 전용은 없다)은 실행 탭의 `맡긴 이슈 — 이 workspace`, repo마다의 `worktree 준비 명령`
   (worktree에는 `node_modules` 같은 무시된 파일이 없다)은 repo 탭이다. **연속 3번 실패하면 그 workspace의 자동 꺼내기를 끈다.**
 - **MCP에는 없다** — `delegations` · `worktrees`를 MCP `deps`에 넘기지 않는다(`index.test`가 소스를 읽어 지킨다). agent는 맡기지도 닫지도 못하고,
   `update_issue`로 시작한 맡김의 이슈를 완료로 바꾸면 도구 오류다(`core/delegations/guard.ts`).
-- 화면: 이슈 상세의 제목 아래와 인박스 카드의 단추 줄 위에 **같은 띠**(`DelegationStrip`)가 서고, 목록 줄에 `맡김` 표식, 홈에 `맡긴 일` 한 줄과
-  할 일 둘(`확인하기` · `이슈 열기`)이 선다. 그 대화를 보는 동안 코드 칸은 `이 대화는 worktree에서 돕니다. 칸은 repo 폴더를 보입니다.`를 말한다.
+- 화면: 이슈 상세의 제목 아래와 인박스 카드의 단추 줄 위에 **같은 띠**(`DelegationStrip`)가 서고, 목록 줄에 `맡김` 표식이 선다. **확인 대기인 대화는 확인 표시와 무관하게
+  인박스에 남고 배지에 센다**(`core/inbox.ts` — 닫거나 거둘 때까지), 시작 전에 막힌 맡김은 대화가 없어 인박스에 제목 · 까닭 · `이슈 열기` 한 줄로 따로 선다. 인박스의 목록 · 배지를 `runs.inbox`에서 바로 읽지 말 것 — 맡김이 빠진다. 그 대화를 보는 동안 코드 칸은 `이 대화는 worktree에서 돕니다. 칸은 repo 폴더를 보입니다.`를 말한다.
 - `e2e/delegation.e2e.ts`가 진짜 git 저장소로 본다(가짜 CLI의 `ONE_DESK_FAKE_WRITE=<상대 경로>` — 지시를 받은 작업 디렉토리에 파일을 쓴다).
 - **재지 않은 것**: 사내 모델이 두 턴을 동시에 받는가(동시 호출 한도), 진짜 claude · opencode 프로세스를 내린 직후의 `git worktree remove`
   (가짜 CLI로는 Windows에서 통과한다).
@@ -767,7 +759,6 @@ workspace를 사이드바와 따로 고른다(App의 `settingsWorkspaceId`). **�
   폭 560px을 남겨야 하므로 창 1600px에서도 사이드바를 접어야 닿는다. 스킬은 늘 상세가 대신한다.
 - **창이 좁으면(`rightBarLayout`의 `overlay`) 칸이 대화를 밀지 않고 그 위에 뜬다.** 닫힌 채 시작하고, 대화를 누르거나 포커스가 대화로 가면 닫히며, 좁은 동안 여닫은
   것은 저장하지 않는다.
-- **접고 최대화하고 높이를 끄는 도크는 홈 도크뿐이다**(`DockFrame` — 홈 · 리포트 화면). `Dock`의 `variant`가 workspace면 틀 없이 `.dock-fill`이다.
 - `e2e/right-tabs.e2e.ts`가 폭 · 스크롤 · 포커스 · 좁은 창 · 나란히를 실제 창으로 본다.
 
 **사이드바 카드에는 고른 워크스페이스만 남는다 — 나머지는 찾기 목록이다** (`docs/sdlc/sidebar-switcher/`, 2026-12-30). 렌더러만, 마이그레이션 · IPC 없음. 워크스페이스 12개 · 대화 36개면
@@ -782,9 +773,9 @@ CSS와 `renderer/sidebarWidth.ts` 두 자리에 같은 값으로 있다** — CS
 
 **대화 목록이 왼쪽 사이드바에 선다 — 워크스페이스 카드 아래** (`docs/sdlc/sidebar-conversations/`, 2026-12-29). 렌더러만, 마이그레이션 · IPC 없음. 워크스페이스
 이름표 · 추가 칸 · 목록 · repo 트리가 카드 하나(`.ws-block`)이고 그 아래(`.sidebar-conversations`)에 `새 대화` · 목록 · `끝낸 대화`가 선다. "도크 왼쪽의 목록"을 말하는
-옛 문장은 이 절이 이긴다. **목록의 임자는 여전히 `Dock`이다** — App이 사이드바의 자리를 `variant.listSlot`(필수)으로 내리고 도크가 포털로 그린다. 고른 대화 · 이름 편집
+옛 문장은 이 절이 이긴다. **목록의 임자는 여전히 `Dock`이다** — App이 사이드바의 자리를 `listSlot`(필수)으로 내리고 도크가 포털로 그린다. 고른 대화 · 이름 편집
 state를 App으로 올리지 말 것. **사이드바가 접히면(900px 아래 · 200% 확대에서는 저절로) 자리가 null이 되어 목록이 대화 칸의 왼쪽 열로 돌아온다** — 이 갈래를 지우면 그
-폭에서 다른 대화로 갈 길이 없다. 홈 도크는 늘 제 안에 그린다. 인박스 · 홈 · 설정에서는 도크가 없어 목록도 없다. 사이드바의 바닥 줄은 `설정`만 `margin-top: auto`다 — 에이전트
+폭에서 다른 대화로 갈 길이 없다. 홈에서는 같은 자리에 홈 대화의 목록이 선다(접히면 없다). 인박스 · 설정에서는 목록이 없다. 사이드바의 바닥 줄은 `설정`만 `margin-top: auto`다 — 에이전트
 줄까지 auto면 남는 높이를 나눠 가져 설정이 가운데에 뜬다(캡처). **`<nav>` 안에 대화 제목이 있으므로 사이드바 단추는
 `/^인박스\s*[\d!]*$/`처럼 앞뒤를 묶어 잡는다** — 아니면 제목에 그 말이 든 대화 줄과 그 줄 끝 단추(`인박스 … 이름 바꾸기`)가 같이 걸린다(`inbox.e2e`가 깨졌다). `e2e/sidebar-conversations.e2e.ts`가 자리와 스크롤을 잰다.
 
@@ -908,12 +899,10 @@ run으로 부른다. 그것을 그대로 세면 같은 실패가 열 때마다 �
 샌드박스를 못 켜고 돌면 창이 뜨지 않아 모든 e2e가 60초 타임아웃으로 하나씩 죽는다 — 결함처럼 보인다.
 
 **홈이 보이는 동안 workspace 이름과 같은 버튼을 두 개 만들지 말 것** (`docs/sdlc/home/` NFR-3). 사이드바의 workspace 버튼 이름이
-곧 workspace 이름이라(`{ name: 'e2e-ws', exact: true }`), 홈의 카드 버튼은 `<이름> 워크스페이스 열기`이고 준비 단계의 버튼은 `repo 등록`·
-`추가`·`폴더 선택`을 부분 문자열로 품지 않는다(`워크스페이스 만들기`·`폴더 연결하기`) — 사이드바 폼과 같은 화면에 선다. 같은 이유로
-**홈 요약은 push가 아니라 다시 읽기다**: `useHome`이 run·인박스·큐 push와 `event:itemChanged`의 issue·**workspace·repo**에 다시 읽는다 —
-`notifyingWorkspaces`가 `create`도 알리는 이유다(홈에 남은 채 사이드바 폼으로 만든 workspace를 준비 단계 ①이 알아야 한다). 도는 턴이
-있으면 2초 타이머다. **e2e에서 DB를 직접 고치려면 main의 evaluate에 모듈의 절대 경로를 넘긴다** — 이름으로 `require`하면 그 컨텍스트가
-node_modules를 못 본다(`e2e/home.e2e.ts`의 `runSql`).
+곧 workspace 이름이라(`{ name: 'e2e-ws', exact: true }`), 준비 단계의 버튼은 `repo 등록`·
+`추가`·`폴더 선택`을 부분 문자열로 품지 않는다(`워크스페이스 만들기`·`폴더 연결하기`) — 사이드바 폼과 같은 화면에 선다.
+`notifyingWorkspaces`가 `create`도 알리는 이유는 준비 단계다 — 홈에 남은 채 사이드바 폼으로 만든 workspace를 `useHomeSetup`이 알아야 한다. **e2e에서 DB를 직접 고치려면 main의 evaluate에 모듈의 절대 경로를 넘긴다** — 이름으로 `require`하면 그 컨텍스트가
+node_modules를 못 본다(`e2e/fixtures.ts`의 `query`).
 
 **창이 여럿이다 — push는 앱 창에만, 바뀜 알림만 모든 창으로 간다** (`docs/sdlc/item-windows/` FR-17~19).
 `registerIpc`가 받는 것은 창 하나가 아니라 `Windows`(`getMainWindow`·`getAllWindows`·`openPanelWindow`)다. run 이벤트·큐·
@@ -1396,7 +1385,7 @@ hover하고 바로 누르면 가끔 깨진다 — 눌리지 않은 click이 스�
 
 **멈추는 자리는 셋이고 도크 헤더에는 없다** (spec FR-28·FR-29). 입력부의 `중지`(도는 턴이 있고 입력이 비었을 때 전송 버튼 자리), 대화 헤더의 `멈추기`(이름 `이 대화의 실행 멈추기`), 대화록 상태 줄의 `멈추기`(이름 `실행 중인 턴 멈추기`)다. **입력부 중지와 헤더 멈추기는 번갈아 선다** — 헤더의 것은 입력칸에 초안이 있을 때만이다(spec §8의 3). 판정은 한 함수(`isBlankDraft`)이고 헤더는 초안 스토어를 듣는다(`useDraftFilled` — 스토어의 `subscribe`). 그래서 도는 턴 하나에 한 화면의 멈추기는 늘 둘이다. 셋 다 running일 때의 `conversation.active`만 겨누고 예약은 건드리지 않는다(예약은 이어서 뜬다 — conversation-fixes FR-9). 헤더의 것이 있어야 하는 이유: 입력칸에 초안이 있으면 전송 버튼이 실행(예약)이 되고, 대화록을 위로 올려 두면 상태 줄이 화면 밖이다. 실패는 전부 도크의 `cancel`을 타 도크 배너로 보인다. 도크 헤더에 되살리지 말 것 — `Dock.test`의 "도크 헤더에는 취소가 없다 — 토글과 슬롯 표시기뿐이다". **Esc로는 멈추지 않는다** — 이 앱의 Esc는 "안쪽부터 푼다"(아래)이고 멈춤은 되돌릴 수 없다.
 
-**도크의 Esc는 안쪽부터 푼다 — 안쪽의 Esc는 `preventDefault`와 `stopPropagation`을 같이 한다** (spec FR-39). 순서는 피커 · 이름 편집 · 헤더 메뉴 · 사용량 팝오버 · 슬롯 상한 편집 → (홈 도크면) 도크 최대화 → 보이는 탭의 "열린 항목 닫기"(`useDetailClose`)다. 도크 `<section>`은 `e.defaultPrevented`가 아닐 때만 최대화를 풀고 자기도 둘을 한다. 안쪽 하나가 전파를 막지 않으면 같은 Esc가 최대화까지 푼다 — 슬롯 상한 편집이 실제로 그랬다(`Dock.test`의 "슬롯 상한을 고치다 누른 Esc는 편집만 닫는다"). React의 `stopPropagation`은 document까지 닿지 않으므로 App의 Esc도 같이 돌지 않는다. 메뉴의 `stopPropagation`을 빼면 "안쪽의 Esc가 먼저다 — 메뉴를 닫는 Esc는 최대화를 풀지 않는다"가 빨개진다. 최대화는 홈 도크에만 있고(`DockFrame`) 접으면 풀린다.
+**도크의 Esc는 안쪽부터 푼다 — 안쪽의 Esc는 `preventDefault`와 `stopPropagation`을 같이 한다** (spec FR-39). 순서는 피커 · 이름 편집 · 헤더 메뉴 · 사용량 팝오버 · 슬롯 상한 편집 → 보이는 탭의 "열린 항목 닫기"(`useDetailClose`)다. 안쪽 하나가 전파를 막지 않으면 같은 Esc가 바깥까지 푼다. React의 `stopPropagation`은 document까지 닿지 않으므로 App의 Esc도 같이 돌지 않는다.
 
 **바닥 따라가기의 계기는 내용 버전이다 — 내용의 높이 변화가 아니다** (`renderer/hooks/useFollowBottom.ts`, spec FR-42). 대화록이 바닥에서 24px 안이면 붙어 있고, 붙어 있을 때 **내용 버전**(보이는 턴마다 `id:상태:답 길이:오류 길이`와 활성 턴 이벤트의 `수:마지막 seq`)이 바뀌면 내려간다. 사용자가 턴을 펼치거나 접은 것은 버전이 아니다 — 지난 턴의 `자세히`를 눌렀는데 바닥으로 튀면 방금 누른 것이 사라진다. 그래서 ResizeObserver는 **스크롤러 자신의 상자 높이(`clientHeight`)만** 본다: 도크를 끌거나 예약 칩이 떠 칸이 줄면 scrollTop이 위를 기준으로 남아 바닥이 가려지므로(실측: 하한까지 끌면 72px 떨어졌다) 붙어 있을 때 바닥을 지키되, 칸 높이가 같으면 아무것도 하지 않는다. 내용 높이를 계기로 쓰면 `ConversationPanel.test`의 "펼쳐도 바닥으로 가지 않는다"가 빨개진다. 이벤트 수만 보면 스토어 상한(run당 2,000개·800만 자 — `RUN_EVENT_WINDOW`)에 닿은 뒤 오는 줄을 못 본다("스토어 상한에 닿은 뒤에 오는 줄도 따라간다"). 펼침에는 스크롤 이벤트가 없으므로 대화록 안을 누르면 한 프레임 뒤에 "붙어 있다"를 다시 잰다.
 
@@ -1409,7 +1398,6 @@ hover하고 바로 누르면 가끔 깨진다 — 눌리지 않은 click이 스�
 - 가짜 CLI의 텍스트 "작업 중"이 상태 줄의 "작업 중"과 겹친다 — `page.getByText('작업 중')`은 strict 위반이다. 접힌 턴은 `.turn-answer`, 펼친 턴은 `.tl-text`로 좁힌다(core-loop는 흐르는 답을 볼 창을 벌려고 `ONE_DESK_FAKE_DELAY_MS=4000`이다 — 끝나면 최종 답으로 바뀌어 사라진다).
 - 예약은 대화록에 없다 — 이어 보낸 턴은 칩(`.composer-queue`)을 먼저 기다리고, 시작된 뒤 대화록의 `.turn-user`를 기다린다. `page.getByText('대기 중')`은 칩의 단독 span(`.composer-queue-label`) 하나에 걸린다(상태 알약의 `대기 중`은 뿌리 pending에서만 대화록에 나온다).
 - 새 대화는 `{ name: '새 대화', exact: true }`(옛 `＋ 새 대화`), 도크 토글은 `대화창 숨기기`/`대화창 보이기`, 옛 `.turn-info`는 `.turn-meta`다. 컨텍스트 점유는 턴이 아니라 헤더 링의 이름(`사용량, 컨텍스트 5%`)으로 잡는다. `.run-settings`·`.run-log`·`.log-*`·`.dock-cancel`·`.turn-pending`은 없어졌다. 작업 디렉토리 옵션의 글자는 repo 이름뿐이라 경로는 옵션의 `title`로 본다(settings·triage가 이것으로 한 번 깨졌다).
-- 홈 도크를 하한까지 끌 때는 `e2e/dock.ts`의 `dragDockToMin`을 쓴다 — 창 밖까지 끌면 그쪽 pointermove가 전달되지 않거나 합쳐져, 멈추는 높이가 실행마다 280px과 306px 사이에서 흔들렸다.
 - `ONE_DESK_FAKE_SCRIPT=timeline`이면 가짜 CLI가 기본 시나리오 대신 도구·편집·mcp와 적대적인 마크다운 답을 낸다(줄 사이 `ONE_DESK_FAKE_STEP_MS`, 기본 300ms). **기본 시나리오를 건드리지 말 것** — 기존 e2e 전부가 거기 기댄다.
 - `https` 링크를 누르는 e2e는 `app.electron.evaluate`로 main의 `shell.openExternal`을 기록만 하게 바꿔 세운다 — e2e가 사용자의 브라우저를 열면 안 된다. 코드 복사를 보는 e2e는 사용자의 클립보드를 덮으므로 `finally`에서 되돌린다.
 
@@ -1667,12 +1655,13 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/linux-glibc-floor/` | 리눅스 패키지의 배포판 하한을 RHEL 8(glibc 2.28)로 — spec. 무엇이 RHEL 8을 막나(§0 — 네이티브 모듈 둘), manylinux_2_28 컨테이너에서 다시 빌드·사전 빌드 갈아 끼우기·하한 검사 한 자리·스모크(FR-1~7)와 버린 안, 대가(§2), AlmaLinux 8.10 userland 실측·대조·변이(§3) |
 | `docs/sdlc/portable-unpack/` | Windows 포터블 exe를 한 번 더 실행하면 떠 있는 앱의 파일이 지워지던 결함(v0.26.2의 WSL `wsl-launcher.sh`) — spec. 래퍼가 고정 이름 폴더를 비우는 실측(§0), 사라지는 파일 셋과 증상(§1), 문서와 반대인 `unpackDirName: true`(FR-1), 남은 폴더를 지우는 판정(FR-2), `original-fs`(FR-3), 버린 안(NSIS 설치본 등), 패키징 앱을 CDP로 몬 실측(§4) |
 | `docs/sdlc/ux-polish/` | UI/UX 분석이 꼽은 여덟 가지 — intent·spec·plan. 상세가 열리면 도크가 하한(FR-1), 빈 상태 하나·리포트의 가까운 preset 제안(FR-2), 한국어 표와 `열림` 배지 생략(FR-3), 전역 단축키 표와 일회성 prop 배선(FR-8·9), 뒤집은 결정(intent), App 배선 변이 표(plan). 시안 비교 https://claude.ai/artifact/VQBSR9ruuhjttD6P9Choqn |
-| `docs/sdlc/home/` | 앱을 열면 "오늘 할 일"이 보이는 홈 — intent·spec·plan. 미해결 질문의 답(spec §0), 할 일 넷과 배지(FR-3·4), core 한 자리와 MCP 제외(FR-1), 렌더러가 넘기는 오늘의 경계(FR-5), 새 대화 카드를 App이 직접 보내던 이유(FR-11·plan 개정 1 — 2026-11-03에 카드를 걷었다), 준비 단계와 CLI 칸(FR-14~16·plan 개정 8), 이름 충돌(NFR-3), 코드를 보고 spec을 고친 여덟(plan §0), 변이 표와 완료 증명(plan). 시안 https://claude.ai/artifact/ST6FQPHU8XPSKXTREZHPVN 셋째 줄 |
+| `docs/sdlc/home/` | **`home-dispatch`가 걷었다 — 준비 단계와 `core.home`의 경계만 남았다.** 앱을 열면 "오늘 할 일"이 보이던 홈 — intent·spec·plan. 미해결 질문의 답(spec §0), 할 일 넷과 배지(FR-3·4), core 한 자리와 MCP 제외(FR-1), 렌더러가 넘기는 오늘의 경계(FR-5), 새 대화 카드를 App이 직접 보내던 이유(FR-11·plan 개정 1 — 2026-11-03에 카드를 걷었다), 준비 단계와 CLI 칸(FR-14~16·plan 개정 8), 이름 충돌(NFR-3), 코드를 보고 spec을 고친 여덟(plan §0), 변이 표와 완료 증명(plan). 시안 https://claude.ai/artifact/ST6FQPHU8XPSKXTREZHPVN 셋째 줄 |
 | `docs/sdlc/agent-proposals/` | agent가 알아채 제안하고 사람은 한 번 누른다 — intent·spec·plan(첫째 사이클: 대화의 이슈화). 세 데이터 모양 비교(spec §2-1), 읽기 전용의 새 정의(FR-13), 안내의 조건(FR-15)과 문구(FR-16), 받기 트랜잭션(FR-17·18), 배너(FR-21~23), 사용자가 뒤집을 수 있는 결정(§8). plan에 0단계 실측(중첩 트랜잭션·OpenCode MCP 권한)·변이 표·진짜 claude 측정 |
 | `docs/sdlc/drawings/` | repo마다 Excalidraw 그림 — intent·spec·plan. tldraw를 뺀 근거(intent), 패키지를 풀어 읽은 실측(spec §0 — 합치기·직렬화·글꼴·한글), 데이터 모양과 묘비(§2), 낙관적 잠금 저장(FR-1·2), 그림 하나 = 창 하나(FR-8~10), 동기화 규칙 일곱(FR-21), 끄는 것과 막는 길(FR-25~28), 글꼴과 원격 대체 원본 걷기(FR-29·30), 뒤집을 수 있는 결정(§12). plan에 0단계 실측(Electron 하네스)·변이 표·완료 증명 |
 | `docs/sdlc/agent-status/` | 사이드바 하단의 에이전트 현황 — spec. 하단 줄의 이름과 글자 규칙(FR-1·2), 패널의 넷(FR-3~5), 설정 파일을 (종류, repo id)로만 여는 이유(FR-7), 뒤집을 수 있는 결정(§4) |
 | `docs/sdlc/scheduled-runs/` | 정기 실행 — intent·spec·plan. 대화를 어디에 매다는지 비교(spec §2-1 — run 컬럼이 아니라 실행 기록 테이블), anchor 하나로 정시·놓침·절전을 한 판정에(FR-10~12), start 전에 anchor를 쓰는 이유(FR-12), 겹침·답 기다림 건너뛰기(FR-15), 한 run은 한 번 세기(FR-20 개정), 이슈화 안내를 빼는 이유(FR-22), 뒤집을 수 있는 결정 아홉(§8). plan에 croner 실측·변이 표·완료 증명 |
-| `docs/sdlc/home-conversation/` | 홈 대화 — intent·spec·plan. 저장 자리 세 안의 비교와 숨은 workspace(spec §0), 전체 설계 §8의 예외(FR-1), `list()`가 홈을 빼고 `home()`이 필요한 자리(FR-3·plan §0-1·§0-9), 가드(FR-4), 읽기 전용·홈 폴더 강제(FR-5·6), `prepare`가 정하는 범위와 읽기 여덟(FR-8·9), 도크·카드·인박스(FR-12~14), plan을 v0.30.0에 맞춰 다시 쓴 개정 열둘(plan §0), 새 대화 카드를 걷고 리포트에 홈 도크·다듬기를 홈 대화로 보낸 사용자 결정(spec §6). plan에 변이 표·완료 증명 |
+| `docs/sdlc/home-dispatch/` | 홈에서 바로 맡기기 — intent·`dispatch-spec.md`·`dispatch-plan.md`(첫째 사이클, 구현됨)·`review-spec.md`(둘째 — 인박스에서 확인과 합치기, FR-1~3만 구현됨)·`mock/`(화면 기준 여섯 장)·`probes/`(합치기와 제안 정확도 실측). 단순한 홈으로 정한 까닭(dispatch-spec §0), 줄의 여섯 상태(FR-18), 제안 도구와 안내(FR-10~15), 맡기는 함수 하나(FR-19·20), 코드를 보고 정한 것들(plan §0), 변이 표와 완료 증명(plan §4·§9) |
+| `docs/sdlc/home-conversation/` | **화면은 `home-dispatch`가 바꿨다.** 홈 대화 — intent·spec·plan. 저장 자리 세 안의 비교와 숨은 workspace(spec §0), 전체 설계 §8의 예외(FR-1), `list()`가 홈을 빼고 `home()`이 필요한 자리(FR-3·plan §0-1·§0-9), 가드(FR-4), 읽기 전용·홈 폴더 강제(FR-5·6), `prepare`가 정하는 범위와 읽기 여덟(FR-8·9), 도크·카드·인박스(FR-12~14), plan을 v0.30.0에 맞춰 다시 쓴 개정 열둘(plan §0), 새 대화 카드를 걷고 리포트에 홈 도크·다듬기를 홈 대화로 보낸 사용자 결정(spec §6). plan에 변이 표·완료 증명 |
 | `docs/sdlc/context-pick/` | 대화에 담는 버튼 — spec. 왼쪽 동그라미를 줄 끝의 글자 버튼으로 옮긴 이유(FR-1·2), 열린 항목의 헤더에서 담기(FR-3), 비교한 시안(§2) |
 | `docs/sdlc/expand-rail/` | 펼쳐도 목록이 보이게 — spec. 옆 패널을 레일로 접은 이유와 숨김을 버린 기록(§2), 레일을 누르면 세 패널로 돌아가는 기본(FR-3), 좁으면 상세만(FR-5), `PanelMode`(§4), 스킬 패널을 남긴 이유(§5) |
 | `docs/sdlc/right-tabs/` | 이슈 · 메모 · 스킬 · 터미널 · 폴더 · 그림판을 오른쪽 세로 탭으로 — spec·plan. 가로가 아니라 세로를 고른 비교와 전에 되돌린 기록(spec §0), 탭마다 열린 항목(FR-8), 저절로 여는 자리의 표(FR-16), 좁은 창에서 뜨는 칸(FR-20~22), 뒤집는 결정 아홉(§4), 뒤집을 수 있는 기본값 여섯(§7). plan에 코드에서 찾은 기존 결함 넷(§0), 변이 표, 독립 리뷰가 찾은 일곱과 완료 증명(§8) |

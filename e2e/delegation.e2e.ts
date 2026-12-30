@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createRequire } from 'node:module'
 import type { Page } from 'playwright-core'
 import { launchApp, type AppSession } from './driver'
 import { createWorkspace, openWorkspace } from './workspace'
 import { convRow } from './dock'
+import { git, makeRepo, query } from './fixtures'
 
 /**
  * 맡긴 이슈 (docs/sdlc/delegated-issues/ spec §7).
@@ -18,47 +17,8 @@ import { convRow } from './dock'
  * 파일이 생긴 자리로 본다.
  */
 
-// 홈의 본문은 준비 단계가 끝나야 선다 — 가짜 CLI가 로그인된 것으로 답하게 한다(home.e2e와 같다)
-const WRITE_ENV = { ONE_DESK_FAKE_WRITE: 'made.txt', ONE_DESK_FAKE_AUTH: 'ok' }
+const WRITE_ENV = { ONE_DESK_FAKE_WRITE: 'made.txt' }
 const WAIT = { timeout: 45_000 }
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
-}
-
-/** 커밋 하나가 있는 git 저장소. 신원은 저장소에만 둔다 — 장비의 전역 설정에 기대지 않는다 */
-function makeRepo(root: string, name: string): string {
-  const dir = join(root, name)
-  mkdirSync(dir, { recursive: true })
-  git(dir, 'init', '-b', 'main')
-  git(dir, 'config', 'user.email', 'e2e@example.invalid')
-  git(dir, 'config', 'user.name', 'e2e')
-  git(dir, 'config', 'commit.gpgsign', 'false')
-  writeFileSync(join(dir, 'README.md'), `# ${name}\n`)
-  git(dir, 'add', '-A')
-  git(dir, 'commit', '-m', 'init')
-  return dir
-}
-
-/** 앱의 main 프로세스에서 DB를 읽는다 — 모듈은 절대 경로로 넘긴다(home.e2e의 runSql과 같은 이유) */
-async function query<T>(app: AppSession, sql: string): Promise<T[]> {
-  const modulePath = createRequire(import.meta.url).resolve('better-sqlite3')
-  return await app.electron.evaluate((_electron, input) => {
-    type Req = (id: string) => unknown
-    const req = (process as unknown as { mainModule?: { require: Req } }).mainModule?.require
-      ?? (globalThis as unknown as { require: Req }).require
-    const Database = req(input.modulePath) as new (file: string, opts: { readonly: boolean }) => {
-      prepare(sql: string): { all(): unknown[] }
-      close(): void
-    }
-    const db = new Database(input.file, { readonly: true })
-    try {
-      return db.prepare(input.sql).all()
-    } finally {
-      db.close()
-    }
-  }, { file: join(app.dataDir, 'one-desk.db'), sql, modulePath }) as T[]
-}
 
 interface WorktreeRow { path: string; branch: string; removed_at: number | null }
 const worktrees = (app: AppSession) => query<WorktreeRow>(app, 'SELECT path, branch, removed_at FROM worktree ORDER BY created_at')
@@ -200,25 +160,25 @@ describe('맡긴 이슈 (docs/sdlc/delegated-issues/)', () => {
     expect(await query(app, "SELECT status FROM issue WHERE title = '안 맡긴 것'")).toEqual([{ status: 'open' }])
     expect(await query(app, 'SELECT id FROM delegation')).toHaveLength(2)
 
-    // 홈 — 확인 대기 둘이 할 일로 서고, 확인하기가 그 workspace의 그 이슈로 간다
-    await page.locator('button.home-link').click()
-    await expect.poll(() => page.getByRole('region', { name: '맡긴 일' }).textContent(), WAIT).toContain('확인 대기 2')
-    await expect.poll(() => page.getByRole('button', { name: '확인하기' }).count(), WAIT).toBe(2)
-    await page.getByRole('listitem').filter({ hasText: '로그인 고치기' }).getByRole('button', { name: '확인하기' }).click()
+    // 인박스 — 확인 대기 둘이 남아 있고 배지가 센다. 이슈 제목을 단 카드의 띠에 확인하고 닫기가 있다 (home-dispatch review-spec FR-1~3)
+    const inbox = page.getByRole('button', { name: /^인박스\s*[\d!]*$/ })
+    await expect.poll(async () => (await inbox.textContent())?.replace(/\D/g, ''), WAIT).toBe('2')
+    await inbox.click()
+    await expect.poll(() => page.locator('.inbox-item').filter({ hasText: '확인 대기' }).count(), WAIT).toBe(2)
+    await openWorkspace(page, 'ws-a')
+    await openIssue(page, '로그인 고치기')
     await expect.poll(() => page.getByRole('textbox', { name: '제목', exact: true }).inputValue(), WAIT).toBe('로그인 고치기')
     await waitPhase(page, '확인 대기')
 
-    // 자동 모델을 비우면 새로 맡긴 것은 돌지 않고, 홈이 까닭을 말한다
+    // 자동 모델을 비우면 새로 맡긴 것은 돌지 않고, 띠가 까닭을 말한다
     await page.keyboard.press('Escape')
     await openSettings(page)
     await setAutoModel(page, '')
     await backTo(page, 'ws-a', 'api')
     await addIssue(page, '모델 없이 맡긴 것', '돌지 않아야 한다')
     await delegate(page, '모델 없이 맡긴 것')
-    await page.locator('button.home-link').click()
-    const line = page.getByRole('region', { name: '맡긴 일' })
-    await expect.poll(() => line.textContent(), WAIT).toContain('기다림 1')
-    expect(await line.textContent()).toContain('자동 모델이 정해지지 않았습니다')
+    await openIssue(page, '모델 없이 맡긴 것')
+    await expect.poll(() => strip(page).textContent(), WAIT).toContain('자동 모델이 정해지지 않았습니다')
     expect(await query(app, 'SELECT id FROM run')).toHaveLength(2)
   }, 240_000)
 

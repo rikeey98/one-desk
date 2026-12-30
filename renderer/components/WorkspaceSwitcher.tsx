@@ -1,6 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { AddForm } from './AddForm'
 import { IconCheck, IconChevronDown, IconSearch } from './icons'
+import { usePickerPopover, useRowInView } from '../hooks/usePickerPopover'
 import type { Workspace } from '@shared/models'
 
 /**
@@ -18,80 +18,20 @@ export function WorkspaceSwitcher({ workspaces, selectedId, inboxOf, onPick, onC
   /** 만들고 그리로 옮긴다. 던지면 이름 칸이 이유를 보이고 풍선은 열린 채다 */
   onCreate: (name: string) => Promise<void>
 }) {
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  // 강조한 줄. null은 아직 움직이지 않은 것이다 — 찾는 중이면 첫 줄, 아니면 지금 고른 줄이다
-  const [active, setActive] = useState<number | null>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const box = useRef<HTMLDivElement>(null)
-  const search = useRef<HTMLInputElement>(null)
-  const baseId = useId()
-  const listId = `${baseId}-list`
-  const rowId = (index: number) => `${baseId}-row-${index}`
+  const picker = usePickerPopover()
+  const { open, query, rowId, close } = picker
 
   const others = workspaces.filter((w) => w.id !== selectedId)
   const waiting = others.reduce((sum, w) => sum + inboxOf(w.id), 0)
   const needle = query.trim().toLowerCase()
   const rows = needle === '' ? workspaces : workspaces.filter((w) => w.name.toLowerCase().includes(needle))
   const start = needle === '' ? Math.max(0, rows.findIndex((w) => w.id === selectedId)) : 0
-  const activeIndex = Math.min(active ?? start, Math.max(0, rows.length - 1))
-
-  // 포커스는 띄운 뒤에 준다 — `autoFocus`는 풍선이 아직 숨어 있을 때 불려 아무 일도 하지 않는다
-  useLayoutEffect(() => {
-    if (!open) return
-    box.current?.togglePopover?.(true)
-    search.current?.focus()
-  }, [open])
-
-  function close(refocus: boolean) {
-    setOpen(false)
-    setQuery('')
-    setActive(null)
-    if (refocus) trigger.current?.focus()
-  }
-  const latestClose = useRef(close)
-  latestClose.current = close
-
-  // 바깥을 누르면 닫는다 — 단추 자신은 토글이 맡는다
-  useEffect(() => {
-    if (!open) return
-    function onPointerDown(e: Event) {
-      const target = e.target as Node | null
-      if (target && (box.current?.contains(target) || trigger.current?.contains(target))) return
-      latestClose.current(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => { document.removeEventListener('pointerdown', onPointerDown) }
-  }, [open])
-
-  // 고른 줄이 스크롤 밖이면 보이게 한다(jsdom에는 scrollIntoView가 없다)
-  useEffect(() => {
-    if (open) document.getElementById(`${baseId}-row-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest' })
-  }, [open, baseId, activeIndex])
+  const activeIndex = picker.activeIndex(rows.length, start)
+  useRowInView(open, rowId(activeIndex))
 
   function pick(id: string) {
     close(true)
     onPick(id)
-  }
-
-  function onSearchKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.nativeEvent.isComposing) return
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      if (rows.length > 0) setActive((activeIndex + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length)
-    } else if (e.key === 'Enter') {
-      e.preventDefault()
-      const row = rows[activeIndex]
-      if (row) pick(row.id)
-    }
-  }
-
-  // Esc는 안쪽부터 푼다 — 풍선만 닫고 열린 이슈까지 닫지 않는다
-  function onEscape(e: KeyboardEvent<HTMLElement>) {
-    if (e.key !== 'Escape' || !open) return
-    e.preventDefault()
-    e.stopPropagation()
-    close(true)
   }
 
   const summary = [
@@ -102,7 +42,7 @@ export function WorkspaceSwitcher({ workspaces, selectedId, inboxOf, onPick, onC
   return (
     <>
       <button
-        ref={trigger}
+        ref={picker.trigger}
         type="button"
         className="ws-switch"
         aria-label="워크스페이스 바꾸기"
@@ -110,31 +50,31 @@ export function WorkspaceSwitcher({ workspaces, selectedId, inboxOf, onPick, onC
         aria-haspopup="dialog"
         aria-expanded={open}
         title={summary || '새 워크스페이스 만들기'}
-        onClick={() => { if (open) close(false); else setOpen(true) }}
-        onKeyDown={onEscape}
+        onClick={picker.toggle}
+        onKeyDown={picker.onEscape}
       >
         {waiting > 0 && <span className="badge">{waiting}</span>}
         <span>{others.length > 0 ? `다른 곳 ${others.length}` : '새로 만들기'}</span>
         <IconChevronDown width="12" height="12" />
       </button>
       {open && (
-        <div ref={box} popover="manual" role="dialog" aria-label="워크스페이스 고르기" className="ws-picker" onKeyDown={onEscape}>
+        <div ref={picker.box} popover="manual" role="dialog" aria-label="워크스페이스 고르기" className="ws-picker" onKeyDown={picker.onEscape}>
           <div className="ws-picker-search">
             <IconSearch width="13" height="13" />
             <input
-              ref={search}
+              ref={picker.search}
               role="combobox"
               aria-label="워크스페이스 찾기"
               aria-expanded="true"
-              aria-controls={listId}
+              aria-controls={picker.listId}
               aria-activedescendant={rows.length > 0 ? rowId(activeIndex) : undefined}
               placeholder="워크스페이스 찾기"
               value={query}
-              onChange={(e) => { setQuery(e.target.value); setActive(null) }}
-              onKeyDown={onSearchKeyDown}
+              onChange={(e) => picker.setQuery(e.target.value)}
+              onKeyDown={(e) => picker.onSearchKeyDown(e, rows.length, activeIndex, (index) => pick(rows[index]!.id))}
             />
           </div>
-          <ul id={listId} role="listbox" aria-label="워크스페이스 목록" className="ws-picker-list">
+          <ul id={picker.listId} role="listbox" aria-label="워크스페이스 목록" className="ws-picker-list">
             {rows.map((w, index) => (
               <li
                 key={w.id}
@@ -145,7 +85,7 @@ export function WorkspaceSwitcher({ workspaces, selectedId, inboxOf, onPick, onC
                 aria-selected={w.id === selectedId}
                 title={w.name}
                 className={index === activeIndex ? 'ws-picker-row ws-picker-row-active' : 'ws-picker-row'}
-                onPointerMove={() => { if (index !== activeIndex) setActive(index) }}
+                onPointerMove={() => { if (index !== activeIndex) picker.setActive(index) }}
                 onClick={() => pick(w.id)}
               >
                 <span className="ws-picker-name">{w.name}</span>

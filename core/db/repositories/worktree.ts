@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, count, desc, eq, isNull, ne } from 'drizzle-orm'
+import { and, count, desc, eq, isNull, max, ne } from 'drizzle-orm'
 import type { Database } from '../open'
 import { worktree } from '../schema'
 import type { Worktree } from '@shared/models'
@@ -40,6 +40,12 @@ export function createWorktreeRepository(db: Database) {
         if (!row) throw new Error('worktree 기록을 만들지 못했습니다')
         return row
       })
+    },
+
+    /** repo마다 마지막으로 맡긴 때 — 행을 지우지 않으므로 끝낸 맡김까지 센다. `최근에 맡긴 repo`의 순서다 */
+    lastOpenedByRepo(): Map<string, number> {
+      return new Map(db.select({ repoId: worktree.repoId, at: max(worktree.createdAt) }).from(worktree)
+        .groupBy(worktree.repoId).all().map((r) => [r.repoId, r.at ?? 0]))
     },
 
     get(id: string): Worktree | null {

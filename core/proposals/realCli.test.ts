@@ -82,7 +82,7 @@ async function turn(userPrompt: string): Promise<{ tools: string[]; proposals: n
   const p = await prepareInTurn(host, {
     runId: root.id, rootRunId: root.id, workspaceId, permission: 'read_only', agentKind: 'claude-code', dialect: null, env: HOST_ENV
   })
-  const prompt = assemblePrompt({ repos: [repo], issues: [], memos: [], assets: [], userPrompt, proposeIssue: true, slashCommands: true })
+  const prompt = assemblePrompt({ repos: [repo], issues: [], memos: [], assets: [], userPrompt, proposeIssue: true, proposeTask: null, slashCommands: true })
   const { args } = claudeSessionCommand({
     conversationId: root.id, instanceId: root.id, agentKind: 'claude-code', env: HOST_ENV, cwd: dir, model: null, effort: null,
     permission: 'read_only', resumeSessionId: null, executable: 'claude',

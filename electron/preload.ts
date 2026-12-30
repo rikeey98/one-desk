@@ -1,10 +1,10 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { CHANNELS, EVENT_CHANNELS } from '@shared/channels'
 import type { OneDeskClient, Unsubscribe } from '@shared/client'
-import type { Workspace, Repo, Issue, Memo, Run, QueueSnapshot, InboxCounts, InboxDigest, McpStatus, PlanUsage, ItemChange, IssueUpdateResult, MemoUpdateResult, Asset, AssetUpdateResult, GlobalRoots, AgentPaths, CommandListResult, AgentStatuses, AgentProbes, AgentModelChoices, AppInfo, ConfigFile, AssetBody, FileSearchResult, ReportData, HomeSummary, FileTreeResult, FileOpenResult, FileSaveResult, FileProbeResult, TerminalSession, TerminalTab, TerminalShellOption, TerminalData, TerminalExit, TerminalShellSetting, WslDistros } from '@shared/models'
+import type { Workspace, Repo, Issue, Memo, Run, QueueSnapshot, InboxBlocked, InboxCounts, InboxDigest, McpStatus, PlanUsage, ItemChange, IssueUpdateResult, MemoUpdateResult, Asset, AssetUpdateResult, GlobalRoots, AgentPaths, CommandListResult, AgentStatuses, AgentProbes, AgentModelChoices, AppInfo, ConfigFile, AssetBody, FileSearchResult, ReportData, HomeRunning, HomeSetup, FileTreeResult, FileOpenResult, FileSaveResult, FileProbeResult, TerminalSession, TerminalTab, TerminalShellOption, TerminalData, TerminalExit, TerminalShellSetting, WslDistros } from '@shared/models'
 import type { RunEvent } from '@shared/events'
 import type { IntegrationProgress } from '@shared/models'
-import type { HomeConversationPlace, Proposal, Drawing, DrawingSummary, SaveSceneResult, ScheduleFireView, SchedulePreview, ScheduleView, SummarySettings, DelegationModel, DelegationPolicy, DelegationView, EndDelegationResult, WorktreeChanges } from '@shared/models'
+import type { DispatchTargets, HandResult, HomeModelSetting, TaskProposal, HomeConversationPlace, Proposal, Drawing, DrawingSummary, SaveSceneResult, ScheduleFireView, SchedulePreview, ScheduleView, SummarySettings, DelegationModel, DelegationPolicy, DelegationView, EndDelegationResult, WorktreeChanges } from '@shared/models'
 
 /**
  * ipcRenderer.invoke가 실패하면 Electron이 오류를
@@ -74,13 +74,15 @@ const client: OneDeskClient = {
     build: (input) => call<ReportData>(CHANNELS.reportsBuild, input)
   },
   home: {
-    summary: (input) => call<HomeSummary>(CHANNELS.homeSummary, input),
-    count: (input) => call<number>(CHANNELS.homeCount, input)
+    running: () => call<HomeRunning[]>(CHANNELS.homeRunning),
+    setup: () => call<HomeSetup>(CHANNELS.homeSetup)
   },
   proposals: {
     pending: (workspaceId) => call<Proposal[]>(CHANNELS.proposalsPending, workspaceId),
     accept: (id, choice) => call<{ issue: Issue; conversation: Run }>(CHANNELS.proposalsAccept, id, choice),
-    decline: (id) => call<Proposal>(CHANNELS.proposalsDecline, id)
+    decline: (id) => call<Proposal>(CHANNELS.proposalsDecline, id),
+    tasks: (rootRunId) => call<TaskProposal[]>(CHANNELS.proposalsTasks, rootRunId),
+    acceptTask: (id, input) => call<HandResult>(CHANNELS.proposalsAcceptTask, id, input)
   },
   schedules: {
     list: () => call<ScheduleView[]>(CHANNELS.schedulesList),
@@ -100,7 +102,10 @@ const client: OneDeskClient = {
     changes: (issueId) => call<WorktreeChanges | null>(CHANNELS.delegationsChanges, issueId),
     openInEditor: (issueId) => call<void>(CHANNELS.delegationsOpenInEditor, issueId),
     policy: (workspaceId) => call<DelegationPolicy>(CHANNELS.delegationsPolicy, workspaceId),
-    setPolicy: (workspaceId, input) => call<DelegationPolicy>(CHANNELS.delegationsSetPolicy, workspaceId, input)
+    setPolicy: (workspaceId, input) => call<DelegationPolicy>(CHANNELS.delegationsSetPolicy, workspaceId, input),
+    handNew: (input) => call<HandResult>(CHANNELS.delegationsHandNew, input),
+    targets: () => call<DispatchTargets>(CHANNELS.delegationsTargets),
+    repoReason: (repoId) => call<string | null>(CHANNELS.delegationsRepoReason, repoId)
   },
   assets: {
     list: (query) => call<Asset[]>(CHANNELS.assetsList, query),
@@ -140,7 +145,9 @@ const client: OneDeskClient = {
     summarySettings: () => call<SummarySettings>(CHANNELS.settingsGetSummarySettings),
     setSummarySettings: (value) => call<SummarySettings>(CHANNELS.settingsSetSummarySettings, value),
     delegationModel: () => call<DelegationModel | null>(CHANNELS.settingsGetDelegationModel),
-    setDelegationModel: (value) => call<DelegationModel | null>(CHANNELS.settingsSetDelegationModel, value)
+    setDelegationModel: (value) => call<DelegationModel | null>(CHANNELS.settingsSetDelegationModel, value),
+    homeModel: () => call<HomeModelSetting>(CHANNELS.settingsGetHomeModel),
+    setHomeModel: (value) => call<HomeModelSetting>(CHANNELS.settingsSetHomeModel, value)
   },
   wsl: {
     listDistros: () => call<WslDistros>(CHANNELS.wslListDistros)
@@ -166,6 +173,7 @@ const client: OneDeskClient = {
     setConcurrencyLimit: (n) => call<QueueSnapshot>(CHANNELS.runsSetConcurrencyLimit, n),
     inbox: () => call<Run[]>(CHANNELS.runsInbox),
     inboxCounts: () => call<InboxCounts>(CHANNELS.runsInboxCounts),
+    inboxBlocked: () => call<InboxBlocked[]>(CHANNELS.runsInboxBlocked),
     inboxDigests: (rootRunIds) => call<InboxDigest[]>(CHANNELS.runsInboxDigests, rootRunIds),
     summarize: (rootRunIds) => call<void>(CHANNELS.runsSummarize, rootRunIds),
     markReviewed: (runId, kind) => call<Run>(CHANNELS.runsMarkReviewed, runId, kind),

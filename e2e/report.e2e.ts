@@ -81,19 +81,18 @@ describe('기간 리포트', () => {
       await expect.poll(async () => (await memos.getAttribute('class')) ?? '', { timeout: 5_000 }).toContain('panel-expanded')
       expect(await page.getByRole('button', { name: 'rep-b', exact: true }).getAttribute('class')).toContain('ws-selected')
 
-      // agent에게 다듬기 — 리포트 바닥의 홈 도크가 펼쳐지고 새 대화 칸에 초안(지시 + 리포트), 메모·칩 없이, 보내지는 않는다
-      // (docs/sdlc/home-conversation/ FR-15a, 2026-11-03)
+      // agent에게 다듬기 — 홈의 입력칸에 초안(지시 + 리포트)이 서고, 메모를 만들지도 보내지도 않는다 (home-dispatch dispatch FR-8)
       await page.getByRole('button', { name: '리포트', exact: true }).click()
-      await page.getByText('모든 workspace를 읽습니다').waitFor({ state: 'visible', timeout: 10_000 })
       await page.getByRole('button', { name: 'agent에게 다듬기' }).click()
-      const prompt = page.getByRole('textbox', { name: '지시' })
+      const prompt = page.getByRole('textbox', { name: '무엇을 할까요?' })
       await prompt.waitFor({ state: 'visible', timeout: 10_000 })
       await expect.poll(async () => (await prompt.inputValue()).startsWith(POLISH_PROMPT), { timeout: 5_000 }).toBe(true)
       expect(await prompt.inputValue()).toContain('## rep-a')
-      expect(await page.getByRole('textbox', { name: '권한' }).inputValue()).toBe('읽기 전용')
-      expect(await page.locator('.composer-card .run-chips').count()).toBe(0)
-      expect(await page.locator('.dock-conv').count()).toBe(0)
-      expect(await page.title()).toBe('리포트 — one-desk')
+      expect(await page.locator('.turn-user').count()).toBe(0)
+      expect(await page.title()).toBe('홈 — one-desk')
+      // 긴 글이어도 입력칸은 창 높이의 40%에서 멈추고 안에서 스크롤한다
+      const size = await page.evaluate<{ height: number; win: number }>('({ height: document.querySelector(".home-input textarea").clientHeight, win: innerHeight })')
+      expect(size.height).toBeLessThanOrEqual(Math.ceil(size.win * 0.4))
 
       // 리포트에서 다른 workspace의 이슈를 열면 그 workspace에서 열린다 — 목록이 오기 전에 닫히지 않는다(FR-19)
       await page.getByRole('button', { name: '리포트', exact: true }).click()

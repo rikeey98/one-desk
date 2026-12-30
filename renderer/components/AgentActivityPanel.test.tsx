@@ -5,7 +5,7 @@ import { ClientProvider } from '../client/ClientProvider'
 import { AgentActivityPanel } from './AgentActivityPanel'
 import { AGENT_ACTIVITY_TRIGGER_ID } from '../agentActivity'
 import type { OneDeskClient } from '@shared/client'
-import type { AgentProbes, AgentStatuses, ConfigFile, HomeSummary, Repo, Workspace } from '@shared/models'
+import type { AgentProbes, AgentStatuses, ConfigFile, HomeRunning, Repo, Workspace } from '@shared/models'
 
 function ws(id: string, name: string, over: Partial<Workspace> = {}): Workspace {
   return {
@@ -25,15 +25,7 @@ const FILES: ConfigFile[] = [
   { key: 'repo-opencode', repoId: 'r1', path: '/w/api/opencode.json', exists: false }
 ]
 
-function summary(over: Partial<HomeSummary> = {}): HomeSummary {
-  return {
-    running: [], queued: 0, slots: { used: 0, limit: 3 }, todos: [], timeline: [], workspaces: [], doneToday: [],
-    setup: { workspace: true, repo: true, firstRun: true },
-    delegations: { queued: 0, preparing: 0, running: 0, needsAnswer: 0, review: 0, blocked: 0, notes: [] }, ...over
-  }
-}
-
-function makeClient(over: { summary?: HomeSummary; files?: ConfigFile[]; openConfigFile?: () => Promise<void>; live?: number } = {}) {
+function makeClient(over: { running?: HomeRunning[]; files?: ConfigFile[]; openConfigFile?: () => Promise<void>; live?: number } = {}) {
   const statuses: AgentStatuses = {
     'claude-code': { ok: true, executable: '/usr/local/bin/claude' },
     opencode: { ok: false, reason: 'opencode를 찾을 수 없습니다' }
@@ -44,7 +36,7 @@ function makeClient(over: { summary?: HomeSummary; files?: ConfigFile[]; openCon
   }
   const client = {
     home: {
-      summary: vi.fn(async () => over.summary ?? summary())
+      running: vi.fn(async () => over.running ?? [])
     },
     workspaces: {
       checkAgents: vi.fn(async () => statuses),
@@ -90,12 +82,10 @@ function renderPanel(client = makeClient(), over: Partial<Parameters<typeof Agen
 describe('AgentActivityPanel — 지금 동작 (docs/sdlc/agent-status/ FR-4)', () => {
   it('MCP·슬롯·대기를 말하고, 도는 대화의 `열기`는 패널을 닫고 그 대화로 간다', async () => {
     const client = makeClient({
-      summary: summary({
-        running: [{
-          workspaceId: 'w2', workspaceName: '개인', repoId: 'r9', repoName: 'blog', conversationId: 'c1', runId: 't2',
-          title: '빌드 고치기', turns: 2, startedAt: Date.now() - 5_000, currentTool: 'Bash', lastText: null
-        }]
-      })
+      running: [{
+        workspaceId: 'w2', workspaceName: '개인', repoId: 'r9', repoName: 'blog', conversationId: 'c1', runId: 't2',
+        title: '빌드 고치기', turns: 2, startedAt: Date.now() - 5_000, currentTool: 'Bash', lastText: null
+      }]
     })
     const { props } = renderPanel(client)
     expect(screen.getByText('포트 53021에서 받는 중')).toBeInTheDocument()

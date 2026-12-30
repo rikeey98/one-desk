@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { CATEGORIES } from '@shared/inbox'
-import type { Repo, Run, Workspace } from '@shared/models'
+import type { InboxBlocked, Repo, Run, Workspace } from '@shared/models'
 import {
   summaryLines,
   DEFAULT_INBOX_VIEW, groupByStatus, groupByWorkspace, readInboxCollapsed, readInboxView, repoOfItem, sortInbox, sourceLabel,
@@ -31,7 +31,10 @@ function makeRepo(id: string, workspaceId: string, name: string, path: string): 
   return { id, workspaceId, name, path, description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }
 }
 
-const ids = (runs: readonly Run[]) => runs.map((r) => r.id)
+const ids = (runs: ReadonlyArray<{ id: string }>) => runs.map((r) => r.id)
+
+/** 확인 대기인 맡김이 없다 */
+const NONE: ReadonlySet<string> = new Set()
 
 afterEach(() => {
   localStorage.clear()
@@ -205,7 +208,7 @@ describe('groupByStatus (FR-10)', () => {
       makeRun({ id: 'failed-2', status: 'failed', endedAt: 50 })
     ]
     for (const order of ['desc', 'asc'] as const) {
-      expect(groupByStatus(items, order).map((g) => [g.key, g.label])).toEqual([
+      expect(groupByStatus(items, order, NONE).map((g) => [g.key, g.label])).toEqual([
         ['status:needs-answer', '답변 필요'],
         ['status:failed', '실패'],
         ['status:interrupted', '중단됨'],
@@ -215,15 +218,15 @@ describe('groupByStatus (FR-10)', () => {
         ['status:dropped', '대기 중 취소됨']
       ])
     }
-    expect(ids(groupByStatus(items, 'desc')[1]!.items)).toEqual(['failed-1', 'failed-2'])
-    expect(ids(groupByStatus(items, 'asc')[1]!.items)).toEqual(['failed-2', 'failed-1'])
-    expect(groupByStatus(items, 'desc').map((g) => g.needsAnswer)).toEqual([true, false, false, false, false, false, false])
-    expect(ids(groupByStatus(items, 'desc')[3]!.items)).toEqual(['live'])
-    expect(ids(groupByStatus(items, 'desc')[4]!.items)).toEqual(['wait'])
+    expect(ids(groupByStatus(items, 'desc', NONE)[1]!.items)).toEqual(['failed-1', 'failed-2'])
+    expect(ids(groupByStatus(items, 'asc', NONE)[1]!.items)).toEqual(['failed-2', 'failed-1'])
+    expect(groupByStatus(items, 'desc', NONE).map((g) => g.needsAnswer)).toEqual([true, false, false, false, false, false, false])
+    expect(ids(groupByStatus(items, 'desc', NONE)[3]!.items)).toEqual(['live'])
+    expect(ids(groupByStatus(items, 'desc', NONE)[4]!.items)).toEqual(['wait'])
   })
 
   it('순서 표는 모든 카테고리를 담는다 — 카테고리가 늘었는데 표에 없으면 그 대화가 상태별에서 사라진다', () => {
-    expect([...STATUS_ORDER].sort()).toEqual([...CATEGORIES].sort())
+    expect([...STATUS_ORDER].sort()).toEqual([...CATEGORIES, 'delegation-blocked', 'delegation-review'].sort())
   })
 })
 
@@ -267,5 +270,30 @@ describe('보기와 접힘의 기억 (FR-3·14)', () => {
     expect(readInboxView()).toEqual({ mode: 'time', order: 'desc', content: 'original' })
     expect(readInboxCollapsed()).toEqual(new Set())
     expect(() => { writeInboxView({ mode: 'status', order: 'asc', content: 'original' }); writeInboxCollapsed(new Set(['x'])) }).not.toThrow()
+  })
+})
+
+describe('맡김이 섞인 목록 (docs/sdlc/home-dispatch/ dispatch-plan §0의 15)', () => {
+  const stuck: InboxBlocked = {
+    kind: 'delegation-blocked', id: 'blocked:i1', issueId: 'i1', workspaceId: 'w1', repoId: 'r1', title: '이슈', reason: '까닭', at: 25
+  }
+  const entries = [makeRun({ id: 'new', endedAt: 30 }), makeRun({ id: 'old', endedAt: 20, status: 'failed' }), stuck]
+
+  it('막힌 때로 대화와 함께 정렬된다', () => {
+    expect(ids(sortInbox(entries, 'desc'))).toEqual(['new', 'blocked:i1', 'old'])
+    expect(ids(sortInbox(entries, 'asc'))).toEqual(['old', 'blocked:i1', 'new'])
+    expect(stampOf(stuck)).toEqual({ at: 25, suffix: null })
+  })
+
+  it('이슈에 태그한 repo의 묶음에 든다', () => {
+    const repos = { w1: [makeRepo('r1', 'w1', 'api', '/tmp/api')] }
+    const groups = groupByWorkspace([stuck], 'desc', [makeWorkspace('w1', '회사')], repos, null)
+    expect(groups[0]!.repos.map((r) => r.label)).toEqual(['api'])
+    expect(sourceLabel(stuck, [makeWorkspace('w1', '회사')], repos, null)).toBe('회사 · api')
+  })
+
+  it('상태별 보기에서 막힘과 확인 대기는 실패보다 위에 제 이름으로 선다 — 완료 묶음에는 없다', () => {
+    const groups = groupByStatus(entries, 'desc', new Set(['new']))
+    expect(groups.map((g) => [g.label, ids(g.items)])).toEqual([['맡김 막힘', ['blocked:i1']], ['확인 대기', ['new']], ['실패', ['old']]])
   })
 })

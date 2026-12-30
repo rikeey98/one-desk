@@ -1,7 +1,7 @@
 import { ipcMain, shell } from 'electron'
 import { CHANNELS } from '@shared/channels'
 import type { Core } from '@core/index'
-import type { DelegationPolicyInput, EndDelegationInput } from '@shared/models'
+import type { DelegationPolicyInput, EndDelegationInput, HandInput } from '@shared/models'
 
 /**
  * 맡긴 이슈 (docs/sdlc/delegated-issues/ FR-35). 핸들러는 core 호출 한 줄이다 — 검증은 core가 한다.
@@ -17,6 +17,9 @@ export function registerDelegationHandlers(core: Core) {
     const { fallbackUrl } = await core.delegations.openInEditor(issueId)
     if (fallbackUrl) await shell.openExternal(fallbackUrl)
   })
+  ipcMain.handle(CHANNELS.delegationsHandNew, (_e, input: HandInput) => core.delegations.handNew(input))
+  ipcMain.handle(CHANNELS.delegationsTargets, () => core.delegations.targets())
+  ipcMain.handle(CHANNELS.delegationsRepoReason, (_e, repoId: string) => core.delegations.repoReason(repoId))
   ipcMain.handle(CHANNELS.delegationsPolicy, (_e, workspaceId: string) => core.delegations.policy(workspaceId))
   ipcMain.handle(
     CHANNELS.delegationsSetPolicy,

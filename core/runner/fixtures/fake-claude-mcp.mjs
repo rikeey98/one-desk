@@ -5,6 +5,8 @@
 // `ONE_DESK_FAKE_MCP_CALL`(JSON `{ name, arguments }`)이 있으면 그 도구를 부른다 — 없으면 지금의 create_issue 그대로다
 // (mcp.e2e가 기댄다). `{ "name": "propose_issue", "existing": "first", ... }`이면 list_issues를 먼저 불러 첫 열린 이슈를
 // existingIssueId로 준다(e2e가 이슈 id를 환경변수로 미리 넣을 수 없다 — docs/sdlc/agent-proposals/ plan 9단계).
+// 배열이면 그 턴에 차례로 다 부른다(docs/sdlc/home-dispatch/). 항목의 `when`이 지시문에 없으면 건너뛰고, 부를 것이 하나도 없으면 도구 없이
+// 답만 한다. `arguments.candidates`의 `{ repo: 'api', reason }`은 `list_repos`로 id를 찾아 `{ repoId, reason }`으로 바꾼다.
 // `ONE_DESK_PROMPT_CAPTURE`가 있으면 받은 프롬프트를 남긴다(fake-claude.mjs와 같다).
 // `ONE_DESK_FAKE_MCP_CAPTURE`가 있으면 `{ cwd, argv, result }`(result는 마지막 도구 결과의 text)를 남긴다 — 실제 프로세스의 작업 디렉토리와
 // 권한 인자, 그리고 도구가 돌려준 것을 e2e가 본다(docs/sdlc/home-conversation/ plan 12단계). 없으면 아무것도 쓰지 않는다.
@@ -45,7 +47,7 @@ if (SESSION) {
       chain = chain.then(async () => {
         if (process.env.ONE_DESK_PROMPT_CAPTURE) writeFileSync(process.env.ONE_DESK_PROMPT_CAPTURE, text)
         emit({ type: 'system', subtype: 'init', session_id: 'fake-mcp-session' })
-        await main()
+        await main(text)
       })
     }
   })
@@ -76,7 +78,7 @@ const configPath = mcpConfigFlagIndex === -1 ? null : process.argv[mcpConfigFlag
 
 if (!SESSION) emit({ type: 'system', subtype: 'init', session_id: 'fake-mcp-session' })
 
-async function main() {
+async function main(prompt = '') {
   if (!configPath) {
     emit({ type: 'result', subtype: 'error', is_error: true, result: '--mcp-config가 없다', session_id: 'fake-mcp-session' })
     finish(1)
@@ -111,15 +113,32 @@ async function main() {
     })}\n`)
   })
 
-  let message
-  if (custom) {
-    const args = { ...(custom.arguments ?? {}) }
-    if (custom.existing === 'first') {
+  const callCustom = async (call) => {
+    const args = { ...(call.arguments ?? {}) }
+    if (args.candidates?.some((c) => c.repo)) {
+      const listed = await callTool('list_repos', {})
+      const repos = JSON.parse(listed.result.content[0].text)
+      args.candidates = args.candidates.map(({ repo, reason }) => ({ repoId: repos.find((r) => r.name === repo).id, reason }))
+    }
+    if (call.existing === 'first') {
       const listed = await callTool('list_issues', {})
       const open = JSON.parse(listed.result.content[0].text).find((i) => i.status !== 'done')
       args.existingIssueId = open.id
     }
-    message = await callTool(custom.name, args)
+    return callTool(call.name, args)
+  }
+
+  let message
+  if (Array.isArray(custom)) {
+    // 지시문은 조립된 전체다 — 사람이 적은 글로 가른다
+    const calls = custom.filter((call) => !call.when || prompt.includes(call.when))
+    if (calls.length === 0) message = { result: { content: [{ type: 'text', text: '' }] } }
+    for (const call of calls) {
+      message = await callCustom(call)
+      if (!message.result || message.result.isError) break
+    }
+  } else if (custom) {
+    message = await callCustom(custom)
   } else {
     message = await callTool('create_issue', { title: 'agent가 만든 이슈', body: 'MCP 경유' })
   }
@@ -133,7 +152,7 @@ async function main() {
 
   emit({
     type: 'result', subtype: ok ? 'success' : 'error', is_error: !ok,
-    result: ok ? (custom ? `MCP로 ${custom.name}을 불렀다` : 'MCP로 이슈를 만들었다') : `MCP 실패: ${JSON.stringify(message).slice(0, 200)}`,
+    result: ok ? (Array.isArray(custom) ? '제안했습니다.' : custom ? `MCP로 ${custom.name}을 불렀다` : 'MCP로 이슈를 만들었다') : `MCP 실패: ${JSON.stringify(message).slice(0, 200)}`,
     session_id: 'fake-mcp-session'
   })
   finish(ok ? 0 : 1)

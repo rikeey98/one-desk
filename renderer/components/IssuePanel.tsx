@@ -37,7 +37,7 @@ function AxisChips({ issue }: { issue: Issue }) {
 
 export function IssuePanel({
   workspaceId, repoId, repos, context, conversations, layout = 'columns', tab, openId, onOpen,
-  focusAdd = false, onFocusAddConsumed = () => {}, startTriage = false, onStartTriageConsumed = () => {}
+  focusAdd = false, onFocusAddConsumed = () => {}
 }: {
   workspaceId: string
   repoId: string | null
@@ -57,12 +57,6 @@ export function IssuePanel({
   /** 단축키 Ctrl+I — App만 넘긴다(패널 창에는 단축키가 없다). 추가 칸에 포커스를 주고 치운다 (docs/sdlc/ux-polish/ FR-8) */
   focusAdd?: boolean
   onFocusAddConsumed?: () => void
-  /**
-   * 홈의 `훑기`가 세운다 — 훑기를 시작한 상태로 들어온다(docs/sdlc/home/ FR-9). `focusAdd`와 같은 일회성 지시다: 큐가 비었으면
-   * 아무것도 하지 않고 치운다. 패널 창에는 없다.
-   */
-  startTriage?: boolean
-  onStartTriageConsumed?: () => void
 }) {
   const client = useClient()
   const { issues, error: listError, refresh, loaded } = useIssues(workspaceId, repoId)
@@ -108,16 +102,8 @@ export function IssuePanel({
     if (openId !== first.id) onOpen(first.id)
   }
 
-  // 상세를 닫으면 훑기도 끝이다 — 남겨 두면 다음에 연 이슈가 상세가 아니라 훑기 카드로 뜬다. 아래 `startTriage`보다 **앞**이어야
-  // 한다: 홈의 `훑기`는 열린 이슈를 닫으면서 시작하므로, 뒤에 두면 방금 시작한 훑기를 끝낸다.
+  // 상세를 닫으면 훑기도 끝이다 — 남겨 두면 다음에 연 이슈가 상세가 아니라 훑기 카드로 뜬다
   useEffect(() => { if (openId === null) endTriage() }, [openId])
-
-  // 홈의 `훑기` (home FR-9) — 목록을 읽은 뒤에만 판단한다(`loaded`). 읽기 전에는 큐가 비어 보여 요청이 그냥 치워진다.
-  useEffect(() => {
-    if (!startTriage || !loaded) return
-    beginTriage()
-    onStartTriageConsumed()
-  }, [startTriage, loaded])
 
   /** 훑기를 끝낸다 — 화면 전환과 함께 남아 있던 오류 배너도 걷는다. */
   function endTriage() {

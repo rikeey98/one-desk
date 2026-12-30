@@ -25,6 +25,14 @@ import { proposalStateOf } from './db/repositories/proposal'
 /**
  * 내부 인자 — 정기 실행과 설정의 연동 테스트에서만 지정한다.
  */
+/** 홈 대화의 자리와, 첫 턴에 싣는 repo 목록 (home-dispatch FR-10) */
+export interface HomeRunOptions {
+  workspaceId: string
+  cwd: string
+  /** 이미 이스케이프된 글. repo가 하나도 없으면 null */
+  roster(): Promise<string | null>
+}
+
 export interface InternalRunOptions {
   progress?(runId: string, stage: IntegrationProgress['stage'], detail?: string): void
   /** 이 턴만 이 실행 파일로 띄운다 — 연동 테스트가 저장하지 않은 경로를 시험한다 (integration-test FR-9). 비면 저장된 해석 그대로 */
@@ -38,6 +46,8 @@ export interface InternalRunOptions {
    * worktree 폴더를 쥐고 있으면 안 된다. **IPC의 `runs.start`는 이 인자를 받지 않는다.**
    */
   fromDelegation?: boolean
+  /** 설정의 연동 테스트 — workspace를 고르지 않으면 홈 대화로 돈다. 할 일을 적는 자리가 아니므로 제안 안내도 repo 목록도 싣지 않는다 */
+  integrationTest?: boolean
 }
 
 /** 맥락에 그 이슈를 더한다 — 이미 있으면 그대로다(같은 항목이 run_context_item에 두 줄 생기면 안 된다, FR-11). */
@@ -82,7 +92,7 @@ export interface ExecutionOptions {
    * 받는 run이라 조용히 낮추지 않고 행을 만들기 전에 던진다. **필수다** — 선택이면 core의 한 줄을 빠뜨려도 조용히 컴파일되고 홈 run이
    * 편집 허용으로 뜬다. 테스트처럼 홈이 없으면 null이다.
    */
-  home: { workspaceId: string; cwd: string } | null
+  home: HomeRunOptions | null
 }
 
 export function createExecutionService(opts: ExecutionOptions) {
@@ -426,6 +436,7 @@ export function createExecutionService(opts: ExecutionOptions) {
     agentPath: string | null
     /** 턴이 끝나면 세션 프로세스를 내린다 — 정기 실행이 낸 턴 (agent-sessions FR-9의 5) */
     retireAfterTurn: boolean
+    integrationTest: boolean
   }
 
   /**
@@ -487,12 +498,16 @@ export function createExecutionService(opts: ExecutionOptions) {
     const { resolved, missing } = await resolveAssets(assets)
     // 지시문의 `@경로` (spec §5-3). 읽기·상한에 걸리면 여기서 던진다 — run 행을 만들기 전이다.
     const mentions = await resolveFileMentions(spec)
+    const proposeTask = opts.home && opts.mcp && isHomeWorkspace(spec.workspaceId) && !spec.integrationTest
+      ? { roster: spec.parentRunId === null ? await opts.home.roster() : null }
+      : null
 
     const assembled = assemblePrompt({
       repos, issues, memos, assets: resolved, userPrompt: spec.userPrompt,
       files: mentions.files.map((f) => ({ repoName: f.repoName, path: f.path, content: f.content })),
       resolvedMentions: mentions.resolvedStarts,
       proposeIssue: spec.proposeIssue,
+      proposeTask,
       // opencode에는 슬래시 커맨드를 맨 앞에 두지 않는다 (agent-sessions FR-19)
       slashCommands: spec.agentKind !== 'opencode'
     })
@@ -645,6 +660,7 @@ export function createExecutionService(opts: ExecutionOptions) {
       title: internal.title ?? null,
       progress: internal.progress,
       agentPath: internal.agentPath?.trim() || null,
+      integrationTest: internal.integrationTest ?? false,
       retireAfterTurn: (internal.fromSchedule ?? false) || (internal.fromDelegation ?? false)
     })
   }
@@ -705,6 +721,7 @@ export function createExecutionService(opts: ExecutionOptions) {
       proposeIssue: proposeIssueFor(assigned, rootId, internal.fromSchedule ?? false, source.workspaceId),
       title: null,
       agentPath: null,
+      integrationTest: false,
       retireAfterTurn: internal.fromSchedule ?? false
     })
   }

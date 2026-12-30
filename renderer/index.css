@@ -411,30 +411,8 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .add-repo-env-warn { margin: 2px 0 0 19px; font-size: .6875rem; line-height: 1.45; color: var(--warn-text); word-break: keep-all; }
 
 .dock { flex: 0 0 auto; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); box-shadow: var(--shadow-panel); overflow: hidden; }
-/* 높이는 인라인 style이 정한다 (renderer/dockHeight.ts). flex-basis를 남겨두면
-   그것이 이겨서 드래그가 아무 효과도 내지 않는다. */
-.dock-open { flex: 0 0 auto; min-height: 0; }
-/* 최대화 (docs/sdlc/conversation-timeline/ spec FR-38) — 홈 도크가 본문 전체 높이를 쓰고 홈 · 리포트는
-   **숨는다**(언마운트하지 않는다). 인라인 높이는 쓰지 않는다(DockFrame이 style을 떼어 낸다). */
-.dock.dock-max { flex: 1 1 auto; min-height: 0; }
-.main:has(> .dock-max) > .home,
-.main:has(> .dock-max) > .report-panel { display: none; }
-.dock-resizer { flex: 0 0 auto; height: 7px; margin: -1px -1px 0; cursor: ns-resize; background: transparent; touch-action: none; user-select: none; }
-.dock-resizer:hover, .dock-resizer:focus-visible { background: var(--accent-bg-strong); }
-/* 헤더는 토글 · 슬롯 표시기 · 최대화다 (FR-37). 취소는 없다 — 멈추는 자리는 대화 헤더·입력부·
-   대화록 상태 줄이다(FR-29). 대화 목록이 세로로 내려가면서, 탭이 늘면 슬롯 표시기가 화면 밖으로
-   밀리던 문제(스펙 §7)가 구조적으로 사라졌다. */
+.dock-open { min-height: 0; }
 .dock-header { display: flex; align-items: center; gap: 5px; padding: 5px 7px; border-bottom: 1px solid var(--border); }
-/* 흐림은 opacity가 아니라 --text-secondary다(FR-47). 접힌 도크에서는 꺾쇠가 위를 향한다 —
-   돌아가 있을 뿐 움직이지 않는다(장식 모션 금지). */
-.dock-toggle { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; border: 0; border-radius: 5px; padding: 2px 5px; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: .6875rem; font-weight: 700; transition: background .12s, color .12s; }
-/* 홈 도크의 안내 (home-conversation FR-12·13a) — 버튼이 아니라 글자다. 좁으면 뒤에서부터 잘린다 */
-.dock-home-note { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: .6875rem; color: var(--text-muted); }
-.dock-home-badge { flex: 0 0 auto; border: 1px solid var(--border); border-radius: 9px; padding: 0 6px; color: var(--text-secondary); font-weight: 600; }
-.dock-home-count { overflow: hidden; text-overflow: ellipsis; }
-.dock-toggle:hover { background: var(--bg-hover); color: var(--text); }
-.dock-toggle[aria-expanded="false"] .dock-toggle-icon { transform: rotate(180deg); }
-.dock-max-toggle { margin-left: auto; }
 /* workspace의 대화는 본문 높이를 다 쓴다 — 접기 · 최대화 · 높이 조절이 없다 (docs/sdlc/right-tabs/ FR-14) */
 .dock-fill { flex: 1 1 auto; }
 .dock-label { padding: 2px 5px; color: var(--text-secondary); font-size: .6875rem; font-weight: 700; }
@@ -841,6 +819,7 @@ select.pill { padding-right: 4px; cursor: pointer; text-overflow: ellipsis; }
 .activity-run-body { flex: 1 1 auto; min-width: 0; }
 .activity-run-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .activity-run-sub { display: flex; gap: 6px; align-items: baseline; color: var(--text-muted); font-size: .6875rem; white-space: nowrap; overflow: hidden; }
+.activity-run-tool { flex: 0 0 auto; padding: 0 5px; border-radius: 4px; background: var(--accent-bg); color: var(--accent-text); font-family: var(--font-mono); }
 .activity-run-sub .path-text { font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; }
 .agent-activity-body button:not(.activity-link):not(.row-action) { flex: 0 0 auto; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text); cursor: pointer; font: inherit; font-size: .6875rem; padding: 2px 8px; transition: background .12s; }
 .agent-activity-body button:not(.activity-link):not(.row-action):hover { background: var(--bg-hover); }
@@ -1866,83 +1845,95 @@ button.report-flow-line:hover { background: var(--bg-muted); }
 
 
 /* ───────── docs/sdlc/home/ ───────── */
-/* 홈 — 한 열이 기본, `.home` 폭 1040px 이상에서만 둘·셋 열(FR-13). 컨테이너 쿼리의 기준은 `.home`의 폭이고 타임라인을 그리지 않는 판정도
-   같은 수(`HOME_WIDE_PX`)다. 새 색 없음 — 전부 토큰. */
-.home { container-type: inline-size; flex: 1; min-width: 0; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
-.home-body { display: flex; flex-direction: column; gap: 14px; }
-.home-top { display: grid; grid-template-columns: 1fr; gap: 14px; }
-/* 창 폭 약 1364px ≈ .home 1040px(사이드바 300 + 여백) — 1440×900에서 둘·셋 열이어야 한다(시안 E1) */
-@container (min-width: 1040px) {
-  .home-top { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-}
+/* 홈 (docs/sdlc/home-dispatch/ dispatch-spec) — 입력칸 하나로 시작하고, 보내면 그 자리가 대화가 된다. 상자는 입력칸뿐이고 나머지는 글자다.
+   열의 폭과 치수는 시안(mock/)의 것이다. 대화록 턴의 폭(--conversation-width)을 이 열로 좁힌다. */
+.home-screen { --home-width: 680px; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; }
+.home-screen > .form-error { width: min(var(--home-width), calc(100% - 48px)); }
+.home-bottom { width: min(var(--home-width), calc(100% - 48px)); display: flex; flex-direction: column; }
+.home-screen:not(.home-screen-talk) > .home-bottom { margin-top: 27vh; }
+.home-screen-talk > .home-bottom { flex: 0 0 auto; margin-block: 12px 12px; }
+.home-screen > .transcript-wrap { align-self: stretch; }
+.home-screen .transcript { --conversation-width: var(--home-width); gap: 28px; padding-top: 36px; }
+.home-screen .turn { gap: 14px; }
+.home-screen .turn-user { padding: 9px 14px; border-radius: 14px; font-size: .9375rem; line-height: 1.5; }
+.home-composer { display: flex; flex-direction: column; gap: 8px; }
+.home-input { display: flex; flex-direction: column; gap: 14px; padding: 16px 12px 12px 18px; border: 1px solid var(--border-control); border-radius: 16px; background: var(--bg); }
+/* 첫 화면은 늘 포커스를 쥔 채 뜬다 — 2px 고리 대신 테두리 색으로 말한다(커서가 같이 보인다) */
+.home-input:has(textarea:focus-visible) { border-color: var(--focus-ring); }
+.home-input textarea { display: block; width: 100%; min-height: 1.5em; max-height: 40vh; margin: 0; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 1rem; line-height: 1.5; resize: none; field-sizing: content; outline: none; }
+.home-input-row { display: flex; align-items: center; min-width: 0; }
+.home-input .run-start { width: 32px; height: 32px; }
+/* 보낼 것이 없는 단추는 흐린 파랑이 아니라 회색이다 — 빈 첫 화면에서 눈을 끌지 않는다 */
+.home-input .run-start:disabled { opacity: 1; background: var(--bg-muted); color: var(--text-muted); }
+.home-bottom > [role="status"] { text-align: center; }
+.home-line { align-self: center; max-width: 100%; margin-top: 16px; padding: 4px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: .8125rem; overflow-wrap: anywhere; }
+.home-screen-talk .home-line { margin: 0 0 8px; }
+.home-line:hover { color: var(--text); background: var(--bg-hover); }
+
+/* 맡길 repo — 입력칸과 제안 줄이 같은 단추와 풍선을 쓴다 */
+.repo-pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: .8125rem; }
+.repo-pick > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-pick svg { flex: 0 0 auto; }
+.repo-pick:hover:not(:disabled), .repo-pick[aria-expanded="true"] { background: var(--bg-hover); color: var(--text); }
+.repo-pick-ask { color: var(--warn-text); font-weight: 600; }
+.home-input-row > .repo-pick { margin-left: -8px; }
+.home-input-row > .repo-pick-on { padding: 0 10px; background: var(--accent-bg); color: var(--accent-text); font-weight: 600; }
+.repo-picker { position: fixed; inset: auto; top: anchor(bottom); left: anchor(left); position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; width: 260px; max-height: min(360px, 60vh); margin: 6px 0; padding: 6px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); color: var(--text); box-shadow: var(--shadow-overlay); font-size: .875rem; }
+.task-rows .repo-picker { left: auto; right: anchor(right); }
+.repo-picker:popover-open { display: flex; flex-direction: column; gap: 4px; }
+.repo-picker .ws-picker-list { margin: 0; padding: 0; list-style: none; }
+.repo-picker .ws-picker-row { min-height: 34px; padding: 0 10px; border-radius: 8px; }
+.repo-picker-ws { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: .75rem; font-weight: 400; }
+
+/* 할 일 제안 — 줄마다 제목과 repo, 아래에 단추 하나. 말할 것이 있을 때만 둘째 줄이 선다 */
+.task-rows { position: relative; display: flex; flex-direction: column; align-items: flex-start; }
+.task-rows > ul { align-self: stretch; list-style: none; margin: 0; padding: 0; }
+.task-row { padding: 10px 0; }
+.task-row + .task-row { border-top: 1px solid var(--border); }
+.task-line { display: flex; align-items: center; gap: 16px; min-height: 28px; font-size: .9375rem; }
+.task-title { flex: 0 1 auto; word-break: keep-all; min-width: 0; margin: 0 auto 0 0; padding: 0; border: 0; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+button.task-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.task-line > .repo-pick { flex: 0 0 auto; max-width: 50%; margin-right: -8px; }
+.task-repo { flex: 0 1 auto; min-width: 0; color: var(--text-secondary); font-size: .8125rem; overflow-wrap: anywhere; }
+.task-row-done .task-title { font-weight: 400; color: var(--text-secondary); }
+.task-done { flex: 0 0 auto; color: var(--text-muted); font-size: .8125rem; }
+.task-note { margin: 0; color: var(--text-secondary); font-size: .8125rem; line-height: 1.5; overflow-wrap: anywhere; }
+.task-failure { color: var(--danger-text); }
+.home-composer > .task-note { padding: 0 18px; }
+button.task-link:not(.task-title) { padding: 0; border: 0; background: transparent; color: var(--accent-text); cursor: pointer; font: inherit; font-weight: 600; }
+button.task-link:not(.task-title):hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+button.task-link:disabled { color: var(--text-muted); cursor: default; }
+.task-detail { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 6px; }
+.task-detail > input, .task-detail > textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--border-control); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: .875rem; line-height: 1.5; }
+.task-detail > textarea { resize: vertical; }
+.task-reasons { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: .8125rem; line-height: 1.5; color: var(--text-secondary); }
+.task-reasons > div { display: flex; gap: 10px; }
+.task-reasons dt { flex: 0 0 auto; font-weight: 600; }
+.task-reasons dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.task-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.task-actions button { height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); color: var(--text); cursor: pointer; font: inherit; font-size: .8125rem; }
+.task-actions button:hover:not(:disabled) { background: var(--bg-hover); }
+.task-actions button:disabled { color: var(--text-muted); cursor: default; }
+.task-hand { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+.task-hand-button { height: 36px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); cursor: pointer; font: inherit; font-size: .875rem; font-weight: 600; transition: background .12s; }
+.task-hand-button:hover:not(:disabled) { background: var(--accent-strong); }
+.task-hand-button:disabled { background: var(--bg-muted); color: var(--text-muted); cursor: default; }
+/* 성공한 턴의 끝줄(상태 · 모델 · 복사 · 자세히)은 가리키거나 포커스가 들어왔을 때만 보인다 (FR-5). 자리는 지킨다 — 나타날 때 아래가 밀리지 않는다 */
+.turn-foot-quiet { opacity: 0; transition: opacity .12s; }
+.turn:hover > .turn-foot-quiet, .turn-foot-quiet:focus-within { opacity: 1; }
+
+/* 준비 단계 (FR-9a) — 입력칸이 설 자리에 선다 */
+.home-setup { width: min(680px, 100%); margin: 8vh auto 0; }
 .home-card { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); box-shadow: var(--shadow-panel); padding: 12px 14px; min-width: 0; }
 .home-card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
 .home-card-head h2 { margin: 0; font-size: .875rem; font-weight: 700; }
-.home-card-meta { margin-left: auto; font-size: .75rem; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; }
-.home-empty { margin: 4px 0; font-size: .8125rem; color: var(--text-muted); }
-/* 줄 — 왼쪽 상태 점 · 본문(제목·부제·범위) · 버튼 (spec §4) */
-.home-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.home-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 2px; border-top: 1px solid var(--border-faint); }
-.home-row:first-child { border-top: 0; }
-.home-row > .status-dot { margin-top: 6px; }
-.home-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.home-row-title { font-size: .8125rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-.home-row-sub { font-size: .75rem; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; gap: 8px; }
-.home-row-tool { font-family: var(--font-mono); font-size: .6875rem; padding: 0 5px; border-radius: 4px; background: var(--accent-bg); color: var(--accent-text); flex: 0 0 auto; }
+.home-card-meta { margin-left: auto; font-size: .75rem; color: var(--text-secondary); }
 .home-row-faint { color: var(--text-muted); }
-.home-row-scope { display: flex; gap: 10px; font-size: .6875rem; color: var(--text-muted); }
-.home-row-scope .path-text { font-family: var(--font-mono); }
-.home-row-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-top: 2px; }
-.home-row-actions button, .home-step-actions button { border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text-secondary); cursor: pointer; font: inherit; font-size: .75rem; padding: 4px 10px; transition: background .12s, color .12s; }
-.home-row-actions button:hover, .home-step-actions button:hover { background: var(--bg-hover); color: var(--text); }
-.home-primary, .home-row-actions .home-primary, .home-step-actions .home-primary { background: var(--accent); border-color: var(--accent-strong); color: var(--on-accent); font-weight: 600; }
-.home-primary:hover, .home-row-actions .home-primary:hover { background: var(--accent-strong); color: var(--on-accent); }
+.home-step-actions button { border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text-secondary); cursor: pointer; font: inherit; font-size: .75rem; padding: 4px 10px; transition: background .12s, color .12s; }
+.home-step-actions button:hover { background: var(--bg-hover); color: var(--text); }
+.home-primary { border: 1px solid var(--accent-strong); border-radius: 6px; padding: 4px 10px; background: var(--accent); color: var(--on-accent); cursor: pointer; font: inherit; font-size: .75rem; font-weight: 600; }
+.home-primary:hover { background: var(--accent-strong); }
 .home-primary:disabled { background: var(--bg-muted); border-color: var(--border); color: var(--text-muted); cursor: default; }
-.home-row-icon { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0 !important; }
-.home-row-icon svg { width: 13px; height: 13px; }
-/* 상태 점 — 답변 필요·판정 없음은 홈에만 있는 두 칸이다. 색은 기존 토큰. */
-.status-dot.status-needs-answer { background: var(--warn); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.status-dot.status-muted, .status-dot.status-none { background: var(--border-strong); }
-/* 타임라인 (spec §4 — 줄 28px, 막대 16px, 2시간 눈금, 지금은 danger 2px) */
-.home-tl { position: relative; display: flex; flex-direction: column; gap: 2px; padding-top: 18px; }
-.home-tl-ticks { position: absolute; top: 0; left: 96px; right: 0; height: 16px; font-size: .625rem; color: var(--text-muted); }
-.home-tl-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-.home-tl-ticks span:first-child { transform: none; }
-.home-tl-ticks span:last-child { transform: translateX(-100%); }
-.home-tl-row { display: flex; align-items: center; height: 28px; gap: 8px; }
-.home-tl-name { flex: 0 0 88px; font-size: .75rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-tl-track { position: relative; flex: 1; height: 16px; border-radius: 4px; background: var(--bg-muted); overflow: hidden; }
-.home-tl-bar { position: absolute; top: 0; height: 16px; border-radius: 3px; background: var(--neutral); }
-.home-tl-bar.status-running { background: var(--accent); }
-.home-tl-bar.status-succeeded { background: var(--success); }
-.home-tl-bar.status-failed, .home-tl-bar.status-interrupted { background: var(--danger); }
-.home-tl-bar.status-canceled { background: var(--warn-bg-strong); }
-.home-tl-bar.status-pending { background: var(--border-strong); }
-.home-tl-bar.status-needs-answer { background: var(--warn); }
-.home-tl-now { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--danger); }
-/* workspace 카드 */
-.home-ws-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 10px; }
-/* 셋 열은 JS가 잰 같은 경계(.home-body-wide, HOME_WIDE_PX)다 — 기본 규칙 뒤에 두어야 이긴다 */
-.home-body-wide .home-ws-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.home-ws-card { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-panel); color: var(--text); cursor: pointer; font: inherit; transition: border-color .12s, background .12s; }
-.home-ws-card:hover { border-color: var(--accent-border); background: var(--bg); }
-.home-ws-name { font-size: .875rem; font-weight: 700; }
-.home-ws-counts { display: flex; flex-wrap: wrap; gap: 10px; font-size: .75rem; color: var(--text-secondary); }
-.home-ws-counts b { color: var(--text); font-weight: 700; }
-.home-ws-warn, .home-ws-warn b { color: var(--warn-text); }
-.home-ws-repos { display: flex; flex-direction: column; gap: 3px; font-size: .75rem; }
-.home-ws-repo { display: flex; align-items: center; gap: 6px; }
-.home-ws-repo-name { font-family: var(--font-mono); font-size: .6875rem; }
-.home-ws-repo-meta { margin-left: auto; color: var(--text-muted); font-size: .6875rem; }
-.home-done { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-faint); }
-.home-done h3 { margin: 0 0 6px; font-size: .75rem; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
-.home-done-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: .75rem; }
-.home-done-list li { display: flex; align-items: center; gap: 8px; }
-.home-done-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-done-list .path-text { font-family: var(--font-mono); font-size: .6875rem; color: var(--text-muted); }
-/* 준비 단계 (FR-16) */
-.home-setup { display: grid; grid-template-columns: 1fr; gap: 14px; }
-@container (min-width: 1100px) { .home-setup { grid-template-columns: minmax(0, 3fr) minmax(260px, 1fr); } }
 .home-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .home-step { display: flex; gap: 12px; padding: 12px 2px; border-top: 1px solid var(--border-faint); }
 .home-step:first-child { border-top: 0; }
@@ -1958,15 +1949,6 @@ button.report-flow-line:hover { background: var(--bg-muted); }
 .home-step-actions { display: flex; gap: 6px; }
 .home-step-body > button, .home-step-actions { align-self: flex-start; }
 .home-step .settings-status { margin: 4px 0; }
-.home-setup-aside h2 { margin: 0 0 8px; font-size: .875rem; }
-.home-setup-aside h3 { margin: 12px 0 6px; font-size: .75rem; color: var(--text-secondary); }
-.home-setup-about { margin: 0; padding-left: 18px; font-size: .75rem; color: var(--text-secondary); display: flex; flex-direction: column; gap: 4px; }
-.home-setup-keys { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: .75rem; }
-.home-setup-keys > div { display: flex; justify-content: space-between; gap: 10px; }
-.home-setup-keys dt, .home-setup-keys dd { margin: 0; }
-.home-setup-keys kbd { font-family: var(--font-mono); font-size: .6875rem; padding: 1px 6px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; background: var(--bg-muted); color: var(--text-secondary); }
-/* 사이드바 `홈` 배지 — 인박스 배지와 같은 모양, 색만 warn (spec §4) */
-.home-link .badge { background: var(--warn); color: var(--on-warn); }
 
 /* ---- 정기 실행 (docs/sdlc/scheduled-runs/ FR-26~33) — 색은 토큰만 ---- */
 .schedule-panel { flex: 1; min-height: 0; }
@@ -2056,13 +2038,6 @@ button.report-flow-line:hover { background: var(--bg-muted); }
 /* 목록 줄의 맡김 표식 — 둘째 줄에서는 글자뿐이라(.item-main > .item-meta의 덮어쓰기) 색으로만 갈린다 */
 .axis-chip-delegated { border-color: var(--accent-border-soft); background: var(--accent-bg); color: var(--accent-text); }
 .item-main > .item-meta > .axis-chip-delegated { color: var(--accent-text); font-weight: 600; }
-
-/* 홈의 맡긴 일 한 줄 */
-.home-delegations .home-card-head { margin-bottom: 0; flex-wrap: wrap; }
-.home-delegation-counts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: .75rem; color: var(--text-secondary); }
-.home-delegation-count { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.home-delegation-notes { margin: 8px 0 0; padding: 0; list-style: none; font-size: .75rem; color: var(--warn-text); }
-.home-delegation-notes li + li { margin-top: 2px; }
 
 /* 코드 칸 머리 위의 안내 — 이 대화는 worktree에서 돈다 */
 .code-worktree-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--warn-bg); color: var(--warn-text); font-size: .6875rem; }

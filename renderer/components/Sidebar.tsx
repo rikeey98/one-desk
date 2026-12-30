@@ -15,7 +15,7 @@ import type { AgentStatuses, InboxCounts, McpStatus, PlanUsage, QueueSnapshot, W
  * 자기 인스턴스를 따로 가지면 다른 인스턴스(App→InboxPanel 등)가 새 workspace를
  * 모르게 된다(App.tsx의 주석 참고). */
 export function Sidebar({
-  workspaces, loading, error, refresh, selectedId, onSelect, view, onSelectHome, homeCount, onSelectInbox, onSelectReport, onSelectSchedules, onSelectSettings, counts, countsError, mcpStatus, planUsage, onDeleted, repoTree, conversationSlotRef,
+  workspaces, loading, error, refresh, selectedId, onSelect, view, onSelectHome, onSelectInbox, onSelectReport, onSelectSchedules, onSelectSettings, counts, countsError, mcpStatus, planUsage, onDeleted, repoTree, conversationSlotRef,
   queue, agents, activityOpen, onToggleActivity, collapsed, focusWorkspaceAdd, onFocusWorkspaceAddConsumed
 }: {
   workspaces: Workspace[]
@@ -26,7 +26,7 @@ export function Sidebar({
    *  본문 상단에 있던 것을 여기로 옮겼다 — 세 패널이 그만큼 높아진다. */
   repoTree?: ReactNode
   /**
-   * 워크스페이스 카드 아래의 대화 목록 자리 — 내용은 도크가 포털로 그린다 (docs/sdlc/sidebar-conversations/ FR-6). 워크스페이스 화면에서,
+   * 워크스페이스 카드 아래의 대화 목록 자리 — 내용은 도크나 홈이 포털로 그린다 (docs/sdlc/sidebar-conversations/ FR-6). 워크스페이스와 홈 화면에서,
    * 접히지 않았을 때만 선다. **필수다** — 선택이면 App의 한 줄을 지워도 조용히 컴파일되고 목록이 옛 자리로 돌아간다
    */
   conversationSlotRef: (el: HTMLElement | null) => void
@@ -38,8 +38,6 @@ export function Sidebar({
   view: 'home' | 'workspace' | 'inbox' | 'report' | 'schedules' | 'settings'
   /** 홈 (docs/sdlc/home/ FR-12·FR-17). 인박스 위. **필수다** — 선택이면 App의 한 줄을 지워도 조용히 컴파일된다 */
   onSelectHome: () => void
-  /** 홈 배지 — 오늘 할 일의 수(FR-4). 인박스 배지와 다른 수다 */
-  homeCount: number
   /** 준비 단계 ①이 세운다 — 새 workspace 입력칸에 포커스(FR-16). AddForm이 치운다 */
   focusWorkspaceAdd: boolean
   onFocusWorkspaceAddConsumed: () => void
@@ -139,7 +137,6 @@ export function Sidebar({
       >
         <span className="nav-icon"><IconHome /></span>
         <span className="nav-label">홈</span>
-        {homeCount > 0 && <span className="badge">{homeCount}</span>}
       </button>
       <button
         type="button"
@@ -283,7 +280,7 @@ export function Sidebar({
         ))}
       </ul>
       </div>
-      {view === 'workspace' && selectedId !== null && <div className="sidebar-conversations" ref={conversationSlotRef} />}
+      {(view === 'home' || (view === 'workspace' && selectedId !== null)) && <div className="sidebar-conversations" ref={conversationSlotRef} />}
       </>}
 
       <button

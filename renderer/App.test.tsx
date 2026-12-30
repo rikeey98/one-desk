@@ -12,17 +12,18 @@ import { createPendingSaves } from './store/pendingSaves'
 import type { ReactNode } from 'react'
 import { createDraftStore } from './store/drafts'
 import { conversationIdOf } from './conversation'
+import { makeTarget, makeTask } from './home/taskRows.testkit'
 import App from './App'
 import { POLISH_PROMPT } from './components/ReportPanel'
 import type { OneDeskClient } from '@shared/client'
-import type { DelegationModel, DelegationView, ScheduleFireView, ScheduleView, SummarySettings } from '@shared/models'
+import type { DelegationModel, DelegationView, InboxBlocked, ScheduleFireView, ScheduleView, SummarySettings } from '@shared/models'
 import { WORKTREE, fakeDelegations, makeDelegation } from './components/delegation.testkit'
 import type {
   CreateIssueInput, CreateMemoInput, CreateRepoInput, CreateWorkspaceInput,
   GuardedUpdateIssueInput, GuardedUpdateMemoInput, InboxCounts, Issue, IssueUpdateResult,
   McpStatus, Memo, MemoUpdateResult, Repo, Run, UpdateIssueInput, UpdateMemoInput, Workspace,
   UpdateWorkspaceDefaultsInput, UpdateWorkspacePathsInput, AgentStatuses, AgentProbes, Asset, UpdateRepoInput,
-  HomeSummary, HomeTodo, ConfigFile, ItemChange
+  HomeRunning, ConfigFile, ItemChange
 } from '@shared/models'
 
 const HOME_ID = 'home'
@@ -82,18 +83,15 @@ interface Seed {
   /** assets.list가 받은 repoId를 기록한다 */
   assetQueries?: (string | null)[]
   mcpStatus?: McpStatus
-  /** 홈 요약의 할 일 — 나머지(workspace 카드·준비 단계)는 위 상태에서 만든다 (docs/sdlc/home/) */
-  homeTodos?: HomeTodo[]
   /** 맡긴 이슈 (delegated-issues) — 이슈 패널의 표식·상세의 띠·인박스 카드의 띠가 읽는다 */
   delegations?: DelegationView[]
-  homeRunning?: HomeSummary['running']
+  homeRunning?: HomeRunning[]
   /** CLI probe — 기본은 로그인된 claude. 실행 파일 칸(checkAgents)은 claudePath가 있거나 이것이 true일 때 초록이다 */
   cliReady?: boolean
+  inboxBlocked?: InboxBlocked[]
   /** 정기 실행 (docs/sdlc/scheduled-runs/) — 목록과 그 기록. 배선만 본다 */
   schedules?: ScheduleView[]
   scheduleFires?: ScheduleFireView[]
-  /** 준비 단계 ④ — 기본은 inbox 시드에 run이 있는가 */
-  firstRun?: boolean
 }
 
 /**
@@ -336,6 +334,8 @@ function makeClient(runsOver: Record<string, unknown> = {}, seed: Seed = {}): On
       summarySettings: vi.fn(async (): Promise<SummarySettings> => ({ agent: 'same', claudeModel: 'haiku', opencodeModel: '' })),
       setSummarySettings: vi.fn(async (value: SummarySettings) => value),
       // 설정 앱 탭이 맡긴 이슈의 자동 모델을 읽는다 (delegated-issues FR-32)
+      homeModel: vi.fn(async () => ({ saved: null, effective: null })),
+      setHomeModel: vi.fn(async (m: DelegationModel | null) => ({ saved: m, effective: m })),
       delegationModel: vi.fn(async () => null),
       setDelegationModel: vi.fn(async (m: DelegationModel | null) => m),
       globalRoots: vi.fn(async () => ({ claude: ['/home/.claude/skills'], opencode: [] })),
@@ -377,6 +377,7 @@ function makeClient(runsOver: Record<string, unknown> = {}, seed: Seed = {}): On
       setConcurrencyLimit: vi.fn().mockResolvedValue({ running: 0, limit: 3, waiting: 0 }),
       inbox: vi.fn(async () => inbox),
       inboxCounts: vi.fn(async () => counts()),
+      inboxBlocked: vi.fn(async () => seed.inboxBlocked ?? []),
       inboxDigests: vi.fn(async (ids: string[]) => ids.map((id) => ({
         conversationId: id, title: '정리된 제목', turns: 1, summarizable: true, summary: null, job: { state: 'idle' as const }
       }))),
@@ -394,37 +395,23 @@ function makeClient(runsOver: Record<string, unknown> = {}, seed: Seed = {}): On
     mcp: {
       status: vi.fn(async () => mcpStatus)
     },
-    // 홈 (docs/sdlc/home/) — 할 일은 seed가 주고 나머지는 지금 상태에서 만든다. count는 todos.length(core와 같은 규칙).
     home: {
-      summary: vi.fn(async (): Promise<HomeSummary> => ({
-        running: seed.homeRunning ?? [],
-        queued: 0,
-        slots: { used: 0, limit: 3 },
-        todos: seed.homeTodos ?? [],
-        timeline: workspaces.map((w) => ({ workspaceId: w.id, name: w.name, bars: [] })),
-        workspaces: workspaces.map((w) => ({
-          workspaceId: w.id, name: w.name, open: issues.filter((i) => i.workspaceId === w.id && i.status === 'open').length, doing: 0,
-          doneToday: 0, untriaged: issues.filter((i) => i.workspaceId === w.id && i.triagedAt === null).length,
-          repos: repos.filter((r) => r.workspaceId === w.id).map((r) => ({
-            repoId: r.id, name: r.name, path: r.path, agentEnv: r.agentEnv, open: 0, conversations: 0, state: 'none' as const
-          }))
-        })),
-        doneToday: [],
-        setup: { workspace: workspaces.length > 0, repo: repos.length > 0, firstRun: seed.firstRun ?? started.length > 0 },
-        delegations: { queued: 0, preparing: 0, running: 0, needsAnswer: 0, review: 0, blocked: 0, notes: [] }
-      })),
-      count: vi.fn(async () => (seed.homeTodos ?? []).length)
+      running: vi.fn(async () => seed.homeRunning ?? []),
+      setup: vi.fn(async () => ({ workspace: workspaces.length > 0, repo: repos.length > 0, conversation: inbox.some((r) => r.workspaceId === HOME_ID) }))
     },
     account: {
       planUsage: vi.fn(async () => null)
     },
     // 이슈 패널·인박스·설정이 맡김을 읽는다 (delegated-issues FR-36·42) — seed가 주는 것을 workspace로 거른다
     delegations: fakeDelegations({
-      list: vi.fn(async (workspaceId: string | null) => (seed.delegations ?? []).filter((d) => workspaceId === null || d.workspaceId === workspaceId))
+      list: vi.fn(async (workspaceId: string | null) => (seed.delegations ?? []).filter((d) => workspaceId === null || d.workspaceId === workspaceId)),
+      targets: vi.fn(async () => ({ blocked: null, repos: [] })),
+      repoReason: vi.fn(async () => null)
     }),
     // 도크가 기다리는 제안을 읽는다 (agent-proposals FR-25)
     proposals: {
       pending: vi.fn(async () => []),
+      tasks: vi.fn(async () => []),
       accept: vi.fn(),
       decline: vi.fn()
     },
@@ -2143,45 +2130,30 @@ describe('기간 리포트 배선 (docs/sdlc/period-report/ FR-19·FR-24·FR-25)
     expect(await screen.findByRole('button', { name: '지난 30일' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  // 다듬기는 홈 대화로 간다 (docs/sdlc/home-conversation/ FR-15·FR-15a, 2026-11-03)
-  it('리포트 바닥에 홈 도크가 서고, 다듬기는 메모 없이 그 새 대화 칸에 초안을 채운다 — 화면은 리포트에 남고 보내지 않는다', async () => {
-    // 홈 대화가 이미 있다 — 도크를 그냥 펼치면 그 대화가 열린다. 다듬기는 새 대화 칸으로 옮겨야 한다(`focusNew`)
+  it('다듬기는 홈으로 가 새 대화 칸에 초안을 덧붙인다 — 쓰던 글은 앞에 남고, 보내지 않고, 메모도 만들지 않는다 (dispatch FR-8)', async () => {
+    // 홈 대화가 이미 있다 — 다듬기는 그 대화가 아니라 새 대화 칸으로 간다
     const earlier = makeRun({ id: 'h-old', workspaceId: HOME_ID, cwd: HOME_CWD, permission: 'read_only', userPrompt: '지난 홈 대화' })
     const client = makeClient({}, {
-      repos: [makeRepo('r1', 'api', '/tmp/api')],
-      issues: [makeIssue({ id: 'i1', title: '리포트의 이슈' })],
-      inbox: [earlier]
+      repos: [makeRepo('r1', 'api', '/tmp/api')], issues: [makeIssue({ id: 'i1', title: '리포트의 이슈' })], inbox: [earlier], cliReady: true
     })
     renderApp(client)
+    await userEvent.type(await screen.findByRole('textbox', { name: '무엇을 할까요?' }), '쓰던 글')
     await userEvent.click(screen.getByRole('button', { name: '리포트' }))
     await screen.findByRole('article', { name: '리포트 문서' })
-    expect(await screen.findByText('모든 workspace를 읽습니다')).toBeInTheDocument()
-    expect(screen.queryByRole('textbox', { name: '지시' })).not.toBeInTheDocument()
-
+    expect(screen.queryByRole('textbox', { name: '무엇을 할까요?' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'agent에게 다듬기' }))
 
-    const prompt = await screen.findByRole('textbox', { name: '지시' })
-    await waitFor(() => expect((prompt as HTMLTextAreaElement).value.startsWith(POLISH_PROMPT)).toBe(true))
-    expect((prompt as HTMLTextAreaElement).value).toContain('리포트의 이슈')
-    expect(screen.getByRole('textbox', { name: '권한' })).toHaveValue('읽기 전용')
-    expect(screen.getByRole('article', { name: '리포트 문서' })).toBeInTheDocument()
+    const prompt = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: '무엇을 할까요?' })
+    expect(prompt.value.startsWith('쓰던 글')).toBe(true)
+    expect(prompt.value).toContain(POLISH_PROMPT)
+    expect(prompt.value).toContain('리포트의 이슈')
+    expect(screen.queryByText('지난 홈 대화', { selector: '.turn-user' })).toBeNull()
     expect(client.memos.create).not.toHaveBeenCalled()
     expect(client.runs.start).not.toHaveBeenCalled()
-  })
 
-  it('보내지 않은 다듬기 초안은 workspace의 새 대화 칸으로 새지 않는다', async () => {
-    renderApp(makeClient({}, {
-      repos: [makeRepo('r1', 'api', '/tmp/api')],
-      issues: [makeIssue({ id: 'i1', title: '리포트의 이슈' })]
-    }))
-    await userEvent.click(screen.getByRole('button', { name: '리포트' }))
-    await screen.findByRole('article', { name: '리포트 문서' })
-    await userEvent.click(screen.getByRole('button', { name: 'agent에게 다듬기' }))
-    await waitFor(() => expect(screen.getByRole('textbox', { name: '지시' })).not.toHaveValue(''))
-
+    // workspace의 새 대화 칸으로 새지 않는다
     await userEvent.click(screen.getByRole('button', { name: 'ws1' }))
-    await screen.findByPlaceholderText('새 이슈 (첫 줄이 제목)')
-    await userEvent.click(screen.getByRole('button', { name: '새 대화' }))
+    await userEvent.click(await screen.findByRole('button', { name: '새 대화' }))
     expect(screen.getByRole('textbox', { name: '지시' })).toHaveValue('')
   })
 
@@ -2482,86 +2454,136 @@ describe('제목 줄의 범위 (docs/sdlc/ux-polish/ FR-6)', () => {
 
 })
 
-/**
- * 홈 배선 (docs/sdlc/home/ FR-17·FR-18). App이 HomePanel·Sidebar·IssuePanel·Dock에 내리는 한 줄씩이 변이 대상이다 —
- * plan의 변이 표가 이 describe의 테스트 이름으로 적혀 있다.
- */
-describe('홈 배선 (docs/sdlc/home/)', () => {
+/** 홈 배선 (docs/sdlc/home-dispatch/ dispatch-spec) — App이 HomeScreen·HomeSetup·Sidebar에 내리는 한 줄씩이 변이 대상이다 */
+describe('홈 배선 (docs/sdlc/home-dispatch/)', () => {
   const api = makeRepo('r1', 'api', '/tmp/api')
+  const ready = { repos: [api], cliReady: true }
+  const findInput = () => screen.findByRole('textbox', { name: '무엇을 할까요?' })
+  const homeLink = () => within(screen.getByRole('navigation')).getByRole('button', { name: '홈' })
+  const homeRun = (over: Partial<Run> = {}) => makeRun({
+    id: 'h-1', workspaceId: HOME_ID, cwd: HOME_CWD, permission: 'read_only', userPrompt: '내가 뭐 하고 있었지', ...over
+  })
+  const talk = () => screen.queryByText('내가 뭐 하고 있었지', { selector: '.turn-user' })
 
-  function needsAnswerTodo(run: Run): HomeTodo {
-    return {
-      kind: 'needs-answer', workspaceId: run.workspaceId, workspaceName: 'ws1', repoId: 'r1', repoName: 'api',
-      conversationId: conversationIdOf(run), runId: run.id, title: run.userPrompt, detail: '어느 브랜치?', at: 2
-    }
-  }
-
-  it('앱을 열면 홈이다 — 준비가 끝난 상태면 오늘 할 일이 보인다', async () => {
-    renderApp(makeClient({}, { repos: [api], firstRun: true, cliReady: true }))
-    expect(await screen.findByRole('heading', { name: '오늘 할 일' })).toBeInTheDocument()
+  it('앱을 열면 입력칸 하나다 — 오른쪽 칸도 홈 배지도 없다', async () => {
+    renderApp(makeClient({}, ready))
+    expect(await findInput()).toHaveFocus()
     expect(document.title).toBe('홈 — one-desk')
+    expect(screen.queryByRole('tablist', { name: '오른쪽 칸' })).toBeNull()
+    expect(homeLink().querySelector('.badge')).toBeNull()
   })
 
-  it('아무것도 없으면 준비 단계이고, 워크스페이스 만들기가 사이드바 입력칸에 포커스한다', async () => {
+  it('적어서 보내면 홈 폴더의 읽기 전용 대화가 시작한다', async () => {
+    const client = makeClient({}, ready)
+    renderApp(client)
+    await userEvent.type(await findInput(), '배치 고쳐줘')
+    await userEvent.click(screen.getByRole('button', { name: '보내기' }))
+    await waitFor(() => expect(client.runs.start).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: HOME_ID, cwd: HOME_CWD, permission: 'read_only', userPrompt: '배치 고쳐줘' })
+    ))
+  })
+
+  it('준비가 덜 됐으면 준비 단계이고, 워크스페이스 만들기가 사이드바 입력칸에 포커스한다', async () => {
     renderApp(makeClient({}, { workspaces: [] }))
     await userEvent.click(await screen.findByRole('button', { name: '워크스페이스 만들기' }))
     await waitFor(() => expect(screen.getByPlaceholderText('새 workspace 이름…')).toHaveFocus())
+    expect(screen.queryByRole('textbox', { name: '무엇을 할까요?' })).toBeNull()
   })
 
-  it('사이드바 홈을 누르면 홈이다', async () => {
-    renderApp(makeClient({}, { repos: [api], firstRun: true, cliReady: true }))
-    await selectWorkspace()
-    expect(await screen.findByPlaceholderText('새 이슈 (첫 줄이 제목)')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: /^홈/ }))
-    expect(await screen.findByRole('heading', { name: '오늘 할 일' })).toBeInTheDocument()
+  it('claude가 로그인돼 있지 않으면 준비 단계의 셋째 칸이 그렇게 말한다', async () => {
+    renderApp(makeClient({}, { repos: [api], cliReady: false }))
+    expect(await screen.findByRole('heading', { name: '시작하기' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: '무엇을 할까요?' })).toBeNull()
   })
 
-  it('Ctrl+Shift+H는 홈으로 간다', async () => {
-    renderApp(makeClient({}, { repos: [api], firstRun: true, cliReady: true }))
-    await selectWorkspace()
-    await screen.findByPlaceholderText('새 이슈 (첫 줄이 제목)')
-    await userEvent.keyboard('{Control>}{Shift>}h{/Shift}{/Control}')
-    expect(await screen.findByRole('heading', { name: '오늘 할 일' })).toBeInTheDocument()
+  it('CLI는 홈 대화가 도는 조건으로 묻고, 지난 홈 대화가 있으면 CLI가 막혀도 가리지 않는다', async () => {
+    const client = makeClient({}, { repos: [api], cliReady: false, inbox: [homeRun()] })
+    renderApp(client)
+    await waitFor(() => expect(client.workspaces.checkAgents).toHaveBeenCalledWith(HOME_ID))
+    await userEvent.click(await screen.findByText('내가 뭐 하고 있었지', { selector: '.dock-conv-title' }))
+    expect(talk()).not.toBeNull()
   })
 
-  it('홈 배지는 할 일 수다 — 인박스 배지와 다른 수', async () => {
-    const run = makeRun({ id: 'q-1', needsAnswer: true })
-    renderApp(makeClient({}, { repos: [api], inbox: [run], cliReady: true, homeTodos: [needsAnswerTodo(run), { kind: 'untriaged', workspaceId: 'w1', workspaceName: 'ws1', count: 2, titles: ['a', 'b'] }] }))
-    const home = await screen.findByRole('button', { name: /^홈/ })
-    await waitFor(() => expect(within(home).getByText('2')).toHaveClass('badge'))
+  it('확인할 일의 수는 인박스 배지와 같은 수이고, 누르면 인박스다', async () => {
+    const waiting = makeRun({ id: 'q-1', needsAnswer: true, userPrompt: '답을 기다리는 대화' })
+    renderApp(makeClient({}, { ...ready, inbox: [waiting] }))
+    const line = await screen.findByRole('button', { name: '확인할 일 1개' })
+    expect(within(inboxLink()).getByText('1')).toHaveClass('badge')
+    await userEvent.click(line)
+    expect(await screen.findByRole('group', { name: '인박스 보기' })).toBeInTheDocument()
   })
 
-  it('홈의 답하기는 그 workspace의 도크를 그 대화로 열고 입력칸에 포커스한다', async () => {
-    const run = makeRun({ id: 'q-1', needsAnswer: true, userPrompt: '답을 기다리는 대화' })
-    renderApp(makeClient({}, { repos: [api], inbox: [run], cliReady: true, homeTodos: [needsAnswerTodo(run)] }))
-    await userEvent.click(await screen.findByRole('button', { name: '답하기' }))
-    expect(await screen.findByText('답을 기다리는 대화', { selector: '.turn-user' })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('textbox', { name: '지시' })).toHaveFocus())
+  it.each([
+    ['사이드바의 홈', async () => { await userEvent.click(homeLink()) }],
+    ['Ctrl+Shift+H', async () => { await userEvent.keyboard('{Control>}{Shift>}h{/Shift}{/Control}') }],
+    ['홈에서 누른 Ctrl+N', async () => { await userEvent.keyboard('{Control>}n{/Control}') }]
+  ])('대화를 보다가 %s 누르면 빈 첫 화면이다 (FR-4)', async (_, act) => {
+    renderApp(makeClient({}, { ...ready, inbox: [homeRun()] }))
+    await userEvent.click(await screen.findByText('내가 뭐 하고 있었지', { selector: '.dock-conv-title' }))
+    expect(talk()).not.toBeNull()
+    await act()
+    await waitFor(() => expect(talk()).toBeNull())
+    expect(await findInput()).toHaveFocus()
+    // 한 번 더 — 앞의 지시가 치워지지 않았으면 두 번째는 아무 일도 하지 않는다
+    await userEvent.click(await screen.findByText('내가 뭐 하고 있었지', { selector: '.dock-conv-title' }))
+    expect(talk()).not.toBeNull()
+    await act()
+    await waitFor(() => expect(talk()).toBeNull())
   })
 
-  it('홈의 훑기는 이슈 패널의 훑기 카드를 띄운다', async () => {
-    renderApp(makeClient({}, {
-      repos: [api], firstRun: true, cliReady: true,
-      issues: [makeIssue({ id: 'u1', title: '정리할 이슈', triagedAt: null })],
-      homeTodos: [{ kind: 'untriaged', workspaceId: 'w1', workspaceName: 'ws1', count: 1, titles: ['정리할 이슈'] }]
-    }))
-    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
-    expect(await screen.findByText('1건 중 1번째')).toBeInTheDocument()
+  it('다른 화면에 다녀와도 빈 첫 화면이다', async () => {
+    renderApp(makeClient({}, { ...ready, inbox: [homeRun()] }))
+    await userEvent.click(await screen.findByText('내가 뭐 하고 있었지', { selector: '.dock-conv-title' }))
+    await openInbox()
+    await userEvent.click(homeLink())
+    expect(await findInput()).toBeInTheDocument()
+    expect(talk()).toBeNull()
   })
 
-  it('홈의 확인하기는 그 workspace의 그 이슈 상세를 연다 — 맡김 띠가 거기 있다 (delegated-issues FR-41)', async () => {
-    // App.tsx의 `onOpenIssue: openFromReport('issue')` 한 줄을 지킨다.
-    renderApp(makeClient({}, {
-      repos: [api], firstRun: true, cliReady: true,
-      issues: [makeIssue({ id: 'd1', title: '맡긴 이슈', body: '고칠 것', status: 'doing' })],
-      delegations: [makeDelegation({ issueId: 'd1', phase: 'review', conversationId: 'c-d1', worktree: WORKTREE })],
-      homeTodos: [{ kind: 'review', workspaceId: 'w1', workspaceName: 'ws1', issueId: 'd1', title: '맡긴 이슈', detail: null }]
-    }))
-    await userEvent.click(await screen.findByRole('button', { name: '확인하기' }))
-    expect(await screen.findByRole('textbox', { name: '제목' })).toHaveValue('맡긴 이슈')
-    expect(await screen.findByRole('group', { name: '맡김' })).toHaveTextContent('확인 대기')
+  it('인박스의 홈 대화는 홈으로 뜨고, 대화 열기는 홈에서 그 대화를 연다', async () => {
+    renderApp(makeClient({}, { ...ready, inbox: [homeRun({ needsAnswer: true })] }))
+    await openInbox()
+    const item = (await screen.findByText('내가 뭐 하고 있었지')).closest('li')!
+    expect(within(item).getByText('홈')).toBeInTheDocument()
+    expect(within(item).queryByText('(사라진 workspace)')).not.toBeInTheDocument()
+    await userEvent.click(within(item).getByRole('button', { name: '대화 열기' }))
+    await waitFor(() => expect(talk()).not.toBeNull())
+    expect(await findInput()).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('새 이슈 (첫 줄이 제목)')).not.toBeInTheDocument()
   })
 
+  it('인박스의 다시 실행은 홈 대화면 홈의 새 대화 칸에 그 지시를 채운다 — 보내지 않는다', async () => {
+    const client = makeClient({}, { ...ready, inbox: [homeRun({ status: 'failed', errorMessage: '시간 초과' })] })
+    renderApp(client)
+    await openInbox()
+    const item = (await screen.findByText('내가 뭐 하고 있었지')).closest('li')!
+    await userEvent.click(within(item).getByRole('button', { name: '다시 실행' }))
+    expect(await findInput()).toHaveValue('내가 뭐 하고 있었지')
+    expect(talk()).toBeNull()
+    expect(client.runs.start).not.toHaveBeenCalled()
+  })
+
+  it('맡긴 줄의 이슈를 누르면 그 워크스페이스의 그 이슈 상세가 열린다', async () => {
+    const client = makeClient({}, { ...ready, inbox: [homeRun()], issues: [makeIssue({ id: 'i9', title: '배치 재시도' })] })
+    client.proposals.tasks = vi.fn(async () => [makeTask({
+      id: 'p1', rootRunId: 'h-1', runId: 'h-1', status: 'accepted', result: { issueId: 'i9', delegated: true },
+      madeIssue: { id: 'i9', title: '배치 재시도', workspaceId: 'w1' }
+    })])
+    renderApp(client)
+    await userEvent.click(await screen.findByText('내가 뭐 하고 있었지', { selector: '.dock-conv-title' }))
+    await userEvent.click(await screen.findByRole('button', { name: '배치 재시도' }))
+    expect(await screen.findByRole('textbox', { name: '제목' })).toHaveValue('배치 재시도')
+  })
+
+  it('자동 모델이 없다는 안내의 설정 열기가 설정 화면으로 간다', async () => {
+    const client = makeClient({}, { ...ready, inbox: [homeRun()] })
+    client.delegations.targets = vi.fn(async () => ({ blocked: 'model' as const, repos: [makeTarget({ repoId: 'api' })] }))
+    client.proposals.tasks = vi.fn(async () => [makeTask({ id: 'p1', rootRunId: 'h-1', runId: 'h-1' })])
+    renderApp(client)
+    await userEvent.click(await screen.findByText('내가 뭐 하고 있었지', { selector: '.dock-conv-title' }))
+    await userEvent.click(await screen.findByRole('button', { name: '설정 열기' }))
+    expect(await screen.findByRole('tab', { name: '앱' })).toBeInTheDocument()
+  })
 })
 
 describe('맡긴 이슈 배선 (docs/sdlc/delegated-issues/)', () => {
@@ -2581,10 +2603,24 @@ describe('맡긴 이슈 배선 (docs/sdlc/delegated-issues/)', () => {
     expect(client.delegations.list).toHaveBeenCalledWith(null)
   })
 
+  it('시작 전에 막힌 맡김이 인박스에 서고, 이슈 열기는 그 이슈 상세를 연다 (home-dispatch FR-7)', async () => {
+    // App.tsx의 `blocked={inboxBlocked}`와 InboxPanel의 `onOpenIssue={openFromReport('issue')}`를 지킨다.
+    renderApp(makeClient({}, {
+      repos: [api],
+      issues: [makeIssue({ id: 'd1', title: '맡긴 이슈', body: '고칠 것' })],
+      inboxBlocked: [{
+        kind: 'delegation-blocked', id: 'blocked:d1', issueId: 'd1', workspaceId: 'w1', repoId: 'r1', title: '맡긴 이슈', reason: '준비 명령 실패', at: 1
+      }]
+    }))
+    await userEvent.click(await screen.findByRole('button', { name: /^인박스/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '이슈 열기' }))
+    expect(await screen.findByRole('textbox', { name: '제목' })).toHaveValue('맡긴 이슈')
+  })
+
   it('인박스를 열기 전에는 모든 workspace의 맡김을 읽지 않는다', async () => {
-    const client = makeClient({}, { repos: [api], firstRun: true, cliReady: true })
+    const client = makeClient({}, { repos: [api], cliReady: true })
     renderApp(client)
-    await screen.findByRole('heading', { name: '오늘 할 일' })
+    await screen.findByRole('textbox', { name: '무엇을 할까요?' })
     expect(client.delegations.list).not.toHaveBeenCalledWith(null)
   })
 
@@ -2709,85 +2745,6 @@ describe('에이전트 현황 배선 (docs/sdlc/agent-status/)', () => {
   })
 })
 
-describe('홈 대화 배선 (docs/sdlc/home-conversation/)', () => {
-  const api = makeRepo('r1', 'api', '/tmp/api')
-  beforeEach(() => { localStorage.clear() })
-  afterEach(() => { localStorage.clear() })
-
-  function homeRun(over: Partial<Run> = {}): Run {
-    return makeRun({ id: 'h-1', workspaceId: HOME_ID, cwd: HOME_CWD, permission: 'read_only', userPrompt: '내가 뭐 하고 있었지', ...over })
-  }
-
-  it('홈 대화는 접힌 채 시작하고, 홈에서 보내는 칸은 그것 하나이며 입력부는 홈 폴더 · 읽기 전용으로 보낸다 (FR-12·13·13a)', async () => {
-    const client = makeClient({}, { repos: [api], firstRun: true, cliReady: true })
-    renderApp(client)
-    await screen.findByRole('heading', { name: '오늘 할 일' })
-    expect(await screen.findByText('모든 workspace를 읽습니다')).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: '홈' })).queryByRole('textbox')).not.toBeInTheDocument()
-    expect(screen.queryByRole('textbox', { name: '지시' })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '대화창 보이기' }))
-    const permission = screen.getByRole('textbox', { name: '권한' })
-    expect(permission).toHaveValue('읽기 전용')
-    expect(permission).toHaveAttribute('readonly')
-    expect(screen.queryByLabelText('작업 디렉토리')).not.toBeInTheDocument()
-    // 홈에는 오른쪽 칸이 서지 않는다
-    expect(screen.queryByRole('tablist', { name: '오른쪽 칸' })).not.toBeInTheDocument()
-
-    await userEvent.type(screen.getByRole('textbox', { name: '지시' }), '내가 뭐 하고 있었지')
-    await userEvent.click(screen.getByRole('button', { name: '실행' }))
-    await waitFor(() => expect(client.runs.start).toHaveBeenCalledWith(
-      expect.objectContaining({ workspaceId: HOME_ID, cwd: HOME_CWD, permission: 'read_only' })
-    ))
-  })
-
-  it('펼침은 이 장비에 남는다', async () => {
-    renderApp(makeClient({}, { repos: [api], firstRun: true, cliReady: true }))
-    await userEvent.click(await screen.findByRole('button', { name: '대화창 보이기' }))
-    cleanup()
-    renderApp(makeClient({}, { repos: [api], firstRun: true, cliReady: true }))
-    expect(await screen.findByRole('button', { name: '대화창 숨기기' })).toBeInTheDocument()
-  })
-
-  it('인박스의 홈 대화는 홈으로 뜨고, 대화 열기는 홈 화면의 도크로 연다 (FR-14)', async () => {
-    const run = homeRun({ needsAnswer: true })
-    renderApp(makeClient({}, { repos: [api], inbox: [run], firstRun: true, cliReady: true }))
-    await screen.findByRole('heading', { name: '오늘 할 일' })
-    await openInbox()
-    const item = (await screen.findByText('내가 뭐 하고 있었지')).closest('li')!
-    expect(within(item).getByText('홈')).toBeInTheDocument()
-    expect(within(item).queryByText('(사라진 workspace)')).not.toBeInTheDocument()
-    await userEvent.click(within(item).getByRole('button', { name: '대화 열기' }))
-    expect(await screen.findByRole('heading', { name: '오늘 할 일' })).toBeInTheDocument()
-    expect(await screen.findByText('내가 뭐 하고 있었지', { selector: '.turn-user' })).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('새 이슈 (첫 줄이 제목)')).not.toBeInTheDocument()
-  })
-
-  it('홈 할 일의 답하기는 홈 도크로 열고 입력칸에 포커스한다', async () => {
-    const run = homeRun({ needsAnswer: true })
-    const todo: HomeTodo = {
-      kind: 'needs-answer', workspaceId: HOME_ID, workspaceName: '홈', repoId: null, repoName: null,
-      conversationId: run.id, runId: run.id, title: run.userPrompt, detail: '어느 쪽부터?', at: 2
-    }
-    renderApp(makeClient({}, { repos: [api], inbox: [run], cliReady: true, homeTodos: [todo] }))
-    await userEvent.click(await screen.findByRole('button', { name: '답하기' }))
-    expect(await screen.findByText('내가 뭐 하고 있었지', { selector: '.turn-user' })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('textbox', { name: '지시' })).toHaveFocus())
-    expect(screen.getByRole('heading', { name: '오늘 할 일' })).toBeInTheDocument()
-  })
-
-  it('인박스의 다시 실행은 홈 대화면 홈 도크의 새 대화 칸에 그 지시를 채운다', async () => {
-    const run = homeRun({ status: 'failed', errorMessage: '시간 초과' })
-    renderApp(makeClient({}, { repos: [api], inbox: [run], firstRun: true, cliReady: true }))
-    await screen.findByRole('heading', { name: '오늘 할 일' })
-    await openInbox()
-    const item = (await screen.findByText('내가 뭐 하고 있었지')).closest('li')!
-    await userEvent.click(within(item).getByRole('button', { name: '다시 실행' }))
-    expect(await screen.findByRole('heading', { name: '오늘 할 일' })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('textbox', { name: '지시' })).toHaveValue('내가 뭐 하고 있었지'))
-  })
-})
-
 describe('오른쪽 칸 배선 (docs/sdlc/right-tabs/)', () => {
   const api = makeRepo('r1', 'api', '/tmp/api')
   const selected = () => screen.queryByRole('tab', { selected: true })?.getAttribute('aria-label') ?? null
@@ -2887,35 +2844,6 @@ describe('오른쪽 칸 배선 (docs/sdlc/right-tabs/)', () => {
     await userEvent.click(await screen.findByText('정리할 이슈', { selector: '.dock-conv-title' }))
     await userEvent.click(await screen.findByRole('button', { name: /할당된 이슈 열기/ }))
     expect(await screen.findByLabelText('제목')).toHaveValue('정리할 이슈')
-  })
-
-  it('홈의 훑기는 메모를 보고 있었어도 이슈 탭에서 훑기를 시작한다 — 보던 이슈가 열려 있어도 (FR-16)', async () => {
-    renderApp(makeClient({}, {
-      repos: [api], firstRun: true, cliReady: true,
-      issues: [makeIssue({ id: 'u1', title: '정리할 이슈', triagedAt: null })],
-      homeTodos: [{ kind: 'untriaged', workspaceId: 'w1', workspaceName: 'ws1', count: 1, titles: ['정리할 이슈'] }]
-    }))
-    await selectWorkspace()
-    await userEvent.click(await screen.findByRole('button', { name: '정리할 이슈' }))
-    await openTab('메모')
-    await userEvent.click(screen.getByRole('button', { name: /^홈/ }))
-    await userEvent.click(await screen.findByRole('button', { name: '훑기' }))
-    expect(selected()).toBe('이슈')
-    expect(await screen.findByText('1건 중 1번째')).toBeInTheDocument()
-  })
-
-  it('홈의 방치 이슈 보기는 이슈 탭의 목록을 연다 (FR-16)', async () => {
-    renderApp(makeClient({}, {
-      repos: [api], firstRun: true, cliReady: true, issues: [makeIssue({ id: 's1', title: '오래된 이슈' })],
-      homeTodos: [{ kind: 'stale', workspaceId: 'w1', workspaceName: 'ws1', count: 1, titles: ['오래된 이슈'] }]
-    }))
-    await selectWorkspace()
-    await userEvent.click(await screen.findByRole('button', { name: '오래된 이슈' }))
-    await openTab('메모')
-    await userEvent.click(screen.getByRole('button', { name: /^홈/ }))
-    await userEvent.click(await screen.findByRole('button', { name: '방치 이슈 보기' }))
-    expect(selected()).toBe('이슈')
-    expect(screen.queryByLabelText('제목')).toBeNull()
   })
 
   it('좁은 창에서 이슈의 대화 시작은 대화를 덮은 칸을 닫는다 (FR-22)', async () => {

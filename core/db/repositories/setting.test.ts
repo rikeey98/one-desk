@@ -215,6 +215,18 @@ describe('SettingRepository — 맡긴 이슈의 모델 (docs/sdlc/delegated-iss
     expect(settings5.delegationModel()?.model).toBe('haiku')
   })
 
+  it('홈 대화의 모델은 정하지 않으면 자동 모델을 따르고, 정하면 그것이다. 서로의 값을 건드리지 않는다 (home-dispatch FR-9)', () => {
+    const free = { agentKind: 'opencode' as const, model: 'inhouse/free', effort: null }
+    const sonnet = { agentKind: 'claude-code' as const, model: 'sonnet', effort: 'low' }
+    expect(settings5.homeModel()).toEqual({ saved: null, effective: null })
+    settings5.setDelegationModel(free)
+    expect(settings5.homeModel()).toEqual({ saved: null, effective: free })
+    expect(settings5.setHomeModel(sonnet)).toEqual({ saved: sonnet, effective: sonnet })
+    expect(settings5.delegationModel()).toEqual(free)
+    expect(() => settings5.setHomeModel({ ...sonnet, model: ' ' })).toThrow('홈 대화에 쓸 모델을 정해야 합니다')
+    expect(settings5.setHomeModel(null)).toEqual({ saved: null, effective: free })
+  })
+
   it('모르는 agent는 받지 않는다', () => {
     expect(() => settings5.setDelegationModel({ agentKind: 'gpt' as never, model: 'x', effort: null }))
       .toThrow('알 수 없는 agent입니다')

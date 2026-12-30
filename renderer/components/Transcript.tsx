@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Markdown } from './Markdown'
 import { CopyButton } from './CopyButton'
 import { TimelineBlocks, ToolName } from './TimelineBlocks'
@@ -155,7 +155,20 @@ function isRetryable(run: Run): boolean {
     || (run.status === 'canceled' && run.startedAt !== null)
 }
 
+/**
+ * 턴에 끼우는 것 — 홈 대화의 제안 줄이다 (`docs/sdlc/home-dispatch/dispatch-spec.md` FR-5·16). 대화록은 그것이 무엇인지 모른다.
+ */
+export interface TranscriptExtras {
+  /** 그 턴의 답 아래에 선다 */
+  below: (run: Run) => ReactNode
+  /** 이 답은 그리지 않는다 — 아래에 선 것이 답을 대신한다 */
+  hidesAnswer: (run: Run, answer: string) => boolean
+  /** 아래에 선 것이 바뀌면 달라지는 값 — 바닥 따라가기가 본다(FR-42) */
+  version: string
+}
+
 interface TurnProps {
+  extras: TranscriptExtras | null
   run: Run
   /** 바로 앞 턴. 첫 턴이면 null — 공지(FR-10)를 여기서 가른다 */
   prev: Run | null
@@ -189,7 +202,7 @@ interface BodyProps extends Omit<TurnProps, 'prev' | 'onResend'> {
  * (FR-1). 이벤트 배열 참조와 run의 네 칸이 같으면 다시 계산하지 않는다(NFR-3).
  */
 function TurnBody({ run, events, logError, open, onToggleOpen, openKeys, onToggleKey,
-  last, hasSession, reserved, resending, onCancel, onResend, onAnswer }: BodyProps & {
+  last, hasSession, reserved, resending, onCancel, onResend, onAnswer, extras }: BodyProps & {
   events: readonly RunEvent[]
   logError: string | null
 }) {
@@ -202,7 +215,9 @@ function TurnBody({ run, events, logError, open, onToggleOpen, openKeys, onToggl
     [status, resultText, errorMessage, cwd, startedAt, events]
   )
   // 펼친 턴의 진행 중 텍스트는 블록 안에 제자리로 있다 (FR-13) — 답 칸은 끝났을 때만.
-  const shownAnswer = answer && (!open || answer.final) ? answer : null
+  const shownAnswer = answer && (!open || answer.final) && !extras?.hidesAnswer(run, answer.text) ? answer : null
+  // 홈에서는 잘 끝난 턴의 끝줄을 가리킬 때만 보인다. 답변 필요와 실패는 끝줄에 다음 할 일(답하기 · 다시 보내기)이 있어 늘 보인다
+  const quietFoot = extras !== null && run.status === 'succeeded' && !run.needsAnswer
   const title = usageTitle(run.usage)
 
   return (
@@ -238,7 +253,8 @@ function TurnBody({ run, events, logError, open, onToggleOpen, openKeys, onToggl
         </div>
       )}
       {run.errorMessage && <div role="alert" className="form-error">{run.errorMessage}</div>}
-      <div className="turn-foot">
+      {extras?.below(run)}
+      <div className={quietFoot ? 'turn-foot turn-foot-quiet' : 'turn-foot'}>
         <span className={`status status-${run.status}`}>{RUN_STATUS_LABELS[run.status]}</span>
         {/* succeeded로 끝나도 agent가 질문하고 멈춘 것일 수 있다. */}
         {run.needsAnswer && <span className="needs-answer">답변 필요</span>}
@@ -340,7 +356,7 @@ function Turn({ run, prev, onResend, ...rest }: TurnProps) {
 }
 
 export function Transcript({
-  conversation, onCancel, onResend, onAnswer
+  conversation, onCancel, onResend, onAnswer, extras
 }: {
   conversation: Conversation
   onCancel: (runId: string) => void
@@ -354,6 +370,8 @@ export function Transcript({
    * 버튼을 그리지 않는다 — 누를 수 있는데 아무 일도 없는 버튼을 두지 않는다.
    */
   onAnswer?: () => void
+  /** **필수다** — 선택이면 홈의 한 줄을 지워도 조용히 컴파일되고 제안 줄이 영영 서지 않는다. workspace의 대화는 null이다 */
+  extras: TranscriptExtras | null
 }) {
   const { runs } = conversation
   // 예약(뿌리가 아닌 pending)은 대화록에 그리지 않는다 — 입력칸 위 칩의 몫이다(spec FR-30).
@@ -371,7 +389,8 @@ export function Transcript({
   const activeEvents = useRunEventSnapshot(conversation.active?.id ?? null)
   const version = [
     ...shown.map((r) => `${r.id}:${r.status}:${r.resultText?.length ?? 0}:${r.errorMessage?.length ?? 0}`),
-    `${activeEvents.length}:${activeEvents[activeEvents.length - 1]?.seq ?? -1}`
+    `${activeEvents.length}:${activeEvents[activeEvents.length - 1]?.seq ?? -1}`,
+    extras?.version ?? ''
   ].join('|')
   const scroller = useRef<HTMLDivElement>(null)
   const { atBottom, jump } = useFollowBottom(scroller, version)
@@ -392,6 +411,7 @@ export function Transcript({
             onCancel={onCancel}
             onResend={onResend}
             onAnswer={onAnswer}
+            extras={extras}
           />
         ))}
       </div>

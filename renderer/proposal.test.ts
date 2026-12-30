@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { bannerOf } from './proposal'
 import { groupConversations } from './conversation'
+import { makeTask } from './home/taskRows.testkit'
 import type { IssueProposal, Run } from '@shared/models'
 
 function run(over: Partial<Run> = {}): Run {
@@ -28,6 +29,10 @@ const conv = (over: Partial<Run> = {}) => groupConversations([run(over)])[0]!
 describe('bannerOf (agent-proposals spec FR-21·22)', () => {
   it('이 대화의 기다리는 제안이 있으면 새 이슈 갈래다', () => {
     expect(bannerOf([proposal()], conv())).toEqual({ mode: 'new', proposal: proposal() })
+  })
+
+  it('할 일 제안은 이 배너의 것이 아니다 (home-dispatch FR-14)', () => {
+    expect(bannerOf([makeTask({ id: 't1', rootRunId: 'c1' })], conv())).toBeNull()
   })
 
   it('새 대화 칸에는 없다', () => {

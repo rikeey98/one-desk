@@ -19,7 +19,7 @@
   풀이다. 테스트 전용 실행 경로를 만들지 않는다. 다른 것은 `StartRunInput.integrationTest`(`{ id, agentPath? }`) 하나이고, IPC 핸들러가 그것을 보면
   내부 인자(`InternalRunOptions`)로 제목 `One Desk 연동 테스트`와 `progress` 콜백을 붙인다. 지시는 고정 문장(`TEST_PROMPT`), 맥락은 없다.
 - **FR-2 무엇으로 도나.** workspace를 골랐으면 그 workspace의 **저장된** 기본값(모델·effort·권한)과 고른 repo, `홈 대화`면 홈
-  workspace의 읽기 전용·홈 폴더다. 저장하지 않은 편집이 있으면 "저장된 설정으로 실행합니다"를 말한다. agent와 FR-9의 칸은 탭에서 고친다.
+  workspace의 읽기 전용·홈 폴더다(그 턴에는 할 일 제안 안내와 repo 목록을 싣지 않는다 — home-dispatch plan §0의 2). 저장하지 않은 편집이 있으면 "저장된 설정으로 실행합니다"를 말한다. agent와 FR-9의 칸은 탭에서 고친다.
 - **FR-3 단계.** `새 대화 생성 → 실행 파일 확인(preflight) → 실행 순서 대기(queue) → MCP 및 실행 환경 준비(prepare) → 세션 연결(session)
   → 모델 및 옵션 설정(model, OpenCode만) → 메시지 전송(send) → 응답 수신 및 처리(response)`. 단계 알림은 그 일이 **시작될 때** 실제
   코드가 지나는 자리에서 낸다(`execution.launch`·`manager`·두 세션). 턴이 실패로 끝나면 마지막으로 닿은 단계가 실패한 단계다.

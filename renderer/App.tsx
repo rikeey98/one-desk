@@ -24,14 +24,9 @@ import { useClient } from './client/ClientProvider'
 import { chipKey, type ContextChip } from './context'
 import { conversationIdOf, groupConversations, type IssueConversations } from './conversation'
 import { confirmSeen } from './conversationSeen'
-import type { Repo, Run } from '@shared/models'
+import type { Run } from '@shared/models'
 import type { PendingIssue } from './cwdRule'
 import { useHomeWorkspace } from './hooks/useHomeWorkspace'
-import { readHomeDockOpen, writeHomeDockOpen } from './homeDock'
-
-/** 홈 도크에 내리는 빈 목록 — 렌더마다 새 배열이면 도크의 메모와 입력부의 effect가 매번 다시 돈다 */
-const NO_REPOS: Repo[] = []
-const NO_CHIPS: ContextChip[] = []
 import { ReportPanel, initialReportQuery, type ReportQuery } from './components/ReportPanel'
 import { SchedulePanel } from './components/SchedulePanel'
 import { CloseConfirm } from './components/code/CloseConfirm'
@@ -41,12 +36,13 @@ import { useSidebarCollapse } from './hooks/useSidebarCollapse'
 import { useRightBar } from './hooks/useRightBar'
 import { isItemTab, type ItemTab } from './rightBar'
 import { isEditableTarget, matchShortcut, withShortcut } from './shortcut'
-import { HomePanel } from './components/home/HomePanel'
-import { useHome, useHomeCount } from './hooks/useHome'
+import { HomeScreen, type HomeRequest } from './components/home/HomeScreen'
+import { HomeSetup } from './components/home/HomeSetup'
+import { useHomeSetup } from './hooks/useHomeSetup'
 import { useCliReadiness } from './hooks/useCliReadiness'
-import { useNow } from './hooks/useNow'
-import { cliReadinessOf, setupStateOf } from './home/setup'
-import { resendInput } from './resend'
+import { cliReadinessOf, needsSetup } from './home/setup'
+import { useDraftStore } from './store/DraftContext'
+import { draftKeyOf } from './store/drafts'
 import { ShortcutHelp } from './components/ShortcutHelp'
 
 /** 탭마다 열린 항목 (docs/sdlc/right-tabs/ FR-8) — 이슈를 연 채 메모 탭에 다녀와도 그 이슈가 열려 있다. 기억은 앱이 떠 있는 동안이다 */
@@ -87,12 +83,12 @@ export default function App() {
   const [activityOpen, setActivityOpen] = useState(false)
   // 단축키의 일회성 지시 — 받는 쪽이 치운다 (`focusConversationId`와 같은 모양)
   const [addFocus, setAddFocus] = useState<'issue' | 'memo' | null>(null)
-  // 홈의 일회성 지시들 (docs/sdlc/home/ FR-9·FR-16) — 받는 쪽이 치운다
-  const [focusReply, setFocusReply] = useState(false)
-  const [triageStart, setTriageStart] = useState(false)
+  // 준비 단계의 일회성 지시 (docs/sdlc/home/ FR-16) — 받는 쪽이 치운다
   const [wsAddFocus, setWsAddFocus] = useState(false)
   const [repoFormOpen, setRepoFormOpen] = useState(false)
-  const [homeActionError, setHomeActionError] = useState<string | null>(null)
+  // 홈에 주는 일회성 지시 (docs/sdlc/home-dispatch/) — 도크의 `focusConversationId`와 나누지 않는다: 홈이 준비 화면인 동안 남은
+  // 지시가 workspace 도크로 샌다
+  const [homeRequest, setHomeRequest] = useState<HomeRequest | null>(null)
   const { runs, error: runsError } = useRuns(workspaceId)
   // RepoStrip과 RunPanel(Dock 아래)이 각자 useRepos를 부르면 서로의 상태를 모른다 —
   // repo를 등록해도 RunPanel의 작업 디렉토리 select가 영원히 비는 실제 결함이었다.
@@ -104,7 +100,7 @@ export default function App() {
   // 상한 변경 실패도 큐 오류와 같은 자리에 뜬다. 방금 누른 것이 더 급하므로 앞에 온다.
   const [limitError, setLimitError] = useState<string | null>(null)
   // 목록은 인박스가 열려 있을 때만 다시 읽는다 — 배지는 push된 건수로 세운다.
-  const { items: inboxItems, digests: inboxDigests, counts: inboxCounts, error: inboxError } = useInbox(view === 'inbox')
+  const { items: inboxItems, blocked: inboxBlocked, digests: inboxDigests, counts: inboxCounts, error: inboxError } = useInbox(view === 'inbox')
   const summary = useSummarySettings(view === 'inbox')
   const mcpStatus = useMcpStatus()
   const planUsage = usePlanUsage()
@@ -128,45 +124,37 @@ export default function App() {
   // (에이전트 현황 패널과 같은 대상). 설정 화면에 있는 동안은 묻지 않고, 나오면 다시 묻는다 — 앱 탭의 CLI 기본 경로는 바뀜
   // 알림이 없다.
   const sidebarAgents = useAgentAvailability(workspaceId ?? workspaces[0]?.id ?? null, view !== 'settings')
-  // 홈 (docs/sdlc/home/ FR-17) — 요약은 홈이 보일 때만, 배지는 늘. CLI 판정은 준비 단계가 끝나기 전·홈이 보일 때만 묻는다(FR-15)
-  const { summary: homeSummary, error: homeError } = useHome(view === 'home')
-  const homeCount = useHomeCount()
+  // 준비 화면은 앞의 셋(워크스페이스 · 폴더 · CLI)이 끝나기 전에만 선다 (docs/sdlc/home-dispatch/ FR-9a)
+  const { setup: homeSetup, error: homeSetupError } = useHomeSetup(view === 'home')
   const firstWorkspaceId = workspaces[0]?.id ?? null
+  // 홈 대화의 숨은 workspace와 그 폴더 (docs/sdlc/home-conversation/) — 한 번 읽는다
+  const { place: homePlace, error: homePlaceError } = useHomeWorkspace()
+  const homeId = homePlace?.workspace.id ?? null
+  // 홈의 대화가 도는 조건(앱 기본 경로 · Windows)으로 묻는다 — 첫 workspace로 물으면 그 예외 경로나 WSL이 홈을 막거나 연다.
   const [cliWanted, setCliWanted] = useState(false)
-  const cli = useCliReadiness(firstWorkspaceId, cliWanted)
+  const cli = useCliReadiness(homeId, cliWanted)
   const cliState = cliReadinessOf(cli.statuses, cli.probes)
-  const homeSetup = homeSummary ? setupStateOf(homeSummary.setup, cliState) : null
   // ①·②가 끝난 뒤에만 묻는다 — workspace를 만든 직후 홈에서 probe가 뜨면, 그 사이 workspace 화면으로 들어가 돌린 run의 가짜 CLI
   // 캡처 파일(`ONE_DESK_*_CAPTURE`)을 늦게 끝난 probe가 덮어 e2e 셋이 깨졌다(plan 위험 2 실측). repo까지 등록해야 ③이다.
-  const setupReachedCli = (homeSummary?.setup.workspace ?? false) && (homeSummary?.setup.repo ?? false)
+  const setupReachedCli = (homeSetup?.workspace ?? false) && (homeSetup?.repo ?? false)
   useEffect(() => {
     setCliWanted(view === 'home' && setupReachedCli && cliState !== 'ready')
   }, [view, setupReachedCli, cliState])
-  const homeNow = useNow(view === 'home')
-  // 홈 대화 (docs/sdlc/home-conversation/) — 숨은 workspace와 그 폴더는 한 번 읽는다. 도크는 홈과 리포트 두 화면에 서고(FR-12·FR-15),
-  // 대화 목록은 그 둘이 보일 때만 읽는다. 펼침은 App이 쥐어 두 화면이 나눈다 — 처음에는 접혀 있다(FR-13a).
-  const { place: homePlace, error: homePlaceError } = useHomeWorkspace()
-  const homeId = homePlace?.workspace.id ?? null
-  const homeDockShown = view === 'home' || view === 'report'
-  const { runs: homeRuns, error: homeRunsError } = useRuns(homeDockShown ? homeId : null)
-  const homeWorkspaces = useMemo(() => (homePlace ? [homePlace.workspace] : []), [homePlace])
-  const [homeDockOpen, setHomeDockOpen] = useState(readHomeDockOpen)
-  // 홈 도크의 새 대화 칸에 채울 지시 — 리포트의 다듬기·인박스의 다시 실행이 세운다. workspace 도크의 `draftPrompt`와 따로 둔다:
-  // 하나를 나누면 보내지 않고 workspace 화면으로 간 순간 리포트 초안이 그 workspace의 새 대화 칸에 들어간다.
-  const [homeDraftPrompt, setHomeDraftPrompt] = useState('')
+  const drafts = useDraftStore()
 
-  function changeHomeDockOpen(open: boolean) {
-    setHomeDockOpen(open)
-    writeHomeDockOpen(open)
-  }
-
-  /** 홈 대화를 연다 — 사이드바에 홈 workspace가 없으므로 workspace 화면이 아니라 홈 화면의 도크로 간다 (FR-14) */
-  function openHomeConversation(conversationId: string) {
+  /** 홈으로 간다. 지시가 없으면 늘 빈 첫 화면이다 (FR-4) */
+  function goHome(request: HomeRequest = { kind: 'new' }) {
+    setHomeRequest(request)
     setView('home')
-    setHomeDraftPrompt('')
-    changeHomeDockOpen(true)
-    setFocusConversationId(conversationId)
   }
+
+  /** 홈의 새 대화 칸에 글을 덧붙이고 그리로 간다. 보내지 않는다 — 쓰던 글은 앞에 남는다 (FR-8) */
+  function draftAtHome(text: string) {
+    if (homeId === null) return
+    drafts.append(draftKeyOf(null, homeId), text)
+    goHome()
+  }
+
   // 인박스 행동(확인함/보관/이슈 연동) 실패도 조용히 삼키지 않는다 — inboxError와
   // 같은 자리에 뜨되, 방금 누른 행동의 오류가 더 급하므로 앞에 온다.
   const [inboxActionError, setInboxActionError] = useState<string | null>(null)
@@ -268,13 +256,6 @@ export default function App() {
     showItem('issue', id)
   }
 
-  /** 홈에서 이슈 목록으로 — 보던 이슈가 열려 있으면 목록이 그 뒤에 가려지므로 닫는다 */
-  function showIssueList(targetWorkspaceId: string) {
-    selectWorkspace(targetWorkspaceId)
-    setOpenItems((prev) => ({ ...prev, issue: null }))
-    rightBar.show('issue')
-  }
-
   /** 패널마다 — 지금 보이는 탭인가와, 탭에 세울 개수를 받는 자리 */
   const panelTab = (tab: ItemTab) => ({
     active: rightBar.open && rightBar.tab === tab,
@@ -298,8 +279,10 @@ export default function App() {
       switch (action) {
         case 'help': setHelpOpen((v) => !v); break
         case 'inbox': setView('inbox'); break
-        case 'home': setView('home'); break
+        case 'home': goHome(); break
         case 'new-conversation':
+          // 홈의 목록에도 `새 대화`가 있다 — 홈에서는 홈의 새 대화다
+          if (view === 'home') { goHome(); break }
           setView('workspace'); setFocusConversationId(null); setFocusNew(true); break
         case 'new-issue':
         case 'new-memo':
@@ -371,16 +354,6 @@ export default function App() {
     })
   }
 
-  /** 인박스 항목을 그 run의 workspace 화면으로 데려간다. 홈 대화면 홈 화면의 도크다 (home-conversation FR-14) */
-  function goToRun(run: Run) {
-    if (run.workspaceId === homeId) {
-      setView('home')
-      changeHomeDockOpen(true)
-      return
-    }
-    goToWorkspace(run.workspaceId)
-  }
-
   /**
    * 인박스 항목을 그 대화로 데려간다.
    *
@@ -397,7 +370,11 @@ export default function App() {
    * 없으니 새어 들어갈 것도 없다 — RunPanel의 가드와 함께 두 겹의 방어가 된다.
    */
   function openConversation(run: Run) {
-    goToRun(run)
+    if (run.workspaceId === homeId) {
+      goHome({ kind: 'open', conversationId: conversationIdOf(run) })
+      return
+    }
+    goToWorkspace(run.workspaceId)
     setDraftPrompt('')
     setDraftCwd(null)
     setFocusConversationId(conversationIdOf(run))
@@ -417,51 +394,13 @@ export default function App() {
   /** 인박스의 "대화 열기"와 같은 길이다 — run 대신 (workspace, 대화 id)를 받는다 */
   function openReportConversation(targetWorkspaceId: string, conversationId: string) {
     if (targetWorkspaceId === homeId) {
-      openHomeConversation(conversationId)
+      goHome({ kind: 'open', conversationId })
       return
     }
     selectWorkspace(targetWorkspaceId)
     setDraftPrompt('')
     setDraftCwd(null)
     setFocusConversationId(conversationId)
-  }
-
-  // ---- 홈의 줄 행동 (docs/sdlc/home/ FR-8·FR-9·FR-11·FR-16). 전부 기존 길을 탄다 — 홈은 읽기다.
-
-  /** 답하기 — 그 대화를 열고 입력칸에 포커스(대화록의 답하기와 같은 칸). `focusReply`는 `focusConversationId`와 함께 Dock이 치운다 */
-  function replyFromHome(targetWorkspaceId: string, conversationId: string) {
-    openReportConversation(targetWorkspaceId, conversationId)
-    setFocusReply(true)
-  }
-
-  /** 다시 보내기 — 대화록의 `다시 보내기`와 같은 입력(`resendInput`)으로 같은 대화에 새 턴을 잇고 그 대화를 연다 */
-  async function resendFromHome(targetWorkspaceId: string, runId: string) {
-    setHomeActionError(null)
-    try {
-      const run = (await client.runs.list(targetWorkspaceId)).find((r) => r.id === runId)
-      if (!run) throw new Error('그 턴을 찾을 수 없습니다 — 홈을 다시 읽습니다')
-      const conversationId = conversationIdOf(run)
-      await client.runs.resume(resendInput(conversationId, run))
-      openReportConversation(targetWorkspaceId, conversationId)
-    } catch (err) {
-      setHomeActionError(err instanceof Error ? err.message : String(err))
-    }
-  }
-
-  /** 멈추기 — 그 대화의 running 턴. 도크의 세 멈추기와 같은 길(`runs.cancel`) */
-  async function stopFromHome(runId: string) {
-    setHomeActionError(null)
-    try {
-      await client.runs.cancel(runId)
-    } catch (err) {
-      setHomeActionError(err instanceof Error ? err.message : String(err))
-    }
-  }
-
-  /** 훑기 — 그 workspace 화면, 이슈 패널이 훑기를 시작한 상태로(`startTriage`는 IssuePanel이 치운다) */
-  function triageFromHome(targetWorkspaceId: string) {
-    showIssueList(targetWorkspaceId)
-    setTriageStart(true)
   }
 
   /** 준비 단계 ① — 사이드바의 workspace 입력칸. 접혀 있으면 펼친다(접힌 줄에는 폼이 없다) */
@@ -477,32 +416,12 @@ export default function App() {
     setRepoFormOpen(true)
   }
 
-  /** 준비 단계 ④ — 그 workspace 화면의 새 대화 칸(Ctrl+N과 같다) */
-  function startFirstFromHome() {
-    const id = workspaceId ?? firstWorkspaceId
-    if (!id) return
-    selectWorkspace(id)
-    setFocusConversationId(null)
-    setFocusNew(true)
-  }
-
-  /**
-   * `agent에게 다듬기` (period-report FR-24, home-conversation FR-15a) — 리포트 화면 바닥의 홈 도크 새 대화 칸에 초안(지시 + 리포트의
-   * 마크다운)을 채운다. 펼치는 것은 도크가 `focusNew`를 받으며 한다. **보내지 않는다** — 사람이 읽고 고쳐 보낸다. 화면은 리포트에 남는다.
-   */
-  function polishReport(draft: string) {
-    setHomeDraftPrompt(draft)
-    setFocusConversationId(null)
-    setFocusNew(true)
-  }
-
   function restart(run: Run) {
-    goToRun(run)
     if (run.workspaceId === homeId) {
-      setHomeDraftPrompt(run.userPrompt)
-      setFocusConversationId(null)
+      draftAtHome(run.userPrompt)
       return
     }
+    goToWorkspace(run.workspaceId)
     setDraftPrompt(run.userPrompt)
     // 원본이 돌던 디렉토리까지 함께 옮긴다. 이것이 빠지면 RunPanel이 첫 repo로
     // 실행해 엉뚱한 저장소가 편집된다 (권한 기본값이 edit이다).
@@ -602,8 +521,7 @@ export default function App() {
           selectedId={workspaceId}
           onSelect={selectWorkspace}
           view={view}
-          onSelectHome={() => setView('home')}
-          homeCount={homeCount}
+          onSelectHome={() => goHome()}
           focusWorkspaceAdd={wsAddFocus}
           onFocusWorkspaceAddConsumed={() => setWsAddFocus(false)}
           onSelectInbox={() => setView('inbox')}
@@ -642,30 +560,37 @@ export default function App() {
         />
         <main className="main">
           {view === 'home' && (
-            <HomePanel
-              summary={homeSummary}
-              error={homeActionError ?? homeError ?? homePlaceError}
-              setup={homeSetup}
-              cli={{ statuses: cli.statuses, probes: cli.probes, probing: cli.probing }}
-              now={homeNow}
-              platform={typeof navigator === 'undefined' ? '' : navigator.platform}
-              actions={{
-                onOpenConversation: openReportConversation,
-                onReply: replyFromHome,
-                onResend: (targetWorkspaceId, runId) => { void resendFromHome(targetWorkspaceId, runId) },
-                onStop: (runId) => { void stopFromHome(runId) },
-                onTriage: triageFromHome,
-                onOpenIssues: showIssueList,
-                // 맡긴 이슈의 확인하기 · 이슈 열기 — 리포트의 이슈 줄과 같은 길이다 (delegated-issues FR-41)
-                onOpenIssue: openFromReport('issue'),
-                onOpenWorkspace: selectWorkspace,
-                onFocusWorkspaceAdd: focusWorkspaceAddFromHome,
-                onOpenRepoForm: openRepoFormFromHome,
-                onRefreshCli: cli.refresh,
-                onOpenSettings: openSettings,
-                onStartFirstConversation: startFirstFromHome
-              }}
-            />
+            <>
+              {(homePlaceError ?? homeSetupError) && <div role="alert" className="form-error">{homePlaceError ?? homeSetupError}</div>}
+              {homeSetup && homePlace && (needsSetup(homeSetup, cliState)
+                ? (
+                  <HomeSetup
+                    setup={homeSetup}
+                    cli={cliState}
+                    workspaces={workspaces}
+                    statuses={cli.statuses}
+                    probes={cli.probes}
+                    probing={cli.probing}
+                    onFocusWorkspaceAdd={focusWorkspaceAddFromHome}
+                    onOpenRepoForm={openRepoFormFromHome}
+                    onRefreshCli={cli.refresh}
+                    onOpenSettings={openSettings}
+                  />
+                )
+                : (
+                  <HomeScreen
+                    place={homePlace}
+                    request={homeRequest}
+                    onRequestConsumed={() => setHomeRequest(null)}
+                    listSlot={listSlot}
+                    // 인박스 배지와 같은 수다 (FR-3)
+                    reviewCount={inboxCounts.total}
+                    onOpenInbox={() => setView('inbox')}
+                    onOpenIssue={openFromReport('issue')}
+                    onOpenSettings={openSettings}
+                  />
+                ))}
+            </>
           )}
           {view === 'settings' && (
             <SettingsPanel
@@ -698,38 +623,9 @@ export default function App() {
               onOpenIssue={openFromReport('issue')}
               onOpenConversation={openReportConversation}
               onOpenMemo={openFromReport('memo')}
-              onPolish={polishReport}
-              // 초안을 채울 홈 도크가 아직 없으면 잠긴다 (home-conversation FR-15a)
+              onPolish={draftAtHome}
+              // 초안을 채울 홈을 못 열면 잠긴다
               canPolish={homePlace !== null}
-            />
-          )}
-          {/* 홈 대화의 도크 (FR-12) — 홈과 리포트 두 화면의 바닥이다(FR-15, 2026-11-03). JSX 자리가 하나라 두 화면을 오가도 같은
-              인스턴스로 남는다. 오른쪽 칸은 이 두 화면에 없다. */}
-          {homeDockShown && homePlace && (
-            <Dock
-              variant={{ kind: 'home', cwd: homePlace.cwd, open: homeDockOpen, onOpenChange: changeHomeDockOpen }}
-              runs={homeRuns}
-              error={homeRunsError}
-              workspaceId={homePlace.workspace.id}
-              workspaces={homeWorkspaces}
-              repos={NO_REPOS}
-              reposError={null}
-              queue={queue}
-              queueError={limitError ?? queueError}
-              onChangeLimit={changeLimit}
-              chips={NO_CHIPS}
-              onRemoveChip={() => {}}
-              // 리포트의 다듬기와 인박스의 "다시 실행"(홈 대화)이 채운다 — workspace 도크의 초안과 따로다
-              draftPrompt={homeDraftPrompt}
-              draftCwd={null}
-              selectedRepoId={null}
-              onClearRepoFilter={() => {}}
-              focusConversationId={focusConversationId}
-              onFocusConsumed={() => { setFocusConversationId(null); setFocusNew(false); setFocusReply(false) }}
-              focusReply={focusReply}
-              // 다듬기가 새 대화 칸으로 옮긴다
-              focusNew={focusNew}
-              onRunStarted={() => setHomeDraftPrompt('')}
             />
           )}
           {view === 'schedules' && (
@@ -743,6 +639,8 @@ export default function App() {
           {view === 'inbox' && (
             <InboxPanel
               items={inboxItems}
+              blocked={inboxBlocked}
+              onOpenIssue={openFromReport('issue')}
               workspaces={workspaces}
               digests={inboxDigests}
               onSummarize={summarizeConversations}
@@ -766,13 +664,10 @@ export default function App() {
           {view === 'workspace' && workspaceId && (
             <CodePaneSlotContext.Provider value={toolSlot}>
               <Dock
-                variant={{
-                  kind: 'workspace',
-                  pane: rightBar.open && !isItemTab(rightBar.tab) ? rightBar.tab : null,
-                  onOpenPane: rightBar.show,
-                  onReveal: rightBar.uncover,
-                  listSlot
-                }}
+                pane={rightBar.open && !isItemTab(rightBar.tab) ? rightBar.tab : null}
+                onOpenPane={rightBar.show}
+                onReveal={rightBar.uncover}
+                listSlot={listSlot}
                 runs={runs}
                 error={runsError}
                 workspaceId={workspaceId}
@@ -792,8 +687,7 @@ export default function App() {
                 focusConversationId={focusConversationId}
                 // 일회성 지시다 — Dock이 열고 나면 치운다. 남아 있으면 설정에 갔다 오는 것만으로
                 // (Dock 재마운트) 그 대화가 되살아난다 (docs/sdlc/conversation-fixes/ spec FR-22).
-                onFocusConsumed={() => { setFocusConversationId(null); setFocusNew(false); setFocusReply(false) }}
-                focusReply={focusReply}
+                onFocusConsumed={() => { setFocusConversationId(null); setFocusNew(false) }}
                 // 담은 맥락은 그 턴에만 적용된다. 다음 실행은 빈 상태에서 시작한다. 할당 예정도 첫 턴에 할당이 됐다.
                 onRunStarted={() => { setChips([]); setDraftPrompt(''); setDraftCwd(null); setDraftIssue(null) }}
                 draftIssue={draftIssue}
@@ -824,8 +718,6 @@ export default function App() {
                   onOpen={(id) => openIn('issue', id)}
                   focusAdd={addFocus === 'issue'}
                   onFocusAddConsumed={() => setAddFocus(null)}
-                  startTriage={triageStart}
-                  onStartTriageConsumed={() => setTriageStart(false)}
                 />
               ),
               memo: (

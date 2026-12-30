@@ -460,7 +460,7 @@
   디렉토리는 그 대화의 것(worktree) 그대로다. 끝나면 띠가 다시 `review`다(FR-4).
 - **FR-40.** **훑기.** `TriageCard`의 단추 줄에 누름 단추 `정리하고 맡기기`(`aria-pressed`). 켠 채 `다음`을 누르면 축을 저장한
   뒤 `delegations.create`를 부른다. 맡길 수 없으면 그 카드에 까닭이 서고 넘어가지 않는다(축은 저장됐다).
-- **FR-41.** **홈.**
+- **FR-41.** (2026-12-30에 걷었다 — 확인 대기와 막힘은 인박스가 보인다, `docs/sdlc/home-dispatch/review-spec.md` FR-1~3.) **홈.**
   - `HomeSummary.delegations`: `{ queued, preparing, running, review, blocked, notes: string[] }`. `notes`는 기다리는 것이 있는데
     돌지 않는 까닭이다 — `자동 모델이 정해지지 않았습니다`, `<workspace>: 자동 꺼내기가 꺼져 있습니다`,
     `<workspace>: 연속 실패로 꺼졌습니다`, `동시 실행 상한이 1이라 자동으로 돌지 않습니다`.

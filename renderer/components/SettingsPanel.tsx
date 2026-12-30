@@ -4,8 +4,8 @@ import { ConfirmButton } from './ConfirmButton'
 import { PERMISSION_LABELS } from '../permission'
 import { AGENT_KINDS, AGENT_LABELS } from '../agents'
 import { RepoTab, type RepoDraft } from './settings/RepoTab'
-import { DelegationModelSection, DelegationPolicySection } from './settings/DelegationSettings'
-import { useDelegationModelSetting, useDelegationPolicySetting } from '../hooks/useDelegationSettings'
+import { DelegationPolicySection, ModelSettingSection } from './settings/DelegationSettings'
+import { useDelegationPolicySetting, useModelSetting } from '../hooks/useDelegationSettings'
 import { AgentStatusList } from './AgentStatusList'
 import { ModelField } from './ModelField'
 import { EFFORT_OPTIONS, effortFieldOf } from '../effort'
@@ -367,7 +367,8 @@ export function SettingsPanel({
   }, [client])
 
   // 맡긴 이슈의 두 절 (docs/sdlc/delegated-issues/ FR-32·33) — 초안은 여기서 쥔다(탭을 옮겨도 남는다, FR-11). 절 컴포넌트는 그리기만 한다.
-  const delegationModel = useDelegationModelSetting()
+  const delegationModel = useModelSetting('delegation')
+  const homeModel = useModelSetting('home')
   const delegationPolicy = useDelegationPolicySetting(workspace?.id ?? null)
 
   async function saveSummaryModel(): Promise<void> {
@@ -1094,17 +1095,21 @@ export function SettingsPanel({
               </>
             )}
 
-            <DelegationModelSection
-              loaded={delegationModel.loaded}
-              hasSaved={delegationModel.saved !== null}
-              draft={delegationModel.draft}
-              dirty={delegationModel.dirty}
-              busy={delegationModel.busy}
-              error={delegationModel.error}
-              probed={probes?.opencode.models}
-              onEdit={delegationModel.edit}
-              onSave={() => void delegationModel.save()}
-            />
+            {([['delegation', delegationModel], ['home', homeModel]] as const).map(([kind, setting]) => (
+              <ModelSettingSection
+                key={kind}
+                kind={kind}
+                loaded={setting.loaded}
+                hasSaved={setting.saved !== null}
+                draft={setting.draft}
+                dirty={setting.dirty}
+                busy={setting.busy}
+                error={setting.error}
+                probed={probes?.opencode.models}
+                onEdit={setting.edit}
+                onSave={() => void setting.save()}
+              />
+            ))}
           </>
         )}
 

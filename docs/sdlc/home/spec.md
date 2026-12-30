@@ -6,6 +6,8 @@
   "**plan 개정 N**"으로 표시).
 - 시안: https://claude.ai/artifact/ST6FQPHU8XPSKXTREZHPVN 셋째 줄 (E1 · E2 · E3)
 
+> **2026-12-30 — `docs/sdlc/home-dispatch/`가 바꿨다.** 홈은 입력칸 하나다. 할 일 목록 · 돌고 있는 것 · 타임라인 · 카드 · 오늘 완료 · 홈 배지를 걷었다. 남은 것은 준비 단계의 앞 셋(FR-14)과 "워크스페이스를 넘는 읽기는 MCP에 없다"(FR-1)뿐이다.
+
 ## 0. intent의 미해결 질문에 대한 답
 
 | 질문 | 답 |

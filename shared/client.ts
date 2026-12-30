@@ -8,8 +8,9 @@ import type {
   GuardedUpdateIssueInput, IssueUpdateResult,
   CreateMemoInput, UpdateMemoInput,
   GuardedUpdateMemoInput, MemoUpdateResult,
-  ListQuery, StartRunInput, IntegrationProgress, QueueSnapshot, BuildReportInput, ReportData, HomeSummary, HomeSummaryInput,
+  ListQuery, StartRunInput, IntegrationProgress, QueueSnapshot, BuildReportInput, ReportData, HomeRunning, HomeSetup,
   UpdateWorkspaceDefaultsInput, UpdateWorkspacePathsInput, AgentStatuses, AgentProbes, AgentModelChoices,
+  InboxBlocked,
   InboxCounts,
   InboxDigest,
   McpStatus, PlanUsage, ResumeRunInput, ItemChange,
@@ -22,6 +23,7 @@ import type {
 } from './models'
 import type { Proposal, AcceptIssueProposal } from './models'
 import type {
+  DispatchTargets, HandInput, HandResult, HomeModelSetting, TaskProposal,
   SummarySettings, DelegationModel, DelegationPolicy, DelegationPolicyInput, DelegationView, EndDelegationInput, EndDelegationResult, WorktreeChanges
 } from './models'
 import type {
@@ -147,13 +149,10 @@ export interface OneDeskClient {
     build(input: BuildReportInput): Promise<ReportData>
   }
   home: {
-    /**
-     * 홈 요약 (`docs/sdlc/home/` FR-1). workspace를 넘어 읽는다 — 리포트와 같은 규칙이다(MCP에는 없다). `dayStart`는
-     * 이 장비의 로컬 자정으로 렌더러가 넘긴다(FR-5).
-     */
-    summary(input: HomeSummaryInput): Promise<HomeSummary>
-    /** 홈 배지 — `summary().todos.length`와 같은 수를 요약 전체 없이 센다(FR-17) */
-    count(input: Pick<HomeSummaryInput, 'now'>): Promise<number>
+    /** 돌고 있는 턴 전부 — 워크스페이스를 넘는다. 에이전트 현황 패널이 읽는다 */
+    running(): Promise<HomeRunning[]>
+    /** 홈이 준비 화면을 세울지 정하는 값 (docs/sdlc/home-dispatch/ FR-9a) */
+    setup(): Promise<HomeSetup>
   }
   /**
    * agent의 제안 (`docs/sdlc/agent-proposals/` FR-20). 받기·거절은 사람이 누른 버튼만 이 길을 탄다 — MCP에는 받는 도구가 없다.
@@ -165,6 +164,10 @@ export interface OneDeskClient {
     accept(id: string, choice: AcceptIssueProposal): Promise<{ issue: Issue; conversation: Run }>
     /** 되돌리는 길이 없다(FR-19) */
     decline(id: string): Promise<Proposal>
+    /** 홈 대화 하나의 할 일 제안 전부(받은 것 · 그만둔 것까지), 만든 순서 (docs/sdlc/home-dispatch/) */
+    tasks(rootRunId: string): Promise<TaskProposal[]>
+    /** 보고 있던 글로 이슈를 만들어 맡긴다. 맡길 수 없으면 아무것도 쓰지 않고 까닭을 던진다 */
+    acceptTask(id: string, input: HandInput): Promise<HandResult>
   }
   /**
    * 정기 실행 (`docs/sdlc/scheduled-runs/` FR-24). workspace를 넘는 목록이고 화면 전용이다 — MCP에는 없다(FR-25). 검증은 core가 한다.
@@ -203,6 +206,12 @@ export interface OneDeskClient {
     policy(workspaceId: string): Promise<DelegationPolicy>
     /** 둘을 전부 받는다 — 부분 갱신 없음 */
     setPolicy(workspaceId: string, input: DelegationPolicyInput): Promise<DelegationPolicy>
+    /** repo를 미리 골라 보낸 할 일 (docs/sdlc/home-dispatch/ FR-20). 까닭은 `proposals.acceptTask`와 같다 */
+    handNew(input: HandInput): Promise<HandResult>
+    /** 맡길 수 있는 곳 전부 */
+    targets(): Promise<DispatchTargets>
+    /** 그 repo에 맡길 수 없는 까닭 — git까지 묻는다. 맡길 수 있으면 null */
+    repoReason(repoId: string): Promise<string | null>
   }
   assets: {
     list(query: ListAssetQuery): Promise<Asset[]>
@@ -277,6 +286,9 @@ export interface OneDeskClient {
     delegationModel(): Promise<DelegationModel | null>
     /** 셋을 한 번에 받는다. 모델이 비면 던진다. null이면 지운다 */
     setDelegationModel(value: DelegationModel | null): Promise<DelegationModel | null>
+    /** 홈 대화의 모델 (docs/sdlc/home-dispatch/ FR-9). null로 저장하면 자동 모델을 따른다 */
+    homeModel(): Promise<HomeModelSetting>
+    setHomeModel(value: DelegationModel | null): Promise<HomeModelSetting>
     /** WSL 안의 claude 경로 (docs/sdlc/wsl-support/ FR-12) — Linux 경로, null이면 WSL의 PATH에서 찾는다 */
     wslClaudePath(): Promise<string | null>
     setWslClaudePath(path: string | null): Promise<string | null>
@@ -326,6 +338,8 @@ export interface OneDeskClient {
     /** 지금 사용자의 손이 필요한 run. 모든 workspace를 가로지른다. */
     inbox(): Promise<Run[]>
     inboxCounts(): Promise<InboxCounts>
+    /** 시작하기 전에 막힌 맡김 — 대화가 없어 `inbox()`에 들지 못한다. 배지는 이것까지 센다 */
+    inboxBlocked(): Promise<InboxBlocked[]>
     /** 인박스 카드의 대화 정리 — 제목·턴 수·AI 요약 (docs/sdlc/inbox-summary/) */
     inboxDigests(rootRunIds: string[]): Promise<InboxDigest[]>
     /** AI 요약을 맡긴다. 끝나기를 기다리지 않는다 — 진행과 결과는 onInboxUpdate 뒤의 inboxDigests에 있다 */

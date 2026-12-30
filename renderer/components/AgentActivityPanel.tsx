@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useClient } from '../client/ClientProvider'
-import { useHome } from '../hooks/useHome'
+import { useRunning } from '../hooks/useRunning'
 import { useCliReadiness } from '../hooks/useCliReadiness'
 import { useNow } from '../hooks/useNow'
 import { useItemChanged } from '../hooks/useItemChanged'
@@ -20,7 +20,7 @@ import type {
  * 에이전트 현황 (`docs/sdlc/agent-status/` FR-3~FR-9) — 사이드바 하단 줄을 누르면 뜨는 패널. 한 화면에 넷이다:
  * 지금 도는 것 · 에이전트 설치(CLI 판정) · 실행 환경(기본값) · 설정 파일.
  *
- * **새 판정을 만들지 않는다.** 도는 것은 홈 요약(`useHome`), 설치는 설정 실행 탭·홈 준비 단계와 같은 `useCliReadiness`와
+ * **새 판정을 만들지 않는다.** 도는 것은 `useRunning`, 설치는 설정 실행 탭·홈 준비 단계와 같은 `useCliReadiness`와
  * `AgentStatusRow`, 실행 환경은 App의 workspace 목록, 설정 파일만 새 통로(`app.configFiles`)다 — 따로 판정하면 패널과 설정
  * 화면이 같은 CLI를 다른 말로 부른다.
  *
@@ -46,9 +46,9 @@ export function AgentActivityPanel({
   const target = workspaces.find((w) => w.id === workspaceId) ?? workspaces[0] ?? null
   const targetId = target?.id ?? null
 
-  const { summary, error: summaryError } = useHome(true)
+  const { running, error: runningError } = useRunning()
   const cli = useCliReadiness(targetId, true)
-  const now = useNow((summary?.running.length ?? 0) > 0)
+  const now = useNow((running?.length ?? 0) > 0)
 
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [files, setFiles] = useState<ConfigFile[] | null>(null)
@@ -130,7 +130,6 @@ export function AgentActivityPanel({
     }
   }
 
-  const running = summary?.running ?? []
   const usage = planUsage ? planUsageView(planUsage, Date.now()) : null
   const groups = files ? groupConfigFiles(files, repos) : []
 
@@ -190,9 +189,9 @@ export function AgentActivityPanel({
               </div>
             )}
           </dl>
-          {summaryError && <div role="alert" className="form-error">{summaryError}</div>}
-          {running.length === 0
-            ? <p className="activity-empty">{summary ? '돌고 있는 대화 없음' : '불러오는 중…'}</p>
+          {runningError && <div role="alert" className="form-error">{runningError}</div>}
+          {running === null || running.length === 0
+            ? <p className="activity-empty">{running ? '돌고 있는 대화 없음' : '불러오는 중…'}</p>
             : (
               <ul className="activity-runs">
                 {running.map((r) => (
@@ -202,7 +201,7 @@ export function AgentActivityPanel({
                       <div className="activity-run-title">{r.title}</div>
                       <div className="activity-run-sub">
                         <span className="path-text">{r.repoName ? `${r.workspaceName} · ${r.repoName}` : r.workspaceName}</span>
-                        {r.currentTool && <span className="home-row-tool">{r.currentTool}</span>}
+                        {r.currentTool && <span className="activity-run-tool">{r.currentTool}</span>}
                         {r.startedAt !== null && <span>{formatDuration(now - r.startedAt)}</span>}
                       </div>
                     </div>

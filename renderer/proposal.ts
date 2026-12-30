@@ -15,7 +15,7 @@ export type IssueBanner =
  */
 export function bannerOf(proposals: Proposal[], conversation: Conversation | null): IssueBanner | null {
   if (!conversation || conversation.issue !== null) return null
-  const proposal = proposals.find((p) =>
+  const proposal = proposals.find((p): p is IssueProposal =>
     p.kind === 'conversation-issue' && p.status === 'pending' && p.rootRunId === conversation.id
   )
   if (!proposal) return null

@@ -13,6 +13,7 @@ export function registerRunHandlers(core: Core, getWindow: GetWindow) {
     return core.execution.start(input, {
       title: 'One Desk 연동 테스트',
       agentPath: test.agentPath ?? null,
+      integrationTest: true,
       progress(runId, stage, detail) {
         // 창을 닫는 중에 진단 알림이 실패해도 대화 자체는 계속 실행한다.
         if (sender.isDestroyed()) return
@@ -30,6 +31,7 @@ export function registerRunHandlers(core: Core, getWindow: GetWindow) {
   ipcMain.handle(CHANNELS.runsSetConcurrencyLimit, (_e, n: number) => core.queue.setLimit(n))
   ipcMain.handle(CHANNELS.runsInbox, () => core.inbox.list())
   ipcMain.handle(CHANNELS.runsInboxCounts, () => core.inbox.counts())
+  ipcMain.handle(CHANNELS.runsInboxBlocked, () => core.inbox.blocked())
   ipcMain.handle(CHANNELS.runsInboxDigests, (_e, rootRunIds: string[]) => core.inbox.digests(rootRunIds))
   ipcMain.handle(CHANNELS.runsSummarize, (_e, rootRunIds: string[]) => core.inbox.summarize(rootRunIds))
   ipcMain.handle(

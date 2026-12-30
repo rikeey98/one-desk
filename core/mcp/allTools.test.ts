@@ -19,7 +19,7 @@ import { prepareInTurn } from './turn.testkit'
 /** 홈 대화의 MCP — 홈을 뺀 모든 workspace를 읽기만 한다 (docs/sdlc/home-conversation/ FR-8~10) */
 
 const ALL_TOOLS = [
-  'get_conversation', 'get_issue', 'get_memo', 'list_conversations', 'list_issues', 'list_memos', 'list_repos', 'list_workspaces'
+  'get_conversation', 'get_issue', 'get_memo', 'list_conversations', 'list_issues', 'list_memos', 'list_repos', 'list_workspaces', 'propose_task'
 ]
 
 interface Fixture {
@@ -33,6 +33,8 @@ interface Fixture {
   issueB: string
   memoB: string
   runs: ReturnType<typeof createRunRepository>
+  issues: ReturnType<typeof createIssueRepository>
+  proposals: ReturnType<typeof createProposalRepository>
 }
 
 let f: Fixture
@@ -51,13 +53,14 @@ beforeEach(() => {
   repos.create({ workspaceId: wsA, name: 'web', path: '/tmp/a2' })
   repos.create({ workspaceId: wsB, name: 'blog', path: '/tmp/b' })
   const dir = mkdtempSync(resolve(tmpdir(), 'one-desk-alltools-'))
+  const proposals = createProposalRepository(db, () => {})
   f = {
-    dir, homeId, wsA, wsB, repoA, runs,
+    dir, homeId, wsA, wsB, repoA, runs, issues, proposals,
     issueA: issues.create({ workspaceId: wsA, title: '회사 이슈', body: '본문 A', repoIds: [repoA] }).id,
     issueB: issues.create({ workspaceId: wsB, title: '개인 이슈', body: '본문 B' }).id,
     memoB: memos.create({ workspaceId: wsB, title: '개인 메모', body: '메모 B' }).id,
     host: createMcpHost({
-      deps: { workspaces, repos, issues, memos, runs, proposals: createProposalRepository(db, () => {}) },
+      deps: { workspaces, repos, issues, memos, runs, proposals },
       configDir: resolve(dir, 'mcp'),
       execPath: process.execPath,
       execEnv: {},
@@ -110,7 +113,7 @@ function finish(id: string, resultText: string) {
 }
 
 describe('범위 (FR-8·FR-9)', () => {
-  it.each(['read_only', 'edit', 'full'] as const)('홈 workspace의 토큰은 %s여도 읽기 도구 여덟뿐이다 — 쓰기도 propose_issue도 없다', async (permission) => {
+  it.each(['read_only', 'edit', 'full'] as const)('홈 workspace의 토큰은 %s여도 읽기 도구 여덟과 propose_task뿐이다 — 쓰기도 propose_issue도 없다', async (permission) => {
     expect(await toolNames(f.homeId, permission)).toEqual(ALL_TOOLS)
   })
 
@@ -127,7 +130,66 @@ describe('범위 (FR-8·FR-9)', () => {
   })
 })
 
+describe('propose_task (docs/sdlc/home-dispatch/ dispatch FR-14·15)', () => {
+  /** 홈 대화의 한 턴 — 제안은 진짜 run에 붙는다 */
+  async function propose(args: Record<string, unknown>, root = turn(f.homeId, '할 일').id, runId = root) {
+    const p = await prepareInTurn(f.host, {
+      runId, rootRunId: root, workspaceId: f.homeId, permission: 'read_only', agentKind: 'claude-code', dialect: null, env: HOST_ENV
+    })
+    const res = await rpc(p.url, p.token, {
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: {
+        name: 'propose_task',
+        arguments: { title: '세션 30분', body: '로그인 유지', candidates: [{ repoId: f.repoA, reason: '세션' }], confident: true, ...args }
+      }
+    })
+    return { root, text: res.json.result.content[0].text as string, isError: res.json.result.isError === true }
+  }
+
+  it('제안만 저장한다 — 부른 턴과 대화에 붙고 이슈는 생기지 않는다', async () => {
+    const root = turn(f.homeId, '할 일').id
+    const next = turn(f.homeId, '둘째 턴', root).id
+    const { text, isError } = await propose({}, root, next)
+    expect(isError).toBe(false)
+    expect(JSON.parse(text).status).toBe('pending')
+    expect(f.proposals.tasksOf(root)).toMatchObject([{ rootRunId: root, runId: next, workspaceId: f.homeId, payload: { title: '세션 30분' } }])
+    expect(f.issues.list({ workspaceId: f.wsA })).toHaveLength(1)
+  })
+
+  it.each([
+    ['없는 repo', () => ({ candidates: [{ repoId: 'nope', reason: '' }] }), 'repo를 찾을 수 없습니다'],
+    ['같은 repo 두 번', () => ({ candidates: [{ repoId: f.repoA, reason: '' }, { repoId: f.repoA, reason: '' }] }), '같은 repo를 두 번'],
+    ['후보 없음', () => ({ candidates: [] }), ''],
+    ['후보 넷', () => ({ candidates: Array.from({ length: 4 }, () => ({ repoId: f.repoA, reason: '' })) }), ''],
+    ['두 줄 제목', () => ({ title: 'a\nb' }), '한 줄'],
+    ['빈 본문', () => ({ body: ' ' }), ''],
+    ['없는 이슈', () => ({ existingIssueId: 'nope' }), '이슈를 찾을 수 없습니다']
+  ])('%s는 거부하고 아무것도 저장하지 않는다', async (_name, args, message) => {
+    const { root, text, isError } = await propose(args())
+    expect(isError).toBe(true)
+    expect(text).toContain(message)
+    expect(f.proposals.tasksOf(root)).toEqual([])
+  })
+
+  it('완료된 이슈는 거부하고, 열린 이슈는 어느 workspace든 받는다', async () => {
+    expect((await propose({ existingIssueId: f.issueB })).isError).toBe(false)
+    f.issues.update({ id: f.issueB, status: 'done' })
+    expect((await propose({ existingIssueId: f.issueB })).text).toContain('완료된 이슈')
+  })
+})
+
 describe('읽기 (FR-9·FR-10)', () => {
+  it('list_conversations는 일한 repo의 이름을 말한다 — 등록한 repo가 아니면 null (home-dispatch FR-12)', async () => {
+    const at = (cwd: string) => f.runs.create({
+      workspaceId: f.wsA, agentKind: 'claude-code', model: null, effort: null, cwd,
+      permission: 'read_only', userPrompt: cwd, assembledPrompt: '', logPath: '/tmp/x', context: []
+    })
+    at('/tmp/a'); at('/tmp/elsewhere')
+    const names = new Map((await rows('list_conversations')).map((c: { firstPrompt: string; repoName: string | null }) => [c.firstPrompt, c.repoName]))
+    expect(names.get('/tmp/a')).toBe('api')
+    expect(names.get('/tmp/elsewhere')).toBeNull()
+  })
+
   it('list_repos의 키는 여덟과 workspaceName뿐이다 — 준비 명령과 worktree 경로는 나가지 않는다 (delegated-issues NFR-2)', async () => {
     const { text } = await call(f.homeId, 'list_repos', { workspaceId: f.wsA })
     expect(Object.keys(JSON.parse(text)[0]).sort()).toEqual(

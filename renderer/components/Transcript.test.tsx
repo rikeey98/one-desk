@@ -100,7 +100,8 @@ function renderRuns(runs: Run[], handlers: Handlers = {}) {
     onCancel: vi.fn(),
     onResend: vi.fn().mockResolvedValue(true),
     onAnswer: vi.fn(),
-    ...handlers
+    ...handlers,
+    extras: handlers.extras ?? null
   }
   const view = render(<Transcript conversation={conv} {...props} />)
   return { ...view, ...props }
@@ -279,7 +280,7 @@ describe('Transcript', () => {
       const pending = groupConversations([
         makeRun({ id: 'a1', status: 'pending', userPrompt: '예약된 말' })
       ])[0]!
-      const props = { onCancel: vi.fn(), onResend: vi.fn(), onAnswer: vi.fn() }
+      const props = { onCancel: vi.fn(), onResend: vi.fn(), onAnswer: vi.fn(), extras: null }
       const { rerender } = render(<Transcript conversation={pending} {...props} />)
       expect(useRunEventsMock).not.toHaveBeenCalled()
 
@@ -299,7 +300,7 @@ describe('Transcript', () => {
       const running = groupConversations([
         makeRun({ id: 'a1', status: 'running', startedAt: 0 })
       ])[0]!
-      const props = { onCancel: vi.fn(), onResend: vi.fn(), onAnswer: vi.fn() }
+      const props = { onCancel: vi.fn(), onResend: vi.fn(), onAnswer: vi.fn(), extras: null }
       const { rerender } = render(<Transcript conversation={running} {...props} />)
       fireEvent.click(screen.getByRole('button', { name: '자세히' }))
       expect(screen.getByText('도구 로그')).toBeInTheDocument()
@@ -316,7 +317,7 @@ describe('Transcript', () => {
   /** 펼친 턴 — 타임라인 블록 (`docs/sdlc/conversation-timeline/` spec FR-13·FR-15~18) */
   describe('펼친 턴의 블록', () => {
     const EDIT = { file_path: '/repo/src/a.ts', old_string: 'a < b', new_string: 'a <= b' }
-    const handlers = () => ({ onCancel: vi.fn(), onResend: vi.fn(), onAnswer: vi.fn() })
+    const handlers = () => ({ onCancel: vi.fn(), onResend: vi.fn(), onAnswer: vi.fn(), extras: null })
 
     async function expand() {
       await userEvent.click(screen.getByRole('button', { name: '자세히' }))
@@ -920,7 +921,7 @@ describe('Transcript', () => {
         makeRun({ id: 'a2', rootRunId: 'a1', createdAt: 20, status, startedAt: status === 'running' ? 5 : null, userPrompt: '예약된 말' }),
         makeRun({ id: 'a1', rootRunId: 'a1', createdAt: 10, status: 'succeeded', resultText: '첫 답' })
       ])[0]!
-      const props = { onCancel: vi.fn(), onResend: vi.fn(), onAnswer: vi.fn() }
+      const props = { onCancel: vi.fn(), onResend: vi.fn(), onAnswer: vi.fn(), extras: null }
       const { rerender } = render(<Transcript conversation={runs('pending')} {...props} />)
       expect(screen.queryByText('예약된 말')).toBeNull()
 
@@ -1563,7 +1564,7 @@ describe('Transcript', () => {
 
       it('열어 둔 생각은 턴이 끝나도 닫히지 않는다 — 여닫는 것은 사용자뿐이다', async () => {
         store({ a1: [timed(1_000, think(0, '생각 중'))] })
-        const props = { onCancel: vi.fn(), onResend: vi.fn(), onAnswer: vi.fn() }
+        const props = { onCancel: vi.fn(), onResend: vi.fn(), onAnswer: vi.fn(), extras: null }
         const running = groupConversations([makeRun({ id: 'a1', status: 'running', startedAt: 0 })])[0]!
         const { container, rerender } = render(<Transcript conversation={running} {...props} />)
         await expand()
@@ -1771,5 +1772,35 @@ describe('Transcript', () => {
       await userEvent.click(screen.getByRole('button', { name: '접기' }))
       expect(container.querySelector('.tl-omitted')).toBeNull()
     })
+  })
+})
+
+describe('턴에 끼우는 것 (docs/sdlc/home-dispatch/ dispatch FR-5·16)', () => {
+  const extras = { below: (r: Run) => <p>제안 {r.id}</p>, hidesAnswer: (_: Run, answer: string) => answer === '제안했습니다.', version: '1' }
+
+  it('답 아래, 끝줄 위에 선다. 숨기기로 한 답은 그리지 않고 다른 답은 그린다', () => {
+    const { container } = renderRuns([
+      makeRun({ id: 'b', rootRunId: 'a', parentRunId: 'a', resultText: '배치 repo입니다', createdAt: 5 }), makeRun({ id: 'a', resultText: '제안했습니다.' })
+    ], { extras })
+    expect(screen.queryByText('제안했습니다.')).toBeNull()
+    expect(screen.getByText('배치 repo입니다')).toBeInTheDocument()
+    const second = container.querySelectorAll('.turn')[1]!
+    expect([...second.children].map((c) => c.className || c.textContent)).toEqual(['turn-user', 'turn-answer', '제안 b', 'turn-foot turn-foot-quiet'])
+  })
+
+  it.each<[string, Partial<Run>, boolean]>([
+    ['잘 끝난 턴', {}, true],
+    ['답변 필요', { needsAnswer: true }, false],
+    ['실패', { status: 'failed', errorMessage: '한도' }, false],
+    ['도는 중', { status: 'running', endedAt: null }, false]
+  ])('%s의 끝줄은 가리킬 때만 보이는가 — %#', (_name, over, quiet) => {
+    const { container } = renderRuns([makeRun({ id: 'a', ...over })], { extras })
+    expect(container.querySelector('.turn-foot')!.classList.contains('turn-foot-quiet')).toBe(quiet)
+  })
+
+  it('끼우는 것이 없으면(workspace의 대화) 끝줄이 늘 보인다', () => {
+    const { container } = renderRuns([makeRun({ id: 'a', resultText: '제안했습니다.' })])
+    expect(container.querySelector('.turn-foot-quiet')).toBeNull()
+    expect(screen.getByText('제안했습니다.')).toBeInTheDocument()
   })
 })

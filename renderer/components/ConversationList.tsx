@@ -41,7 +41,7 @@ function sectionName(section: RepoSection): string {
  * 줄 끝 아이콘은 평소 폭 0이고 hover·포커스에만 펼쳐진다(`.ws-actions`와 같은 패턴).
  * 겹쳐 두면 제목 가운데를 누르는 클릭을 아이콘이 가로챈다 — repo 줄에서 실측된 것이다.
  */
-function Row({ conv, label = conv.title, nested = false, showRepo = true, markClosed = false, selected, repos, onPick, onRename, onClose, renaming, onStartRename, onCancelRename }: {
+function Row({ conv, label = conv.title, nested = false, showRepo = true, markClosed = false, proposals, selected, repos, onPick, onRename, onClose, renaming, onStartRename, onCancelRename }: {
   conv: Conversation
   /** 줄에 보이는 이름. 이슈 묶음 안에서는 제목이 전부 이슈 이름이라 다른 것을 보인다 */
   label?: string
@@ -51,6 +51,8 @@ function Row({ conv, label = conv.title, nested = false, showRepo = true, markCl
   showRepo?: boolean
   /** 끝낸 대화라고 적는가 — 찾기 결과에는 끝낸 것과 아닌 것이 섞여 선다 */
   markClosed?: boolean
+  /** 답을 기다리는 할 일 제안의 수 */
+  proposals: number
   selected: boolean
   repos: Repo[]
   onPick: (conv: Conversation) => void
@@ -108,6 +110,7 @@ function Row({ conv, label = conv.title, nested = false, showRepo = true, markCl
           {/* succeeded로 끝나도 agent가 질문하고 멈춘 것일 수 있다. 배지가 없으면
               구분이 안 된다 — 이것만은 글자로 남긴다. */}
           {conv.state.needsAnswer && <span className="needs-answer">답변 필요</span>}
+          {proposals > 0 && <span className="needs-answer">제안 {proposals}</span>}
           {/* 잘린 제목은 호버로 읽는다. */}
           <span className="dock-conv-title" title={label}>{label}</span>
         </span>
@@ -238,7 +241,7 @@ function SectionHeader({ section, collapsed, onToggle }: {
  * 초안 state를 `SettingsPanel`이 쥐는 것과 같은 이유).
  */
 export function ConversationList({
-  open, closed, selectedId, isNew, repos, repoNames, showClosed, renamingId, expandedIssues,
+  open, closed, selectedId, isNew, repos, repoNames, proposalCounts, showClosed, renamingId, expandedIssues,
   sections, collapsedSections, onToggleSection, filterRepo, onClearFilter, query, onQuery, hits,
   onPickNew, onPick, onRename, onClose, onToggleClosed, onStartRename, onCancelRename, onToggleIssue
 }: {
@@ -255,6 +258,11 @@ export function ConversationList({
    * 도크의 한 줄을 빠뜨려도 조용히 컴파일되고 홈 대화 줄에 내부 폴더 이름이 선다.
    */
   repoNames: boolean
+  /**
+   * 대화 id → 답을 기다리는 할 일 제안의 수 (`docs/sdlc/home-dispatch/dispatch-spec.md` FR-19a). workspace의 대화에는 없으므로 null이다.
+   * **필수다** — 선택이면 홈의 한 줄을 빠뜨려도 조용히 컴파일되고 답하지 않은 제안이 어디 있는지 보이지 않는다.
+   */
+  proposalCounts: ReadonlyMap<string, number> | null
   showClosed: boolean
   renamingId: string | null
   /** 펼친 이슈 줄의 이슈 id (FR-28). 기본은 접힘이다 */
@@ -297,6 +305,7 @@ export function ConversationList({
         // 묶음 안에서는 제목이 전부 이슈 이름이다 — 붙인 이름이 없으면 첫 지시로 가른다.
         label={hitLabel ?? (nested && !conv.named ? titleOf(conv.runs[0]!) : conv.title)}
         nested={nested}
+        proposals={proposalCounts?.get(conv.id) ?? 0}
         selected={!isNew && conv.id === selectedId}
         repos={repos}
         onPick={onPick}

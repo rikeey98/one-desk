@@ -1,4 +1,4 @@
-import type { AgentEnv } from '@shared/models'
+import type { AgentEnv, Proposal } from '@shared/models'
 import { sqliteTable, text, integer, real, primaryKey, index, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { sql } from 'drizzle-orm'
 
@@ -242,7 +242,7 @@ export const proposal = sqliteTable('proposal', {
   rootRunId: text('root_run_id').notNull()
     .references(() => run.id, { onDelete: 'cascade' }),
   runId: text('run_id').notNull(),
-  kind: text('kind').$type<'conversation-issue'>().notNull(),
+  kind: text('kind').$type<Proposal['kind']>().notNull(),
   payload: text('payload').notNull(),
   status: text('status').$type<'pending' | 'accepted' | 'declined'>().notNull().default('pending'),
   createdAt: integer('created_at').notNull(),

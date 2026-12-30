@@ -3,7 +3,7 @@ import type { Database } from '../open'
 import { appSetting } from '../schema'
 import {
   DEFAULT_SUMMARY_MODEL, SESSION_IDLE_MAX_MINUTES, SUMMARY_AGENTS,
-  type AgentKind, type AgentPaths, type DelegationModel, type SummaryAgent, type SummarySettings
+  type AgentKind, type AgentPaths, type DelegationModel, type HomeModelSetting, type SummaryAgent, type SummarySettings
 } from '@shared/models'
 
 /** 동시 실행 상한을 담는 키 */
@@ -16,6 +16,9 @@ export const DEFAULT_CONCURRENCY_LIMIT = 3
 export const DELEGATION_AGENT_KEY = 'delegation.agent'
 export const DELEGATION_MODEL_KEY = 'delegation.model'
 export const DELEGATION_EFFORT_KEY = 'delegation.effort'
+interface ModelKeys { agent: string; model: string; effort: string }
+const DELEGATION_KEYS: ModelKeys = { agent: DELEGATION_AGENT_KEY, model: DELEGATION_MODEL_KEY, effort: DELEGATION_EFFORT_KEY }
+const HOME_KEYS: ModelKeys = { agent: 'home.agent', model: 'home.model', effort: 'home.effort' }
 
 const AGENT_KINDS: readonly AgentKind[] = ['claude-code', 'opencode']
 
@@ -92,6 +95,29 @@ export function createSettingRepository(db: Database, homeDir: string) {
     const row = db.select().from(appSetting).where(eq(appSetting.key, key)).get()
     const v = (row?.value ?? '').trim()
     return v === '' ? null : v
+  }
+
+  /** 하나라도 비었거나 망가졌으면 null이다 — 반쯤 읽은 값으로 유료 기본 모델이 도는 일이 없게 */
+  function readModel(keys: ModelKeys): DelegationModel | null {
+    const agentKind = readPath(keys.agent)
+    const model = readPath(keys.model)
+    if (model === null || !AGENT_KINDS.includes(agentKind as AgentKind)) return null
+    return { agentKind: agentKind as AgentKind, model, effort: readPath(keys.effort) }
+  }
+
+  function saveModel(keys: ModelKeys, value: DelegationModel | null, whenEmpty: string): void {
+    if (value !== null) {
+      if (!AGENT_KINDS.includes(value.agentKind)) throw new Error(`알 수 없는 agent입니다: ${String(value.agentKind)}`)
+      if (value.model.trim() === '') throw new Error(whenEmpty)
+    }
+    db.transaction((tx) => {
+      for (const [key, raw] of [
+        [keys.agent, value?.agentKind ?? ''], [keys.model, value?.model ?? ''], [keys.effort, value?.effort ?? '']
+      ] as const) {
+        const v = raw.trim()
+        tx.insert(appSetting).values({ key, value: v }).onConflictDoUpdate({ target: appSetting.key, set: { value: v } }).run()
+      }
+    })
   }
 
   function writeRoots(key: string, roots: string[]): void {
@@ -257,11 +283,21 @@ export function createSettingRepository(db: Database, homeDir: string) {
      * 맡긴 이슈를 돌리는 모델 (delegated-issues FR-32). 정하지 않았으면 null이고 그동안 아무것도 꺼내지 않는다.
      * agent나 모델 가운데 하나라도 비었거나 망가졌으면 null이다 — 반쯤 읽은 값으로 유료 기본 모델이 도는 일이 없게.
      */
-    delegationModel(): DelegationModel | null {
-      const agentKind = readPath(DELEGATION_AGENT_KEY)
-      const model = readPath(DELEGATION_MODEL_KEY)
-      if (model === null || !AGENT_KINDS.includes(agentKind as AgentKind)) return null
-      return { agentKind: agentKind as AgentKind, model, effort: readPath(DELEGATION_EFFORT_KEY) }
+    delegationModel: (): DelegationModel | null => readModel(DELEGATION_KEYS),
+
+    /**
+     * 홈 대화의 모델 (`docs/sdlc/home-dispatch/dispatch-spec.md` FR-9). `saved`는 설정 화면의 칸이고 `effective`가 실제로 도는 것이다 —
+     * 정하지 않았으면 맡긴 이슈의 자동 모델을 따른다. 둘 다 없으면 null이고 CLI의 기본 모델이다(사람이 보고 있는 대화라 괜찮다).
+     */
+    homeModel(): HomeModelSetting {
+      const saved = readModel(HOME_KEYS)
+      return { saved, effective: saved ?? readModel(DELEGATION_KEYS) }
+    },
+
+    /** 셋을 함께 받는다. null이면 지운다 — 자동 모델을 따른다 */
+    setHomeModel(value: DelegationModel | null): HomeModelSetting {
+      saveModel(HOME_KEYS, value, '홈 대화에 쓸 모델을 정해야 합니다')
+      return this.homeModel()
     },
 
     /**
@@ -269,20 +305,7 @@ export function createSettingRepository(db: Database, homeDir: string) {
      * **모델은 비울 수 없다** — "CLI의 기본 모델"로 맡기면 유료 모델이 사람이 보지 않는 동안 돈다.
      */
     setDelegationModel(value: DelegationModel | null): DelegationModel | null {
-      if (value !== null) {
-        if (!AGENT_KINDS.includes(value.agentKind)) throw new Error(`알 수 없는 agent입니다: ${String(value.agentKind)}`)
-        if (value.model.trim() === '') throw new Error('맡긴 이슈에 쓸 모델을 정해야 합니다')
-      }
-      db.transaction((tx) => {
-        for (const [key, raw] of [
-          [DELEGATION_AGENT_KEY, value?.agentKind ?? ''], [DELEGATION_MODEL_KEY, value?.model ?? ''],
-          [DELEGATION_EFFORT_KEY, value?.effort ?? '']
-        ] as const) {
-          const v = raw.trim()
-          tx.insert(appSetting).values({ key, value: v })
-            .onConflictDoUpdate({ target: appSetting.key, set: { value: v } }).run()
-        }
-      })
+      saveModel(DELEGATION_KEYS, value, '맡긴 이슈에 쓸 모델을 정해야 합니다')
       return this.delegationModel()
     }
   }

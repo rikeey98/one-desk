@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { AgentProbe, AgentProbes, AgentStatuses } from '@shared/models'
-import { cliReadinessOf, setupStateOf } from './setup'
+import { cliReadinessOf, needsSetup } from './setup'
 
 const ok = { ok: true, executable: '/bin/claude' }
 const no = { ok: false, reason: '없음' }
@@ -24,10 +24,20 @@ describe('cliReadinessOf (FR-15)', () => {
     expect(cliReadinessOf(statuses, probes)).toBe('ready')
   })
 
-  it('실행 파일은 있는데 로그인이 안 됐거나 모델을 못 얻었으면 none이다', () => {
-    const statuses = { 'claude-code': ok, opencode: no } as AgentStatuses
-    expect(cliReadinessOf(statuses, { 'claude-code': probe({ auth: { state: 'none', hint: 'claude login' } }), opencode: probe() } as AgentProbes)).toBe('none')
-    expect(cliReadinessOf(statuses, { 'claude-code': probe({ model: { state: 'unknown', reason: 'x' } }), opencode: probe() } as AgentProbes)).toBe('none')
+  it('있는 것이 전부 로그인돼 있지 않으면 none이다', () => {
+    const none = probe({ auth: { state: 'none', hint: 'claude login' } })
+    expect(cliReadinessOf({ 'claude-code': ok, opencode: no } as AgentStatuses, { 'claude-code': none, opencode: probe() } as AgentProbes)).toBe('none')
+    expect(cliReadinessOf({ 'claude-code': ok, opencode: ok } as AgentStatuses, { 'claude-code': none, opencode: none } as AgentProbes)).toBe('none')
+  })
+
+  it('확인하지 못한 것은 막힌 것이 아니다 — 인증 조회가 실패했거나 모델 이름을 못 얻었으면 pending이다', () => {
+    const only = { 'claude-code': ok, opencode: no } as AgentStatuses
+    const unsure = probe({ auth: { state: 'unknown', reason: '옛 CLI' } })
+    expect(cliReadinessOf(only, { 'claude-code': unsure, opencode: probe() } as AgentProbes)).toBe('pending')
+    expect(cliReadinessOf(only, { 'claude-code': probe({ model: { state: 'unknown', reason: 'x' } }), opencode: probe() } as AgentProbes)).toBe('pending')
+    expect(cliReadinessOf({ 'claude-code': ok, opencode: ok } as AgentStatuses, {
+      'claude-code': probe({ auth: { state: 'none', hint: '' } }), opencode: unsure
+    } as AgentProbes)).toBe('pending')
   })
 
   it('WSL 안의 claude도 센다', () => {
@@ -37,12 +47,15 @@ describe('cliReadinessOf (FR-15)', () => {
   })
 })
 
-describe('setupStateOf (FR-14)', () => {
-  it('done은 넷 다다', () => {
-    const all = { workspace: true, repo: true, firstRun: true }
-    expect(setupStateOf(all, 'ready')).toEqual({ ...all, cli: 'ready', done: true })
-    expect(setupStateOf(all, 'pending').done).toBe(false)
-    expect(setupStateOf({ ...all, repo: false }, 'ready').done).toBe(false)
-    expect(setupStateOf({ ...all, firstRun: false }, 'ready').done).toBe(false)
-  })
+describe('needsSetup (docs/sdlc/home-dispatch/ dispatch FR-9a)', () => {
+  it.each([
+    [{ workspace: false, repo: false, conversation: false }, 'pending', true],
+    [{ workspace: true, repo: false, conversation: true }, 'ready', true],
+    [{ workspace: true, repo: true, conversation: false }, 'none', true],
+    // 지난 대화가 있으면 CLI가 막혀도 가리지 않는다
+    [{ workspace: true, repo: true, conversation: true }, 'none', false],
+    [{ workspace: true, repo: true, conversation: false }, 'ready', false],
+    // 판정이 오는 중은 막힌 것이 아니다 — 앱을 켤 때마다 준비 화면이 깜박이면 안 된다
+    [{ workspace: true, repo: true, conversation: false }, 'pending', false]
+  ] as const)('%o · %s → %s', (setup, cli, want) => expect(needsSetup(setup, cli)).toBe(want))
 })

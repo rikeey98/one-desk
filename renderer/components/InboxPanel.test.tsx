@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InboxPanel } from './InboxPanel'
-import type { DelegationView, InboxDigest, Repo, Run, SummarySettings, Workspace } from '@shared/models'
+import type { DelegationView, InboxBlocked, InboxDigest, Repo, Run, SummarySettings, Workspace } from '@shared/models'
 import type { OneDeskClient } from '@shared/client'
 import { ClientProvider } from '../client/ClientProvider'
 import { WORKTREE, fakeDelegations, makeDelegation } from './delegation.testkit'
@@ -39,6 +39,8 @@ function run(over: Partial<Run>): Run {
 function renderPanelProps(items: Run[], over: Partial<Parameters<typeof InboxPanel>[0]> = {}) {
   return {
     items,
+    blocked: [] as InboxBlocked[],
+    onOpenIssue: vi.fn(),
     workspaces,
     reposByWorkspace: {} as ReposByWorkspace,
     homeWorkspaceId: null,
@@ -62,6 +64,40 @@ function renderPanel(items: Run[], over: Partial<Parameters<typeof InboxPanel>[0
   render(<InboxPanel {...props} />)
   return props
 }
+
+describe('맡김 (docs/sdlc/home-dispatch/ dispatch FR-7 · review FR-3)', () => {
+  const stuck: InboxBlocked = {
+    kind: 'delegation-blocked', id: 'blocked:i9', issueId: 'i9', workspaceId: 'w1', repoId: null, title: '로그인 고치기',
+    reason: '준비 명령이 실패했습니다 (종료 코드 1)\n긴 출력', at: 9
+  }
+
+  it('시작 전에 막힌 맡김은 제목 · 까닭 첫 줄 · 이슈 열기로 선다 — 대화가 하나도 없어도', async () => {
+    const props = renderPanel([], { blocked: [stuck] })
+    expect(screen.queryByText('처리할 결과가 없습니다')).toBeNull()
+    const card = screen.getByRole('listitem')
+    expect(card).toHaveTextContent('맡김 막힘')
+    expect(card).toHaveTextContent('로그인 고치기')
+    expect(card).toHaveTextContent('준비 명령이 실패했습니다 (종료 코드 1)')
+    expect(card).not.toHaveTextContent('긴 출력')
+    expect(within(card).getAllByRole('button')).toHaveLength(1)
+    await userEvent.click(within(card).getByRole('button', { name: '이슈 열기' }))
+    expect(props.onOpenIssue).toHaveBeenCalledWith('w1', 'i9')
+  })
+
+  it('확인 대기인 대화는 이름이 확인 대기이고 확인함 · 보관이 없다', () => {
+    const delegation = makeDelegation({ phase: 'review', conversationId: 'r1', worktree: WORKTREE })
+    render(
+      <ClientProvider client={{ delegations: fakeDelegations() } as unknown as OneDeskClient}>
+        <InboxPanel {...renderPanelProps([run({})], { delegations: { r1: delegation } })} />
+      </ClientProvider>
+    )
+    const card = screen.getByRole('listitem')
+    expect(within(card).getByText('확인 대기', { selector: '.status' })).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: '확인함' })).toBeNull()
+    expect(within(card).queryByRole('button', { name: '보관' })).toBeNull()
+    expect(within(card).getByRole('button', { name: '확인하고 닫기' })).toBeInTheDocument()
+  })
+})
 
 describe('InboxPanel', () => {
   it('비어 있으면 그렇게 말한다', () => {
@@ -185,6 +221,8 @@ describe('InboxPanel', () => {
     for (const { category, over, expected } of table) {
       const { unmount } = render(
         <InboxPanel
+          blocked={[]}
+          onOpenIssue={vi.fn()}
           items={[run(over)]}
           workspaces={workspaces}
           digests={new Map()} onSummarize={vi.fn()} summarySettings={null} onSummarySettings={vi.fn()} reposByWorkspace={{}} homeWorkspaceId={null} delegations={{}}
@@ -438,6 +476,8 @@ describe('보기와 정렬 (docs/sdlc/inbox-views/)', () => {
   it('다시 마운트해도 보기·정렬·접힘이 남는다 (FR-3·14)', async () => {
     const { unmount } = render(
       <InboxPanel
+        blocked={[]}
+        onOpenIssue={vi.fn()}
         items={items} digests={new Map()} onSummarize={vi.fn()} summarySettings={null} onSummarySettings={vi.fn()} workspaces={workspaces} reposByWorkspace={repos} homeWorkspaceId={null} delegations={{}} error={null}
         onReview={vi.fn()} onOpenConversation={vi.fn()} onRestart={vi.fn()} onCloseIssue={vi.fn()} onMakeIssue={vi.fn()}
       />
@@ -463,6 +503,8 @@ describe('InboxPanel — 맡긴 이슈의 띠 (docs/sdlc/delegated-issues/ FR-42
     render(
       <ClientProvider client={{ delegations: fake } as unknown as OneDeskClient}>
         <InboxPanel
+          blocked={[]}
+          onOpenIssue={vi.fn()}
           items={items} workspaces={workspaces} reposByWorkspace={{}} homeWorkspaceId={null} delegations={delegations}
           digests={new Map()} onSummarize={vi.fn()} summarySettings={null} onSummarySettings={vi.fn()} error={null}
           onReview={vi.fn()} onOpenConversation={vi.fn()} onRestart={vi.fn()} onCloseIssue={vi.fn()} onMakeIssue={vi.fn()}
@@ -498,6 +540,8 @@ describe('InboxPanel — 맡긴 이슈의 띠 (docs/sdlc/delegated-issues/ FR-42
     render(
       <ClientProvider client={{ delegations: fakeDelegations() } as unknown as OneDeskClient}>
         <InboxPanel
+          blocked={[]}
+          onOpenIssue={vi.fn()}
           items={[run({ id: 'c1', contextItems: [{ type: 'issue', id: 'i1', label: '맡긴 것' }, { type: 'issue', id: 'i9', label: '곁다리' }] })]}
           workspaces={workspaces} reposByWorkspace={{}} homeWorkspaceId={null} delegations={{ c1: REVIEW }}
           digests={new Map()} onSummarize={vi.fn()} summarySettings={null} onSummarySettings={vi.fn()} error={null}

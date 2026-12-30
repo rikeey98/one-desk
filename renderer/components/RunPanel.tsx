@@ -3,7 +3,8 @@ import { CommandPicker } from './CommandPicker'
 import { useCommands } from '../hooks/useCommands'
 import { findSlashToken, insertCommand, extendCommand, matchCommands, commonPrefix } from '../slash'
 import { useClient } from '../client/ClientProvider'
-import { useDraftStore } from '../store/DraftContext'
+import { useDraftPrompt } from '../hooks/useDraftPrompt'
+import { ComposerNotices } from './ComposerNotices'
 import { draftKeyOf, isBlankDraft } from '../store/drafts'
 import { baseIssueOf, cwdMismatch, pickCwd, type PendingIssue } from '../cwdRule'
 import { PERMISSION_LABELS } from '../permission'
@@ -22,11 +23,6 @@ import { findMentionToken, insertMention } from '@shared/mentions'
 import { FilePicker } from './FilePicker'
 import { useFileSearch } from '../hooks/useFileSearch'
 
-/** 예약 칩에 보일 지시 — 첫 줄만. 전체는 칩의 title로 읽는다 (spec FR-30). */
-function firstLineOf(text: string): string {
-  return text.trim().split('\n')[0] ?? ''
-}
-
 /**
  * 입력부 — 카드 하나다 (`docs/sdlc/conversation-timeline/` spec FR-27). 카드 위(밖)에 오류·경고와
  * 예약 칩, 카드 안에 맥락 칩 줄(담은 것이 있을 때) · 입력칸 · 알약 다섯(agent·모델·effort/variant·권한·작업
@@ -36,7 +32,7 @@ function firstLineOf(text: string): string {
 export function RunPanel({
   workspaceId, workspaces, repos, reposError, chips, onRemoveChip, onStarted,
   conversation, draftPrompt, draftCwd, selectedRepoId, reserved, running, reservation, waitingFirst,
-  onCancel, inputRef, onCwdChange, homeCwd, carriedIssue = null, pendingIssue
+  onCancel, inputRef, onCwdChange, carriedIssue = null, pendingIssue
 }: {
   workspaceId: string
   /** App이 useWorkspaces()로 한 번만 조회해 내려준다 — 이 컴포넌트가 자기 인스턴스를
@@ -72,12 +68,6 @@ export function RunPanel({
    * 칸이 알약을 안 따라간다.
    */
   onCwdChange: (cwd: string) => void
-  /**
-   * 홈 대화의 폴더 (`docs/sdlc/home-conversation/` FR-5·FR-6·FR-12). 있으면 작업 디렉토리는 늘 이것이고 알약이 없으며, 권한은 `읽기 전용`에
-   * 잠긴다 — core가 다른 값을 던지므로 고를 수 있게 두면 보내는 순간 실패한다. **필수다** — 선택이면 도크의 한 줄을 빠뜨려도 조용히
-   * 컴파일되고 홈 도크의 입력부가 빈 작업 디렉토리로 잠긴다.
-   */
-  homeCwd: string | null
   /** 중지·예약 취소가 부른다 — 도크의 `cancel`이다(실패하면 도크 배너로 보인다) */
   onCancel: (runId: string) => void
   /**
@@ -97,7 +87,6 @@ export function RunPanel({
   pendingIssue: PendingIssue | null
 }) {
   const client = useClient()
-  const drafts = useDraftStore()
   const workspace = workspaces.find((w) => w.id === workspaceId) ?? null
 
   const [cwd, setCwd] = useState('')
@@ -111,32 +100,12 @@ export function RunPanel({
   // 않는다(변이를 돌려 실제로 확인했다).
   const [model, setModel] = useState('')
   const [effort, setEffort] = useState('')
-  // 쓰던 지시는 이 컴포넌트가 아니라 초안 스토어가 쥔다 (spec FR-31). 입력부는 대화를 바꿀
-  // 때마다(key) 다시 마운트되고, 인박스·설정에 가면 도크째로 사라진다 — 여기 state만 두면
-  // 그때마다 쓰던 지시가 지워진다. 마운트할 때 그 대화의 초안에서 시작한다.
   const draftKey = draftKeyOf(conversation?.id ?? null, workspaceId)
-  const [prompt, setPrompt] = useState(() => drafts.get(draftKey))
-  // 마운트된 채로 키가 바뀌면(다른 대화·다른 workspace) 그 키의 초안에서 다시 시작한다. 도크가
-  // key로 다시 마운트해 주지만 그 약속 하나에 기대면 앞 대화의 글을 다음 대화로 들고 간다.
-  // effect가 아니라 렌더 중에 맞춘다 — effect면 옛 글이 새 키에 한 번 쓰인다.
-  const [promptKey, setPromptKey] = useState(draftKey)
-  if (promptKey !== draftKey) {
-    setPromptKey(draftKey)
-    setPrompt(drafts.get(draftKey))
-  }
-  // 바뀔 때마다 쓴다 — 치기·커맨드 넣기·"다시 실행"이 채우기가 전부 이 한 자리를 지난다.
-  useEffect(() => {
-    drafts.set(draftKey, prompt)
-  }, [drafts, draftKey, prompt])
-  // 밖에서 덧붙인 글(터미널의 `대화에 붙이기`)을 다시 읽고 그 끝에 커서를 둔다
-  useEffect(() => drafts.onAppend((key) => {
-    if (key !== draftKey) return
-    const text = drafts.get(key)
-    setPrompt(text)
+  const { prompt, setPrompt, clearDraft } = useDraftPrompt(draftKey, (text) => {
     setCursor(text.length)
     setHistoryIndex(NO_HISTORY)
     pendingCursor.current = text.length
-  }), [drafts, draftKey])
+  })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const promptRef = inputRef
@@ -326,15 +295,10 @@ export function RunPanel({
   // cwd를 정하는 단일 effect. 순서는 pickCwd 하나에 있다 — 지금 값이 그 workspace의 repo가 아니면 pickCwd가 버리므로
   // 다른 workspace의 디렉토리에서 agent가 돌지 않는다. core/execution.ts는 맥락 항목의 소속만 검증하고 cwd는 보지 않는다.
   useEffect(() => {
-    if (homeCwd !== null) {
-      setMissingCwd(null)
-      if (cwd !== homeCwd) setCwd(homeCwd)
-      return
-    }
     const next = pickCwd({ repos, draftCwd, pickedCwd, issue: baseIssue, selectedPath, current: cwd })
     setMissingCwd(next.missing)
     if (cwd !== next.cwd) setCwd(next.cwd)
-  }, [repos, cwd, draftCwd, pickedCwd, baseIssue, selectedPath, homeCwd])
+  }, [repos, cwd, draftCwd, pickedCwd, baseIssue, selectedPath])
 
   // 작업 디렉토리의 실행 환경 (docs/sdlc/wsl-support/ FR-7). WSL repo에서는 OpenCode를 고를 수 없다 — 고른 채 옮겨 왔으면
   // Claude Code로 떨어뜨린다(저장하지 않는다 — 이 run만). 이어 가는 대화는 agent가 잠겨 있어 해당 없다.
@@ -355,9 +319,6 @@ export function RunPanel({
   const ready = (conversation !== null || (cwd !== '' && missingCwd === null))
     && prompt.trim() !== '' && !busy && !reserved
 
-  // 홈 대화는 읽기 전용뿐이다 (FR-5) — 알약이 잠겨 있어도 보내는 값을 여기서 한 번 더 고정한다
-  const sentPermission: Permission = homeCwd !== null ? 'read_only' : permission
-
   async function start() {
     if (!ready) return
     setBusy(true)
@@ -368,7 +329,7 @@ export function RunPanel({
             conversationId: conversation.id,
             model: model.trim() || null,
             effort: effort.trim() || null,
-            permission: sentPermission,
+            permission,
             userPrompt: prompt,
             context: chips.map(({ type, id }) => ({ type, id }))
           })
@@ -378,19 +339,14 @@ export function RunPanel({
             model: model.trim() || null,
             effort: effort.trim() || null,
             cwd,
-            permission: sentPermission,
+            permission,
             userPrompt: prompt,
             context: chips.map(({ type, id }) => ({ type, id })),
             ...(carriedIssue ? { issueId: carriedIssue.id } : {})
           })
-      setPrompt('')
+      clearDraft()
       setHistoryIndex(NO_HISTORY)
       setPickedCwd(null)
-      // 스토어도 여기서 바로 비운다 — 위 effect에만 맡기지 않는다. 새 대화의 첫 턴이면
-      // onStarted가 도크를 그 대화로 넘기며 이 입력부를 갈아끼우는데, 두 갱신이 한 번에
-      // 그려지면 이 인스턴스는 빈 입력을 그려 보지도 못하고 사라져 effect가 돌지 않는다
-      // — 방금 보낸 지시가 새 대화 칸의 초안으로 되살아난다.
-      drafts.set(draftKey, '')
       onStarted(run)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -472,40 +428,14 @@ export function RunPanel({
           repo를 등록하거나 다른 디렉토리를 고르세요.
         </div>
       )}
-      {/* 홈 대화는 repo가 아니라 홈 폴더에서 돈다 — 등록할 repo가 필요 없다 (home-conversation FR-6) */}
-      {repos.length === 0 && homeCwd === null && (
+      {repos.length === 0 && (
         <div className="panel-empty">작업 디렉토리로 쓸 repo를 먼저 등록하세요</div>
       )}
-      {reservation && (
-        // 예약은 대화록이 아니라 여기다 (FR-30, intent D3) — 시작된 뒤에야 대화록에 나타난다.
-        // live region이다: 전송이 잠긴 이유를 입력부만 보는 사람도 읽어야 한다. 그래서 이 줄은
-        // 상태가 바뀔 때만 바뀐다 — 흐르는 시간 같은 것을 넣지 않는다(NFR-4).
-        <div role="status" className="composer-queue">
-          {/* e2e가 `getByText('대기 중')`으로 잡는다 — 단독 span이어야 이것 하나에만 걸린다. */}
-          <span className="composer-queue-label">대기 중</span>
-          <span className="composer-queue-prompt" title={reservation.userPrompt}>
-            {firstLineOf(reservation.userPrompt)}
-          </span>
-          <span className="composer-queue-reason">
-            {running ? '앞 턴이 끝나면 보냅니다' : '실행 슬롯이 비면 보냅니다'}
-          </span>
-          <button type="button" onClick={() => onCancel(reservation.id)}>예약 취소</button>
-        </div>
-      )}
-      {waitingFirst && (
-        // 첫 지시는 대화록에 남는다(§6 우려 1) — 대화록이 비면 무엇이 걸려 있는지 보이지 않는다.
-        // 여기서는 왜 보낼 수 없는지만 말한다.
-        <div role="status" className="composer-note">
-          첫 지시가 실행을 기다리는 중입니다 — 시작된 뒤에 다음 지시를 보낼 수 있습니다
-        </div>
-      )}
-      {conversation && conversation.closedAt !== null && (
-        // 끝낸 대화에 보내면 종료가 풀린다(lifecycle FR-13) — 그 사실을 헤더 부제의 "끝낸 대화"만 말하던 것을 입력부도
-        // 말한다(conversation-issue spec §8의 1). 막지는 않는다: 보내는 것이 곧 다시 여는 것이다.
-        <div role="note" className="composer-note">
-          끝낸 대화입니다 — 보내면 다시 열립니다
-        </div>
-      )}
+      <ComposerNotices
+        state={{ running, reservation, waitingFirst }}
+        closed={conversation !== null && conversation.closedAt !== null}
+        onCancel={onCancel}
+      />
       {mismatch.length > 0 && (
         // 막지 않는다 — 다른 repo의 변경을 요구하는 이슈라면 일부러 다른 곳에서 시작한다 (issue-flow FR-4).
         <div role="status" className="composer-repo-mismatch">
@@ -610,7 +540,7 @@ export function RunPanel({
               않아 CLI 자신의 기본값으로 돌고, workspace 기본값은 설정 화면에서 agent별로 정한다 (설계 §403). */}
           <ModelPicker
             workspaceId={workspaceId}
-            cwd={homeCwd ?? conversation?.last.cwd ?? cwd}
+            cwd={conversation?.last.cwd ?? cwd}
             agentKind={agentKind}
             model={model}
             effort={effort}
@@ -620,29 +550,17 @@ export function RunPanel({
             onPickModel={pickModel}
             onEffort={setEffort}
           />
-          {homeCwd !== null ? (
-            // 잠긴 알약은 readOnly 입력이다 — disabled면 title 풍선이 뜨지 않아 이유가 보이지 않는다
-            <input
-              className="pill run-locked"
-              aria-label="권한"
-              value={PERMISSION_LABELS.read_only}
-              readOnly
-              title="홈 대화는 모든 workspace를 읽기만 합니다"
-            />
-          ) : (
-            <select
-              className="pill"
-              aria-label="권한"
-              value={permission}
-              onChange={(e) => setPermission(e.target.value as Permission)}
-            >
-              {(Object.keys(PERMISSION_LABELS) as Permission[]).map((p) => (
-                <option key={p} value={p}>{PERMISSION_LABELS[p]}</option>
-              ))}
-            </select>
-          )}
-          {/* 홈 대화에는 작업 디렉토리 알약이 없다 (FR-12) — repo가 아니라 앱 데이터 폴더의 빈 폴더다 */}
-          {homeCwd !== null ? null : conversation ? (
+          <select
+            className="pill"
+            aria-label="권한"
+            value={permission}
+            onChange={(e) => setPermission(e.target.value as Permission)}
+          >
+            {(Object.keys(PERMISSION_LABELS) as Permission[]).map((p) => (
+              <option key={p} value={p}>{PERMISSION_LABELS[p]}</option>
+            ))}
+          </select>
+          {conversation ? (
             // 세션은 특정 CLI가 특정 디렉토리에서 만든 것이라 둘 다 바꿀 수 없다 (설계 §6).
             // 대화를 벗어나는 것은 도크의 대화 목록이 한다 — 여기엔 나갈 버튼이 없다.
             //

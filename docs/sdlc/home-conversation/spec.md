@@ -6,6 +6,8 @@
 - 적용한 규칙: `CLAUDE.md`(세 경계 · App prop 필수 · 짧은 이름의 e2e 부분 일치 · `Run` 스프레드 · 색 토큰), 전체 설계 §8(이 spec이
   한 대화에 한해 뒤집는다 — FR-1), `docs/sdlc/home/spec.md` FR-1(홈 요약은 MCP에 없다 — 그대로 둔다)
 
+> **2026-12-30 — `docs/sdlc/home-dispatch/`가 바꿨다.** 화면(FR-12~15a)은 홈의 입력칸으로 옮겼고 접히는 도크는 없다. 숨은 workspace(FR-3) · 가드(FR-4) · 읽기 전용과 홈 폴더(FR-5·6) · MCP 범위(FR-8·9)는 그대로다. FR-9의 "읽기만"에 예외가 하나 생겼다: `propose_task`는 제안 저장소에만 쓴다.
+
 ## 0. intent의 미해결 질문에 대한 답
 
 | 질문 | 답 |

@@ -26,7 +26,7 @@ import { describeCommands } from './commands/describe'
 import type { GlobalRoots } from './db/repositories/setting'
 import type {
   UpdateRepoInput, AppPaths, ConfigFile, FileSearchInput, BuildReportInput, ReportData, FileTreeInput, FileRef, FileSaveInput
-, AgentEnv, WslDistros, HomeSummary, HomeSummaryInput, HomeConversationPlace } from '@shared/models'
+, AgentEnv, WslDistros, HomeRunning, HomeSetup, HomeConversationPlace } from '@shared/models'
 import { PANEL_KINDS, type PanelScope } from '@shared/panelWindow'
 import { createFileService } from './files/service'
 import { createTerminalService, type SpawnPty } from './terminal/service'
@@ -35,7 +35,7 @@ import { findExecutable } from './runner/executable'
 import { appLoaderEnv, userProcessEnv } from './runner/userEnv'
 import { taskkillTree, taskkillTreeSync } from './runner/terminate'
 import { buildReport } from './reports/build'
-import { buildHomeSummary, homeCount, type HomeSources } from './home/summary'
+import { homeSetup, runningTurns, type RunningSources } from './home/running'
 import { applyRunEvent, dropRun, type LiveMap } from './home/live'
 import { createIssueRepository } from './db/repositories/issue'
 import { createMemoRepository } from './db/repositories/memo'
@@ -43,6 +43,11 @@ import { createDrawingRepository } from './db/repositories/drawing'
 import { createRunRepository } from './db/repositories/run'
 import { createProposalRepository } from './db/repositories/proposal'
 import { createProposalService } from './proposals/service'
+import { createInboxReader } from './inbox'
+import { createTaskService } from './tasks/hand'
+import { homeConversationSettled } from './tasks/settle'
+import { buildRoster } from './context/roster'
+import { readRepoLead } from './home/readme'
 import { createDelegationRepository } from './db/repositories/delegation'
 import { createWorktreeRepository } from './db/repositories/worktree'
 import { createWorktreeService } from './worktrees/service'
@@ -87,7 +92,7 @@ import { consoleErrorSink, NotFoundError, type ErrorSink } from './errors'
 import type { AgentAdapter } from './runner/types'
 import type { RunEvent } from '@shared/events'
 import type {
-  AcceptIssueProposal, AgentKind, AgentPaths, Drawing, InboxCounts, InboxDigest, Issue, ItemChange, Proposal, McpStatus, PlanUsage, QueueSnapshot, Repo, Run,
+  AcceptIssueProposal, AgentKind, AgentPaths, DispatchTargets, Drawing, HandInput, HandResult, HomeModelSetting, TaskProposal, InboxBlocked, InboxCounts, InboxDigest, Issue, ItemChange, Proposal, McpStatus, PlanUsage, QueueSnapshot, Repo, Run,
   Schedule, ScheduleFire, ScheduleFireView, ScheduleInput, SchedulePreview, ScheduleView,
   SummarySettings, DelegationModel, DelegationPolicy, DelegationPolicyInput, DelegationView, EndDelegationInput, EndDelegationResult, WorktreeChanges,
   CliTestInput, TerminalCreateInput, TerminalData, TerminalExit, TerminalOpenInput, TerminalTabInput, TerminalTabRef,
@@ -186,6 +191,10 @@ export function createCore(opts: CoreOptions) {
    */
   const notify: Notify = (change) => {
     try { emitter.emit(ITEM_CHANGED, change) } catch (err) { onError('바뀜 알림 실패', err) }
+    // 막힌 맡김에는 run이 없다 — run의 알림에만 기대면 배지가 오르지 않는다 (home-dispatch plan §0의 7)
+    if (change.kind === 'delegation') {
+      try { emitInbox() } catch (err) { onError('인박스 알림 실패', err) }
+    }
   }
   /**
    * 홈 대화가 사는 숨은 workspace (docs/sdlc/home-conversation/ FR-2·FR-6). 부팅에 없으면 만들고 그 id는 앱이 사는 동안 같다. 저장소의
@@ -571,6 +580,21 @@ export function createCore(opts: CoreOptions) {
     onError
   })
 
+  /** 홈 대화가 첫 턴에 받는 repo 목록 (home-dispatch FR-10·11). 설명이 빈 repo만 README를 읽는다 */
+  const homeRoster = async (): Promise<string | null> => {
+    const known = workspaces.list().flatMap((w) => {
+      const all = issues.list({ workspaceId: w.id })
+      return repos.list(w.id).map((r) => ({ workspace: w, repo: r, issues: all.filter((i) => i.repoIds.includes(r.id)) }))
+    })
+    return buildRoster(await Promise.all(known.map(async ({ workspace, repo, issues: tagged }) => ({
+      id: repo.id,
+      name: repo.name,
+      workspaceName: workspace.name,
+      about: repo.description?.trim() || await readRepoLead(repo.path),
+      issues: tagged.map((i) => ({ id: i.id, title: i.title, open: i.status !== 'done', updatedAt: i.updatedAt }))
+    }))))
+  }
+
   const execution = createExecutionService({
     db,
     runs,
@@ -583,7 +607,7 @@ export function createCore(opts: CoreOptions) {
     // WSL run의 런처 — 이 한 줄이 빠지면 WSL repo의 run이 "런처가 배선되지 않았습니다"로 끝난다.
     wsl: { launcherFor: wslLauncherFor },
     // 홈 run은 읽기 전용 + 홈 폴더로만 (home-conversation FR-5·FR-6)
-    home: { workspaceId: homeWorkspaceId, cwd: homeCwd },
+    home: { workspaceId: homeWorkspaceId, cwd: homeCwd, roster: homeRoster },
     // 설정 화면·probe와 같은 판정이다 (wsl-support FR-7·13)
     resolveExecutable: preflightFor,
     onRunUpdate: (run) => {
@@ -609,6 +633,9 @@ export function createCore(opts: CoreOptions) {
         } catch (err) { onError('맡긴 이슈의 결과 판정 실패', err) }
         void assetService.scanWorkspace(run.workspaceId)
           .catch((err: unknown) => onError('run 후 asset 재스캔 실패', err))
+        if (isHome(run.workspaceId)) {
+          try { settleHomeConversation(run.rootRunId ?? run.id) } catch (err) { onError('홈 대화의 확인 처리 실패', err) }
+        }
       }
     }
   })
@@ -662,6 +689,52 @@ export function createCore(opts: CoreOptions) {
     now: () => Date.now(),
     platform: process.platform
   })
+  /** 제안에 다 답했으면 확인한 것으로 친다 (home-dispatch FR-19) — 받기 · 그만두기 · 홈 턴의 끝이 부른다 */
+  function settleHomeConversation(rootRunId: string): void {
+    const root = runs.get(rootRunId)
+    if (!isHome(root.workspaceId) || root.reviewedAt !== null) return
+    if (!homeConversationSettled(runs.conversationsOf([rootRunId]).get(rootRunId) ?? [], proposalRows.tasksOf(rootRunId))) return
+    emitter.emit(RUN_UPDATE, runs.markReviewed(rootRunId, 'confirmed'))
+    emitInbox()
+  }
+
+  /** 인박스와 배지 — run과 맡김을 함께 본다 (home-dispatch FR-7). IPC와 알림이 이것 하나를 쓴다 */
+  const inboxReader = createInboxReader({
+    runs,
+    delegations: () => delegationService.list(null),
+    blocked: () => delegationRows.list(null).filter((d) => d.stage === 'blocked'),
+    issueOf: (id) => {
+      try { return issues.get(id) } catch (err) {
+        if (err instanceof NotFoundError) return null
+        throw err
+      }
+    }
+  })
+  /** 할 일을 이슈로 만들어 맡기는 길 (home-dispatch FR-19·20). 맡김 서비스와 같은 규칙으로 맨 저장소를 쓴다 */
+  const taskService = createTaskService({
+    db,
+    issues: createIssueRepository(db),
+    repos,
+    workspaces,
+    delegations: delegationRows,
+    proposals: proposalRows,
+    worktrees: worktreeRows,
+    git: worktreeService,
+    hasModel: () => settings.delegationModel() !== null,
+    queueLimit: () => queue.snapshot().limit,
+    notify,
+    now: () => Date.now(),
+    platform: process.platform
+  })
+  async function handTask(input: HandInput, proposalId: string | null): Promise<HandResult> {
+    const handed = await taskService.hand(input, proposalId)
+    if (handed.delegated) dispatcher.kick()
+    // 이미 맡겼다 — 확인 처리의 실패를 맡기지 못한 것으로 말하지 않는다
+    if (proposalId !== null) {
+      try { settleHomeConversation(proposalRows.get(proposalId).rootRunId) } catch (err) { onError('홈 대화의 확인 처리 실패', err) }
+    }
+    return handed
+  }
   delegations.requeuePreparing(Date.now())
   const dispatcher = createDispatcher({
     delegations,
@@ -734,7 +807,7 @@ export function createCore(opts: CoreOptions) {
    * 전역 카운트를 표현할 수 없고, 렌더러는 현재 workspace의 run만 안다.
    */
   function emitInbox(): void {
-    emitter.emit(INBOX_UPDATE, runs.inboxCounts())
+    emitter.emit(INBOX_UPDATE, inboxReader.counts())
   }
 
   /** 인박스의 AI 요약 (docs/sdlc/inbox-summary/). workspace를 넘는 화면의 것이라 MCP deps에 넘기지 않는다(FR-16) */
@@ -757,17 +830,13 @@ export function createCore(opts: CoreOptions) {
   })
 
   /** 홈 요약의 소스 — `reports.build`와 같은 묶음에 인박스·스냅샷·큐를 더한 것 */
-  function homeSources(): HomeSources {
+  function homeSources(): RunningSources {
     return {
       workspaces: () => workspaces.list(),
       home: () => workspaces.home(),
       repos: (workspaceId) => repos.list(workspaceId),
-      issues: (workspaceId) => issues.list({ workspaceId }),
       runs: (workspaceId) => runs.list(workspaceId),
-      inbox: () => runs.inbox(),
-      live: (runId) => live.get(runId) ?? null,
-      queue: () => queue.snapshot(),
-      delegations: () => delegationService.list(null)
+      live: (runId) => live.get(runId) ?? null
     }
   }
 
@@ -809,6 +878,8 @@ export function createCore(opts: CoreOptions) {
         // 그 workspace의 대화에 매인 agent 프로세스도 내린다 — 도는 턴은 위에서 멈췄다 (agent-sessions FR-9의 4)
         for (const root of new Set(ownedRuns.map((run) => run.rootRunId ?? run.id))) manager.retire(root)
         void manager.removeLogs(runIds)
+        // 그 workspace의 대화와 막힌 맡김이 같이 사라졌다
+        emitInbox()
         return result
       },
 
@@ -1107,6 +1178,9 @@ export function createCore(opts: CoreOptions) {
         return saved
       },
 
+      homeModel: (): HomeModelSetting => settings.homeModel(),
+      setHomeModel: (value: DelegationModel | null): HomeModelSetting => settings.setHomeModel(value),
+
       /** 맡긴 이슈를 돌리는 모델 (delegated-issues FR-32). 정하면 기다리던 맡김이 곧바로 나간다 */
       delegationModel: () => settings.delegationModel(),
       setDelegationModel(value: DelegationModel | null): DelegationModel | null {
@@ -1127,6 +1201,10 @@ export function createCore(opts: CoreOptions) {
         dispatcher.kick()
         return view
       },
+      /** repo를 미리 골라 보낸 할 일 (home-dispatch FR-20) — 제안을 받는 것과 같은 길이다 */
+      handNew: (input: HandInput): Promise<HandResult> => handTask(input, null),
+      targets: (): DispatchTargets => taskService.targets(),
+      repoReason: (repoId: string): Promise<string | null> => taskService.repoReason(repoId),
       end: (issueId: string, input: EndDelegationInput): Promise<EndDelegationResult> => delegationService.end(issueId, input),
       retry(issueId: string): DelegationView {
         const view = delegationService.retry(issueId)
@@ -1191,13 +1269,10 @@ export function createCore(opts: CoreOptions) {
       }, input)
     },
 
-    /**
-     * 홈 요약 (`docs/sdlc/home/` FR-1·FR-17). workspace를 넘어 읽는 둘째 길이고 `reports`와 같은 규칙이다 —
-     * MCP `deps`에는 넘기지 않는다. 판정은 `core/home/summary.ts`의 순수 함수고 여기서는 소스만 잇는다.
-     */
+    /** 워크스페이스를 넘어 읽는 둘째 길이고 `reports`와 같은 규칙이다 — MCP `deps`에는 넘기지 않는다 (`docs/sdlc/home/` FR-1). */
     home: {
-      summary: (input: HomeSummaryInput): HomeSummary => buildHomeSummary(homeSources(), input),
-      count: (input: Pick<HomeSummaryInput, 'now'>): number => homeCount(homeSources(), input)
+      running: (): HomeRunning[] => runningTurns(homeSources()),
+      setup: (): HomeSetup => homeSetup(homeSources())
     },
 
     /** 테스트용. MCP 서버가 아직 안 떴으면 null. */
@@ -1317,14 +1392,22 @@ export function createCore(opts: CoreOptions) {
       decline(id: string): Proposal {
         const declined = proposalService.decline(id)
         notify({ workspaceId: declined.workspaceId, kind: 'proposal' })
+        if (declined.kind === 'task') settleHomeConversation(declined.rootRunId)
         return declined
-      }
+      },
+
+      /** 홈 대화 하나의 할 일 제안 전부 — 받은 것도 준다. 줄이 `맡겼습니다`로 남아야 한다 (home-dispatch FR-19) */
+      tasks: (rootRunId: string): TaskProposal[] => proposalRows.tasksOf(rootRunId),
+
+      /** 할 일 제안을 받는다. 제안의 글이 아니라 **사람이 보고 있던 글**(`input`)로 이슈를 만든다 */
+      acceptTask: (id: string, input: HandInput): Promise<HandResult> => handTask(input, id)
     },
 
     /** 지금 사용자의 손이 필요한 대화. 모든 workspace를 가로지른다 (설계 §4·§5). */
     inbox: {
-      list: (): Run[] => runs.inbox(),
-      counts: (): InboxCounts => runs.inboxCounts(),
+      list: (): Run[] => inboxReader.list(),
+      counts: (): InboxCounts => inboxReader.counts(),
+      blocked: (): InboxBlocked[] => inboxReader.blocked(),
       digests: (rootRunIds: string[]): InboxDigest[] => summaries.digests(rootRunIds),
       /** 맡기고 곧바로 돌아온다 — 진행과 결과는 인박스 알림 뒤의 `digests`에 있다 */
       summarize: (rootRunIds: string[]): void => summaries.request(rootRunIds),

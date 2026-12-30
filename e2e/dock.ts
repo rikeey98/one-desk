@@ -21,24 +21,6 @@ type RunStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'canceled' | '
  * 대화라도 앞 턴이 돌면 `running`이다.
  */
 
-/**
- * 홈 도크를 하한(280px, `renderer/dockHeight.ts`)까지 끌어내린다. 창 **안**에서 멈춘다 — 창 밖으로
- * 끌면 그쪽 pointermove가 전달되지 않거나 합쳐져, 어디서 멈출지가 실행마다 달랐다(실측: 280px과
- * 306px). 창 바닥 근처면 계산된 높이가 하한 아래라 늘 하한으로 클램프된다.
- */
-export async function dragDockToMin(page: Page): Promise<void> {
-  const handle = page.getByRole('separator', { name: '대화창 크기 조절' })
-  const box = (await handle.boundingBox())!
-  const bottom = await page.evaluate('window.innerHeight') as number
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 2, bottom - 4, { steps: 10 })
-  await page.mouse.up()
-  await expect.poll(
-    async () => Math.round((await page.locator('.dock').boundingBox())!.height), { timeout: 5_000 }
-  ).toBe(280)
-}
-
 type RightTab = '이슈' | '메모' | '스킬' | '터미널' | '폴더' | '그림판'
 
 /**

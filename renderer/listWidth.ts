@@ -2,7 +2,7 @@ import type { PanelKind } from '@shared/panelWindow'
 
 /**
  * 패널 창의 목록 폭과 숨김 (docs/sdlc/item-windows/ FR-27·28). 경계값을 렌더링 없이 고정하려고 순수 함수로 뗀다
- * (`dockHeight.ts`와 같은 이유). 화면 기하값이라 core가 아니라 이 장비의 localStorage에 둔다 — 종류마다 하나.
+ * (`code/layout.ts`와 같은 이유). 화면 기하값이라 core가 아니라 이 장비의 localStorage에 둔다 — 종류마다 하나.
  */
 export const DEFAULT_LIST_PX = 340
 export const MIN_LIST_PX = 200
