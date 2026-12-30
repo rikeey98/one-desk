@@ -220,6 +220,17 @@ describe('스캔 한 번의 시각', () => {
 })
 
 describe('사라진 asset 정리 (docs/sdlc/asset-missing/)', () => {
+  it('먼저 시작한 스캔이 늦게 써도, 나중 스캔이 방금 찾은 것을 지우지 않는다', async () => {
+    writeSkill(dir, '알파')
+    const repoId = ctx.repos.create({ workspaceId: ctx.workspaceId, name: 'api', path: dir }).id
+    const found = [{ kind: 'skill' as const, name: '알파', description: '설명', filePath: join(dir, '.claude', 'skills', '알파', 'SKILL.md') }]
+    // repo 등록의 스캔(100)이 도는 사이 새로고침(200)이 시작했다 — 새로고침이 쓰고 정리하기 직전에 옛 스캔이 쓴다
+    ctx.assets.upsertDiscovered({ workspaceId: ctx.workspaceId, repoId, seenAt: 200, found })
+    ctx.assets.upsertDiscovered({ workspaceId: ctx.workspaceId, repoId, seenAt: 100, found })
+    ctx.assets.pruneUnusedMissing({ workspaceId: ctx.workspaceId, seenAt: 200, repoId })
+    expect(ctx.assets.list({ workspaceId: ctx.workspaceId })).toMatchObject([{ name: '알파', lastSeenAt: 200 }])
+  })
+
   it('폴더 이름이 바뀐 skill은 새 이름 하나만 남는다 — 안 쓴 옛 행은 지운다', async () => {
     writeSkill(dir, 'old-skill')
     ctx.repos.create({ workspaceId: ctx.workspaceId, name: 'api', path: dir })

@@ -138,7 +138,8 @@ export function createAssetRepository(db: Database) {
               repoId: input.repoId,
               name: item.name,
               description: item.description,
-              lastSeenAt: input.seenAt,
+              // 겹친 스캔 가운데 먼저 시작한 것이 늦게 쓸 수 있다. 시각을 되돌리면 나중 스캔의 정리가 방금 찾은 행을 지운다
+              lastSeenAt: Math.max(input.seenAt, existing.lastSeenAt ?? 0),
               updatedAt: Math.max(Date.now(), existing.updatedAt + 1)
             }).where(eq(asset.id, existing.id)).run()
             continue
