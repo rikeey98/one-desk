@@ -152,7 +152,8 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 /* 왼쪽 끝의 사이드바 토글 — 나머지 단추는 오른쪽 끝에 남는다 */
 .titlebar-start { margin-right: auto; }
 .app { display: flex; flex: 1; min-height: 0; }
-.sidebar { flex: 0 0 236px; min-width: 0; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; background: transparent; border-right: 1px solid var(--border); padding: 12px 10px; }
+/* 폭은 이 장비가 기억한다 — 숫자는 `renderer/sidebarWidth.ts`와 같다 (docs/sdlc/sidebar-switcher/ FR-8·9) */
+.sidebar { flex: 0 0 clamp(220px, var(--sidebar-width, 300px), max(220px, min(480px, 33vw))); min-width: 0; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; background: transparent; border-right: 1px solid var(--border); padding: 12px 10px; }
 /* 사이드바 위의 화면 이동(인박스·리포트)과 아래의 설정 — 아이콘 타일 + 글자. 타일은 쉬는 동안에도 테두리가 있어
    제목이 아니라 누르는 줄로 읽히고, 고르면 강조색으로 찬다(2026-10-07). 줄 자체의 hover·선택 면은 workspace 줄과 같다. */
 .sidebar-nav { display: flex; flex-direction: column; gap: 2px; padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid var(--border); }
@@ -185,6 +186,38 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .ws-block > .add-form { flex: 0 0 auto; margin-bottom: 6px; }
 .ws-block > ul { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 .ws-block .repo-list { max-height: none; overflow-y: visible; }
+/* 고른 워크스페이스만 남은 카드 (docs/sdlc/sidebar-switcher/ FR-1) — 이름 줄은 repo가 스크롤해도 위에 남는다. 이름 바꾸기·삭제는 폭 0으로
+   접혀 있다가 이름 줄의 hover·포커스에만 펼쳐진다. 줄어드는 것은 이름이라 바꾸기 단추는 움직이지 않는다 */
+.ws-block-picked { min-height: 84px; anchor-name: --ws-block; }
+.ws-block-picked .ws-line { position: sticky; top: 0; z-index: 1; background: var(--bg); }
+.ws-block-picked .ws { font-size: .875rem; font-weight: 700; padding: 6px; }
+.ws-block-picked .ws-selected { background: transparent; color: var(--text); }
+.ws-block-picked .ws-selected:hover { background: var(--bg-hover); }
+.ws-block-picked .ws-actions { width: 0; overflow: hidden; }
+.ws-block-picked .ws-line:hover .ws-actions, .ws-block-picked .ws-line:focus-within .ws-actions { width: auto; }
+.ws-block-picked .repo-strip { margin-bottom: 0; }
+.ws-switch { anchor-name: --ws-switch; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: .6875rem; white-space: nowrap; transition: background .12s; }
+.ws-switch:hover, .ws-switch[aria-expanded="true"] { background: var(--bg-hover); color: var(--text); }
+.ws-switch .badge { margin: 0; }
+/* 찾기 풍선 — 카드 폭에 맞춰 이름 줄 아래에 선다. 이름 줄까지가 약 250px이라 그 아래 남는 높이까지만 쓰고 목록이 스크롤한다 */
+.ws-picker { position: fixed; position-anchor: --ws-block; inset: auto; top: anchor(--ws-switch bottom); left: anchor(left); width: max(240px, anchor-size(width)); max-height: min(460px, max(200px, calc(100vh - 290px))); margin: 6px 0 0; padding: 8px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg); color: var(--text); box-shadow: var(--shadow-overlay); font-size: .8125rem; }
+.ws-picker:popover-open { display: flex; flex-direction: column; gap: 6px; }
+.ws-picker-search { flex: 0 0 auto; display: flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid var(--border-control); border-radius: 8px; color: var(--text-muted); }
+.ws-picker-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.ws-picker-search input { flex: 1; min-width: 0; border: 0; padding: 0; background: transparent; color: var(--text); font: inherit; outline: none; }
+.ws-picker-search input::placeholder { color: var(--text-muted); }
+.ws-picker-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.ws-picker-row { display: flex; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 6px; cursor: pointer; }
+.ws-picker-row-active { background: var(--bg-hover); }
+.ws-picker-row[aria-selected="true"] { color: var(--accent-text); font-weight: 600; }
+.ws-picker-row svg { flex: 0 0 auto; }
+.ws-picker-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-picker-note { margin: 0; padding: 4px 9px; color: var(--text-muted); font-size: .75rem; }
+.ws-picker .add-form { flex: 0 0 auto; margin: 0; }
+.ws-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 사이드바와 본문의 경계 — 자리를 차지하지 않고 경계선 위에 겹친다 */
+.sidebar-resizer { flex: 0 0 9px; margin: 0 -4px 0 -5px; z-index: 2; cursor: col-resize; touch-action: none; user-select: none; }
+.sidebar-resizer:hover, .sidebar-resizer:focus-visible { background: var(--accent-bg-strong); }
 /* 카드 아래의 대화 목록 — 남는 높이를 쓰고 따로 스크롤한다 (FR-3). 내용은 도크가 그린다 */
 .sidebar-conversations { flex: 1 1 0; min-height: 120px; display: flex; margin-top: 10px; }
 .sidebar-conversations .dock-side { flex: 1 1 auto; border-right: 0; padding: 2px; }
@@ -1585,6 +1618,8 @@ button.report-flow-line:hover { background: var(--bg-muted); }
 .dock-filter-label b { font-weight: 700; }
 .dock-filter-clear.row-action { width: 18px; height: 18px; border-radius: 50%; color: var(--accent-text); opacity: 1; }
 .dock-filter-clear.row-action:hover { background: var(--accent-bg-strong); }
+.dock-find { flex: 0 0 auto; width: 100%; min-width: 0; margin-bottom: 4px; padding: 5px 9px; border: 1px solid var(--border-control); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: .75rem; }
+.dock-find::placeholder { color: var(--text-muted); }
 .dock-conv-empty { margin: 4px 0; padding: 6px 7px; font-size: .6875rem; color: var(--text-muted); }
 
 /* ───────── 오른쪽 칸 (docs/sdlc/right-tabs/) ─────────
@@ -1769,6 +1804,10 @@ button.report-flow-line:hover { background: var(--bg-muted); }
 .code-tree-chevron-open { transform: rotate(90deg); }
 .code-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-tree-dirty { flex: 0 0 auto; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--warn); }
+/* git이 무시하는 파일 (docs/sdlc/folder-view/ FR-2) — 흐린 글자와 맨 위 줄의 표시. 고른 줄은 고른 색이 이긴다 */
+.code-tree-ignored { color: var(--text-muted); }
+.code-tree-ignored:is(.code-tree-current, .code-tree-picked) { color: var(--accent-text); }
+.code-tree-ignored-mark { flex: 0 0 auto; margin-left: auto; font-size: .625rem; color: var(--text-muted); }
 .code-tree-note { padding: 6px; font-size: .6875rem; color: var(--text-muted); }
 
 /* 대화록 편집 줄 옆의 열기 (FR-23) — 버튼 안에 버튼을 둘 수 없어 줄을 한 겹 감싼다 */
@@ -1804,10 +1843,6 @@ button.report-flow-line:hover { background: var(--bg-muted); }
 .app-narrow .titlebar-title { position: static; transform: none; flex: 0 1 auto; min-width: 0; max-width: none; margin-inline: auto; }
 /* ⑦ 접힌 사이드바의 workspace 타일 */
 .ws-tiles { list-style: none; margin: 0 0 8px; padding: 0 0 8px; display: flex; flex-direction: column; gap: 4px; align-items: center; border-bottom: 1px solid var(--border); }
-/* git이 무시하는 파일 (docs/sdlc/folder-view/ FR-2) — 흐린 글자와 맨 위 줄의 표시. 고른 줄은 고른 색이 이긴다 */
-.code-tree-ignored { color: var(--text-muted); }
-.code-tree-ignored:is(.code-tree-current, .code-tree-picked) { color: var(--accent-text); }
-.code-tree-ignored-mark { flex: 0 0 auto; margin-left: auto; font-size: .625rem; color: var(--text-muted); }
 .ws-tile { position: relative; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text-secondary); box-shadow: var(--shadow-panel); font: inherit; font-size: .75rem; font-weight: 700; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
 .ws-tile:hover { border-color: var(--border-strong); color: var(--text); }
 .ws-tile-selected, .ws-tile-selected:hover { background: var(--accent); border-color: var(--accent-strong); color: var(--on-accent); }
@@ -1831,12 +1866,12 @@ button.report-flow-line:hover { background: var(--bg-muted); }
 
 
 /* ───────── docs/sdlc/home/ ───────── */
-/* 홈 — 한 열이 기본, 창 폭 1280px(.home 1040px) 이상에서만 둘·셋 열(FR-13). 컨테이너 쿼리의 기준은 `.home`의 폭이고 타임라인을 그리지 않는 판정도
+/* 홈 — 한 열이 기본, `.home` 폭 1040px 이상에서만 둘·셋 열(FR-13). 컨테이너 쿼리의 기준은 `.home`의 폭이고 타임라인을 그리지 않는 판정도
    같은 수(`HOME_WIDE_PX`)다. 새 색 없음 — 전부 토큰. */
 .home { container-type: inline-size; flex: 1; min-width: 0; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
 .home-body { display: flex; flex-direction: column; gap: 14px; }
 .home-top { display: grid; grid-template-columns: 1fr; gap: 14px; }
-/* 창 폭 1280px ≈ .home 1040px(사이드바 236 + 여백) — 1440×900에서 둘·셋 열이어야 한다(시안 E1) */
+/* 창 폭 약 1364px ≈ .home 1040px(사이드바 300 + 여백) — 1440×900에서 둘·셋 열이어야 한다(시안 E1) */
 @container (min-width: 1040px) {
   .home-top { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
 }

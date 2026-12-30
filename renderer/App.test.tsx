@@ -491,6 +491,12 @@ async function selectWorkspace(): Promise<void> {
   await userEvent.click(await screen.findByRole('button', { name: /^ws1( \d+)?$/ }))
 }
 
+/** 카드에는 고른 workspace만 남는다 — 다른 곳은 찾기 목록에서 고른다 (docs/sdlc/sidebar-switcher/ FR-1·3) */
+async function switchWorkspace(name: string): Promise<void> {
+  await userEvent.click(screen.getByRole('button', { name: '워크스페이스 바꾸기' }))
+  await userEvent.click(screen.getByRole('option', { name }))
+}
+
 /** 오른쪽 칸의 탭을 누른다 — 열린 탭이면 닫힌다 */
 async function openTab(name: '이슈' | '메모' | '스킬' | '터미널' | '폴더' | '그림판'): Promise<void> {
   await userEvent.click(screen.getByRole('tab', { name }))
@@ -1111,7 +1117,7 @@ describe('패널 확장', () => {
     await userEvent.click(await screen.findByRole('button', { name: '토큰 만료' }))
     expect(screen.getByRole('region', { name: '이슈' })).toHaveClass('panel-expanded')
 
-    await userEvent.click(await screen.findByRole('button', { name: 'ws2' }))
+    await switchWorkspace('ws2')
 
     expect(screen.getByRole('region', { name: '이슈' })).not.toHaveClass('panel-expanded')
   })
@@ -2808,7 +2814,7 @@ describe('오른쪽 칸 배선 (docs/sdlc/right-tabs/)', () => {
     renderApp(makeClient({}, { workspaces: [workspace, { ...workspace, id: 'w2', name: 'ws2' }] }))
     await selectWorkspace()
     await openTab('메모')
-    await userEvent.click(screen.getByRole('button', { name: 'ws2' }))
+    await switchWorkspace('ws2')
     expect(selected()).toBe('메모')
   })
 

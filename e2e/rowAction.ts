@@ -9,7 +9,7 @@ export interface RowActionOptions {
 /**
  * 줄 끝에 접혀 있는 버튼을 누른다 (`docs/sdlc/conversation-fixes/` spec FR-23).
  *
- * 이슈·메모 줄의 삭제(`.item-actions`), repo 줄의 열기·이름 바꾸기·삭제(`.repo-actions`),
+ * 이슈·메모 줄의 삭제(`.item-actions`), repo 줄의 열기·경로 복사·이름 바꾸기·삭제(`.repo-actions`),
  * 대화 줄의 이름 바꾸기·끝내기(`.dock-conv-actions`)는 평소 **폭 0으로 접혀 있다가**
  * 줄을 hover하거나 포커스가 들어가야 펼쳐진다. 접힌 버튼은 줄이 포인터를 가로채
  * Playwright가 누르지 못한다("li.item intercepts pointer events").

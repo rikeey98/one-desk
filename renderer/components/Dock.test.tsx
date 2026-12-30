@@ -786,6 +786,27 @@ describe('Dock workspace 전환', () => {
     renderWith(dockProps({ runs: w1Runs, onFocusConsumed }))
     expect(onFocusConsumed).not.toHaveBeenCalled()
   })
+
+  it('찾던 글은 workspace를 바꾸거나 다른 화면에서 대화를 열어 오면 비워진다 (sidebar-switcher FR-12)', async () => {
+    const runs = [makeRun({ id: 'one', userPrompt: '첫째' }), makeRun({ id: 'two', userPrompt: '둘째' })]
+    const { rerender } = renderWith(dockProps({ runs }))
+    const box = () => screen.getByRole('searchbox', { name: '대화 찾기' })
+    await userEvent.type(box(), '첫째')
+    rerender(dockProps({ runs, focusConversationId: 'two' }))
+    expect(box()).toHaveValue('')
+    await userEvent.type(box(), '첫째')
+    rerender(dockProps({ runs, workspaceId: 'w2' }))
+    expect(box()).toHaveValue('')
+  })
+
+  it('찾는 중에 새 대화를 시작하면 비워진다 — 방금 보낸 것이 목록에 없으면 안 된다', async () => {
+    const run = makeRun({ id: 'one', userPrompt: '첫째', cwd: '/tmp/api' })
+    renderWith(dockProps({ runs: [run] }), makeClient({ start: vi.fn().mockResolvedValue(makeRun({ id: 'new', userPrompt: '새 지시' })) }))
+    await userEvent.type(screen.getByRole('searchbox', { name: '대화 찾기' }), '첫째')
+    await userEvent.type(screen.getByRole('textbox', { name: '지시' }), '새 지시')
+    await userEvent.click(screen.getByRole('button', { name: '실행' }))
+    await waitFor(() => expect(screen.getByRole('searchbox', { name: '대화 찾기' })).toHaveValue(''))
+  })
 })
 
 /**
@@ -1523,6 +1544,50 @@ describe('repo 구획과 사이드바 거름 (docs/sdlc/dock-repo-sections/)', (
     renderSections({ selectedRepoId: 'r2', focus: 'a-run' })
     expect(screen.getByText('api 도는 대화', { selector: '.turn-user' })).toBeInTheDocument()
     expect(screen.queryByText('api 도는 대화', { selector: '.dock-conv-title' })).toBeNull()
+  })
+
+  describe('대화 찾기 (docs/sdlc/sidebar-switcher/ FR-10~12)', () => {
+    const box = () => screen.getByRole('searchbox', { name: '대화 찾기' })
+    const mixed = [...runs, makeRun({ id: 'w-end', cwd: '/tmp/web', userPrompt: 'web 끝낸 일', status: 'succeeded', createdAt: 10, closedAt: 11 })]
+
+    it('찾는 동안 구획 없이 한 목록이고, 접힌 구획과 끝낸 대화도 나온다', async () => {
+      renderSections({ list: mixed })
+      await userEvent.click(screen.getByRole('button', { name: 'web 대화 묶음' }))
+      await userEvent.type(box(), 'web')
+      expect(titles()).toEqual(['web 최근 대화', 'web 옛 대화', 'web 끝낸 일'])
+      expect(screen.queryByRole('button', { name: /끝낸 대화/, expanded: false })).toBeNull()
+      const metas = [...document.querySelectorAll('.dock-conv-meta')].map((el) => el.textContent!)
+      expect(metas.map((m) => m.startsWith('끝낸 대화 · '))).toEqual([false, false, true])
+      expect(metas[0]).toContain('web · ')
+    })
+
+    it('사이드바의 repo 거름은 그대로 걸리고, 없으면 없다고 말한다', async () => {
+      renderSections({ list: mixed, selectedRepoId: 'r1' })
+      await userEvent.type(box(), '대화')
+      expect(titles()).toEqual(['api 도는 대화'])
+      await userEvent.clear(box())
+      await userEvent.type(box(), 'web')
+      expect(screen.getByText('찾는 대화가 없습니다')).toBeInTheDocument()
+    })
+
+    it('Esc는 글만 비우고 밖으로 새지 않는다. 비어 있으면 밖의 것이다', async () => {
+      const outer = vi.fn()
+      renderSections()
+      await userEvent.type(box(), 'web')
+      document.addEventListener('keydown', outer)
+      await userEvent.keyboard('{Escape}')
+      expect(box()).toHaveValue('')
+      expect(outer).not.toHaveBeenCalled()
+      await userEvent.keyboard('{Escape}')
+      document.removeEventListener('keydown', outer)
+      expect(outer).toHaveBeenCalledOnce()
+      expect(document.querySelectorAll('.dock-section')).toHaveLength(3)
+    })
+
+    it('대화가 하나도 없으면 칸이 없다', () => {
+      renderSections({ list: [] })
+      expect(screen.queryByRole('searchbox')).toBeNull()
+    })
   })
 
   it('거른 결과가 비면 안내한다 (FR-10)', () => {

@@ -31,7 +31,7 @@ describe('workspace 삭제', () => {
     await waitConvStatus(page, null, 'succeeded')
     expect(logRuns()).toHaveLength(1)
 
-    await clickRowAction(page.locator('.ws-row', { hasText: WORKSPACE }), `${WORKSPACE} 삭제`)
+    await clickRowAction(page.locator('.ws-line', { hasText: WORKSPACE }), `${WORKSPACE} 삭제`)
     await page.getByLabel(`삭제하려면 ${WORKSPACE} 을 입력`).fill(WORKSPACE)
     await page.getByRole('button', { name: `${WORKSPACE} 삭제 확인` }).click()
     await workspaceButton.waitFor({ state: 'detached', timeout: 10_000 })

@@ -1,9 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { AddForm } from './AddForm'
 import { planUsageView } from '../planUsage'
 import { activityView, AGENT_ACTIVITY_TRIGGER_ID } from '../agentActivity'
 import { RenameField } from './RenameField'
 import { DeleteByName } from './DeleteByName'
+import { SidebarResizer } from './SidebarResizer'
+import { WorkspaceSwitcher } from './WorkspaceSwitcher'
+import { readSidebarWidth, writeSidebarWidth } from '../sidebarWidth'
 import { useClient } from '../client/ClientProvider'
 import { IconChart, IconClock, IconInbox, IconPencil, IconSettings, IconTrash, IconHome } from './icons'
 import type { AgentStatuses, InboxCounts, McpStatus, PlanUsage, QueueSnapshot, Workspace } from '@shared/models'
@@ -73,10 +76,32 @@ export function Sidebar({
 
   const [editing, setEditing] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
+  // 펼친 폭 — 여기서만 쓰므로 App에 두지 않는다 (docs/sdlc/sidebar-switcher/ FR-8)
+  const navRef = useRef<HTMLElement>(null)
+  const [width, setWidth] = useState(readSidebarWidth)
+  // 손을 뗀 순간 state는 마지막 이동을 아직 모를 수 있다
+  const unsavedWidth = useRef<number | null>(null)
+
+  // 고른 것만 남긴다. 아직 고르지 않았거나 목록에 없으면 전부 펼친다 (FR-1·6)
+  const picked = workspaces.find((w) => w.id === selectedId) ?? null
+  const inboxOf = (id: string) => counts.byWorkspace[id] ?? 0
 
   async function addWorkspace(name: string) {
     await client.workspaces.create({ name })
     await refresh()
+  }
+
+  /** 풍선에서 고른 곳으로 옮긴다. 떠나는 곳에 열려 있던 이름 바꾸기·삭제 확인은 남기지 않는다 */
+  function switchTo(id: string) {
+    setEditing(null)
+    setDeleting(null)
+    onSelect(id)
+  }
+
+  async function createAndOpen(name: string) {
+    const created = await client.workspaces.create({ name })
+    await refresh()
+    switchTo(created.id)
   }
 
   async function renameWorkspace(id: string, name: string) {
@@ -95,7 +120,12 @@ export function Sidebar({
   }
 
   return (
-    <nav className={collapsed ? 'sidebar sidebar-collapsed' : 'sidebar'}>
+    <>
+    <nav
+      ref={navRef}
+      className={collapsed ? 'sidebar sidebar-collapsed' : 'sidebar'}
+      style={!collapsed && width !== null ? { '--sidebar-width': `${width}px` } as CSSProperties : undefined}
+    >
       {/* workspace를 가로지르는 화면 둘. 아이콘 타일이 있어야 제목이 아니라 누르는 줄로 읽힌다(2026-10-07 —
           굵은 글자만 있던 "인박스"는 구획 제목처럼 보였다). 설정도 같은 모양이다. */}
       <div className="sidebar-nav">
@@ -174,16 +204,20 @@ export function Sidebar({
         </ul>
       )}
       {!collapsed && <>
-      <div className="ws-block">
-      <div className="sidebar-label">워크스페이스</div>
-      <AddForm placeholder="새 workspace 이름…" onSubmit={addWorkspace} focusRequested={focusWorkspaceAdd} onFocusConsumed={onFocusWorkspaceAddConsumed} />
+      <div className={picked ? 'ws-block ws-block-picked' : 'ws-block'}>
+      {!picked && (
+        <>
+          <div className="sidebar-label">워크스페이스</div>
+          <AddForm placeholder="새 workspace 이름…" onSubmit={addWorkspace} focusRequested={focusWorkspaceAdd} onFocusConsumed={onFocusWorkspaceAddConsumed} />
+        </>
+      )}
       {error && <div role="alert" className="form-error">{error}</div>}
       {loading && !error && <div className="sidebar-empty">불러오는 중…</div>}
       {!loading && !error && workspaces.length === 0 && (
         <div className="sidebar-empty">workspace가 없습니다</div>
       )}
       <ul>
-        {workspaces.map((w) => (
+        {(picked ? [picked] : workspaces).map((w) => (
           <li key={w.id} className="ws-row">
             <div className="ws-line">
             {editing === w.id ? (
@@ -198,9 +232,11 @@ export function Sidebar({
                 <button
                   type="button"
                   className={w.id === selectedId && view === 'workspace' ? 'ws ws-selected' : 'ws'}
+                  aria-current={w.id === selectedId && view === 'workspace' ? 'true' : undefined}
+                  title={w.name}
                   onClick={() => onSelect(w.id)}
                 >
-                  {w.name}
+                  <span className="ws-name">{w.name}</span>
                   {(counts.byWorkspace[w.id] ?? 0) > 0 && (
                     <span className="badge">{counts.byWorkspace[w.id]}</span>
                   )}
@@ -226,6 +262,9 @@ export function Sidebar({
                   </button>
                 </span>
               </>
+            )}
+            {picked && (
+              <WorkspaceSwitcher workspaces={workspaces} selectedId={picked.id} inboxOf={inboxOf} onPick={switchTo} onCreate={createAndOpen} />
             )}
             </div>
             {deleting === w.id && (
@@ -260,6 +299,20 @@ export function Sidebar({
       <ActivityButton status={mcpStatus} queue={queue} agents={agents} open={activityOpen} onToggle={onToggleActivity} />
       {planUsage && !collapsed && <PlanUsageRow usage={planUsage} />}
     </nav>
+    {!collapsed && (
+      <SidebarResizer
+        width={width}
+        shownWidth={() => navRef.current?.getBoundingClientRect().width ?? 0}
+        onResize={(px) => { unsavedWidth.current = px; setWidth(px) }}
+        onSave={() => {
+          if (unsavedWidth.current === null) return
+          writeSidebarWidth(unsavedWidth.current)
+          unsavedWidth.current = null
+        }}
+        onReset={() => { unsavedWidth.current = null; setWidth(null); writeSidebarWidth(null) }}
+      />
+    )}
+    </>
   )
 }
 

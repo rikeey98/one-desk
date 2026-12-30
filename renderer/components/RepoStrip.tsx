@@ -5,6 +5,7 @@ import { RenameField } from './RenameField'
 import { ConfirmButton } from './ConfirmButton'
 import type { ContextChip } from '../context'
 import { ContextPick } from './ContextPick'
+import { CopyButton } from './CopyButton'
 import { repoTitleOf } from '../agentEnv'
 import { useDrawings } from '../hooks/useDrawings'
 import { IconExternalLink, IconFolder, IconPencil, IconPlus, IconTrash } from './icons'
@@ -115,6 +116,8 @@ export function RepoStrip({ workspaceId, repos, error, refresh, selectedRepoId, 
                   >
                     <IconExternalLink />
                   </button>
+                  {/* 등록한 경로 그대로다 — WSL repo도 저장한 \\wsl$ 경로이고, 입력부의 `작업 디렉토리 경로 복사`와 같은 값이다 */}
+                  <CopyButton text={r.path} label={`${r.name} 경로 복사`} hint={`경로 복사 — ${r.path}`} />
                   <button
                     type="button"
                     className="row-action"

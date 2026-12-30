@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { Page } from 'playwright-core'
 import { launchApp, type AppSession } from './driver'
+import { createWorkspace } from './workspace'
 import { waitConvStatus } from './dock'
 
 /**
@@ -16,14 +17,6 @@ import { waitConvStatus } from './dock'
  */
 
 const HOME_ENV = { ONE_DESK_FAKE_AUTH: 'ok', ONE_DESK_FAKE_SCRIPT: 'home' }
-
-async function createWorkspace(page: Page, name: string): Promise<void> {
-  await page.getByPlaceholder('새 workspace 이름…').fill(name)
-  await page.getByPlaceholder('새 workspace 이름…').press('Enter')
-  const ws = page.getByRole('button', { name, exact: true })
-  await ws.waitFor({ state: 'visible', timeout: 10_000 })
-  await ws.click()
-}
 
 async function registerRepo(page: Page, name: string, path: string): Promise<void> {
   await page.getByRole('button', { name: 'repo 등록' }).click()

@@ -2,7 +2,7 @@ import { withShortcut } from '../shortcut'
 import { RenameField } from './RenameField'
 import { IconCheck, IconChevronRight, IconClose, IconPencil, IconPlus } from './icons'
 import { RUN_STATUS_LABELS } from '../runStatus'
-import { cwdName, foldByIssue, repoOfConversation, titleOf, type Conversation, type RepoSection } from '../conversation'
+import { cwdName, foldByIssue, repoOfConversation, titleOf, type Conversation, type ConversationHit, type RepoSection } from '../conversation'
 import type { Repo } from '@shared/models'
 
 /** 좁은 칸이라 날짜는 버린다 — 같은 대화를 며칠에 걸쳐 이어가는 일은 드물다. */
@@ -41,7 +41,7 @@ function sectionName(section: RepoSection): string {
  * 줄 끝 아이콘은 평소 폭 0이고 hover·포커스에만 펼쳐진다(`.ws-actions`와 같은 패턴).
  * 겹쳐 두면 제목 가운데를 누르는 클릭을 아이콘이 가로챈다 — repo 줄에서 실측된 것이다.
  */
-function Row({ conv, label = conv.title, nested = false, showRepo = true, selected, repos, onPick, onRename, onClose, renaming, onStartRename, onCancelRename }: {
+function Row({ conv, label = conv.title, nested = false, showRepo = true, markClosed = false, selected, repos, onPick, onRename, onClose, renaming, onStartRename, onCancelRename }: {
   conv: Conversation
   /** 줄에 보이는 이름. 이슈 묶음 안에서는 제목이 전부 이슈 이름이라 다른 것을 보인다 */
   label?: string
@@ -49,6 +49,8 @@ function Row({ conv, label = conv.title, nested = false, showRepo = true, select
   nested?: boolean
   /** 메타에 repo 이름을 쓰는가 — repo 구획·거름 안에서는 머리가 말한다 (dock-repo-sections FR-4) */
   showRepo?: boolean
+  /** 끝낸 대화라고 적는가 — 찾기 결과에는 끝낸 것과 아닌 것이 섞여 선다 */
+  markClosed?: boolean
   selected: boolean
   repos: Repo[]
   onPick: (conv: Conversation) => void
@@ -110,6 +112,7 @@ function Row({ conv, label = conv.title, nested = false, showRepo = true, select
           <span className="dock-conv-title" title={label}>{label}</span>
         </span>
         <span className="dock-conv-meta">
+          {markClosed && conv.closedAt !== null && <span className="dock-conv-when">끝낸 대화 · </span>}
           {showRepo && <RepoName name={repoLabel(conv, repos)} />}
           <span className="dock-conv-when">{showRepo && ' · '}{conv.runs.length}턴 · {when(conv)}</span>
         </span>
@@ -236,7 +239,7 @@ function SectionHeader({ section, collapsed, onToggle }: {
  */
 export function ConversationList({
   open, closed, selectedId, isNew, repos, repoNames, showClosed, renamingId, expandedIssues,
-  sections, collapsedSections, onToggleSection, filterRepo, onClearFilter,
+  sections, collapsedSections, onToggleSection, filterRepo, onClearFilter, query, onQuery, hits,
   onPickNew, onPick, onRename, onClose, onToggleClosed, onStartRename, onCancelRename, onToggleIssue
 }: {
   /** 끝나지 않은 대화. 마지막 턴 최신순 */
@@ -267,6 +270,11 @@ export function ConversationList({
   /** 사이드바에서 고른 repo — 목록은 이미 걸러져 온다 (FR-8). null이면 거름이 없다 */
   filterRepo: Repo | null
   onClearFilter: () => void
+  /** 대화 찾기의 글 (docs/sdlc/sidebar-switcher/ FR-10). null이면 칸이 없다 — 찾을 대화가 하나도 없다 */
+  query: string | null
+  onQuery: (query: string) => void
+  /** 찾은 대화. null이면 찾는 중이 아니다 */
+  hits: ConversationHit[] | null
   onPickNew: () => void
   onPick: (conv: Conversation) => void
   onRename: (conv: Conversation, title: string) => void
@@ -279,14 +287,15 @@ export function ConversationList({
   // 구획·거름 안에서는 줄마다 repo 이름을 쓰지 않는다 — 머리(거름 줄)가 말한다 (FR-4)
   const showRepo = repoNames && sections === null && filterRepo === null
 
-  function row(conv: Conversation, nested = false) {
+  function row(conv: Conversation, nested = false, hitLabel: string | null = null) {
     return (
       <Row
         key={conv.id}
         conv={conv}
-        showRepo={showRepo}
+        showRepo={hitLabel !== null ? repoNames : showRepo}
+        markClosed={hitLabel !== null}
         // 묶음 안에서는 제목이 전부 이슈 이름이다 — 붙인 이름이 없으면 첫 지시로 가른다.
-        label={nested && !conv.named ? titleOf(conv.runs[0]!) : conv.title}
+        label={hitLabel ?? (nested && !conv.named ? titleOf(conv.runs[0]!) : conv.title)}
         nested={nested}
         selected={!isNew && conv.id === selectedId}
         repos={repos}
@@ -334,6 +343,23 @@ export function ConversationList({
         <IconPlus width="14" height="14" />
         새 대화
       </button>
+      {query !== null && (
+        <input
+          type="search"
+          className="dock-find"
+          aria-label="대화 찾기"
+          placeholder="대화 찾기"
+          value={query}
+          onChange={(e) => onQuery(e.target.value)}
+          onKeyDown={(e) => {
+            // Esc는 안쪽부터 푼다 — 찾던 글만 비우고 열린 이슈까지 닫지 않는다
+            if (e.key !== 'Escape' || query === '') return
+            e.preventDefault()
+            e.stopPropagation()
+            onQuery('')
+          }}
+        />
+      )}
       {filterRepo && (
         <div className="dock-filter" role="status">
           <span className="dock-filter-label"><b>{filterRepo.name}</b> 대화만</span>
@@ -342,10 +368,13 @@ export function ConversationList({
           </button>
         </div>
       )}
-      {filterRepo && open.length === 0 && (
+      {hits !== null && (hits.length > 0
+        ? <ul className="dock-conv-list" aria-label="찾은 대화">{hits.map((hit) => row(hit.conversation, false, hit.label))}</ul>
+        : <p className="dock-conv-empty" role="status">찾는 대화가 없습니다</p>)}
+      {hits === null && filterRepo && open.length === 0 && (
         <p className="dock-conv-empty">{filterRepo.name}에서 나눈 대화가 없습니다</p>
       )}
-      <ul className="dock-conv-list">
+      {hits === null && <ul className="dock-conv-list">
         {sections === null
           ? rows(open)
           : sections.flatMap((section) => [
@@ -357,10 +386,10 @@ export function ConversationList({
             />,
             ...(collapsedSections.has(section.key) ? [] : rows(section.conversations))
           ])}
-      </ul>
+      </ul>}
       {/* 끝낸 것이 없으면 토글 자체를 그리지 않는다 (FR-20) — 늘 0이 붙어 있으면
           눈이 걸러내고, 처음 쓰는 사람에게는 무엇을 여는 것인지도 알 수 없다. */}
-      {closed.length > 0 && (
+      {hits === null && closed.length > 0 && (
         <>
           <button
             type="button"

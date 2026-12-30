@@ -1,8 +1,9 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ClientProvider } from '../client/ClientProvider'
 import { Sidebar } from './Sidebar'
+import { readSidebarWidth } from '../sidebarWidth'
 import type { OneDeskClient } from '@shared/client'
 import type { AgentStatuses, InboxCounts, McpStatus, PlanUsage, QueueSnapshot, Workspace } from '@shared/models'
 
@@ -508,10 +509,7 @@ describe('대화 목록의 자리 (docs/sdlc/sidebar-conversations/ FR-1·2·4)'
 
   it('워크스페이스 카드 바로 아래, 설정 위에 선다', () => {
     const slot = slotOf({})!
-    const block = screen.getByText('워크스페이스').parentElement!
-    expect(block).toHaveClass('ws-block')
-    expect(within(block).getByRole('button', { name: '개인' })).toBeInTheDocument()
-    expect(within(block).getByPlaceholderText('새 workspace 이름…')).toBeInTheDocument()
+    const block = screen.getByRole('button', { name: '개인' }).closest('.ws-block')!
     expect(block.nextElementSibling).toBe(slot)
     expect(slot.nextElementSibling).toBe(screen.getByRole('button', { name: '설정' }))
   })
@@ -522,5 +520,133 @@ describe('대화 목록의 자리 (docs/sdlc/sidebar-conversations/ FR-1·2·4)'
     ['고른 워크스페이스가 없으면', { selectedId: null }]
   ])('%s 없다', (_name, over) => {
     expect(slotOf(over)).toBeUndefined()
+  })
+})
+
+describe('고른 워크스페이스만 남는 카드 (docs/sdlc/sidebar-switcher/)', () => {
+  const three = [makeWorkspace('개인', 'w1'), makeWorkspace('회사', 'w2'), makeWorkspace('회사 도구', 'w3')]
+  const swap = () => screen.getByRole('button', { name: '워크스페이스 바꾸기' })
+  const options = () => screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))
+
+  it('고르면 그것만 남고, 다른 곳의 수와 인박스 합을 단추가 말한다 (FR-1·2)', () => {
+    renderSidebar({ workspaces: three, selectedId: 'w2', counts: { total: 6, byWorkspace: { w1: 2, w2: 1, w3: 3 } } })
+    expect([...document.querySelectorAll('.ws')].map((el) => el.textContent)).toEqual(['회사1'])
+    expect(swap()).toHaveTextContent('5다른 곳 2')
+    expect(swap()).toHaveAccessibleDescription('다른 워크스페이스 2개 · 인박스 5건')
+    expect(screen.queryByPlaceholderText('새 workspace 이름…')).toBeNull()
+  })
+
+  it.each([['고르지 않았으면', null], ['고른 것이 목록에 없으면', 'gone']])('%s 전체 목록과 새 이름 칸이 선다 (FR-6)', (_name, selectedId) => {
+    renderSidebar({ workspaces: three, selectedId })
+    expect(document.querySelectorAll('.ws')).toHaveLength(3)
+    expect(screen.getByPlaceholderText('새 workspace 이름…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '워크스페이스 바꾸기' })).toBeNull()
+  })
+
+  it('열면 찾기 칸에 포커스가 있고, 찾아서 화살표와 Enter로 옮긴다 (FR-3·5)', async () => {
+    const onSelect = vi.fn()
+    renderSidebar({ workspaces: three, selectedId: 'w1', onSelect, counts: { total: 3, byWorkspace: { w3: 3 } } })
+    await userEvent.click(swap())
+    expect(screen.getByRole('combobox', { name: '워크스페이스 찾기' })).toHaveFocus()
+    expect(options()).toEqual(['개인', '회사', '회사 도구'])
+    expect(screen.getByRole('option', { name: '개인' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('option', { name: '회사 도구' })).toHaveAccessibleDescription('인박스 3건')
+    expect(screen.getAllByRole('button', { name: '개인' })).toHaveLength(1)
+
+    await userEvent.keyboard('회사')
+    expect(options()).toEqual(['회사', '회사 도구'])
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    expect(onSelect).toHaveBeenCalledWith('w3')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('없는 이름이면 그렇다고 말하고 Enter는 아무 데도 가지 않는다', async () => {
+    const onSelect = vi.fn()
+    renderSidebar({ workspaces: three, selectedId: 'w1', onSelect })
+    await userEvent.click(swap())
+    await userEvent.keyboard('없는 곳{Enter}')
+    expect(screen.getByText('찾는 이름이 없습니다')).toBeInTheDocument()
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('Esc는 풍선만 닫고 밖으로 새지 않으며, 단추로 포커스가 돌아온다', async () => {
+    const outer = vi.fn()
+    document.addEventListener('keydown', outer)
+    renderSidebar({ workspaces: three, selectedId: 'w1' })
+    await userEvent.click(swap())
+    await userEvent.keyboard('{Escape}')
+    document.removeEventListener('keydown', outer)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(swap()).toHaveFocus()
+    expect(outer).not.toHaveBeenCalled()
+
+    await userEvent.click(swap())
+    await userEvent.click(screen.getByRole('button', { name: '설정' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('풍선에서 만들면 목록을 다시 읽은 뒤 만든 곳으로 옮긴다 (FR-4)', async () => {
+    const order: string[] = []
+    const base = makeClient()
+    const client = { ...base, workspaces: { ...base.workspaces, create: vi.fn().mockResolvedValue(makeWorkspace('새 곳', 'w9')) } } as unknown as OneDeskClient
+    renderSidebar({
+      client, workspaces: [three[0]!], selectedId: 'w1',
+      refresh: async () => { order.push('refresh') }, onSelect: (id) => { order.push(id) }
+    })
+    expect(swap()).toHaveTextContent('새로 만들기')
+    await userEvent.click(swap())
+    await userEvent.type(screen.getByPlaceholderText('새 workspace 이름…'), '새 곳{Enter}')
+    await waitFor(() => expect(order).toEqual(['refresh', 'w9']))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('만들기가 실패하면 풍선이 열린 채 이유를 보인다', async () => {
+    const base = makeClient()
+    const client = { ...base, workspaces: { ...base.workspaces, create: vi.fn().mockRejectedValue(new Error('같은 이름이 있습니다')) } } as unknown as OneDeskClient
+    const onSelect = vi.fn()
+    renderSidebar({ client, workspaces: three, selectedId: 'w1', onSelect })
+    await userEvent.click(swap())
+    await userEvent.type(screen.getByPlaceholderText('새 workspace 이름…'), '회사{Enter}')
+    expect(await screen.findByText('같은 이름이 있습니다')).toBeInTheDocument()
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+})
+
+describe('사이드바 폭 (docs/sdlc/sidebar-switcher/ FR-8·9)', () => {
+  afterEach(() => { localStorage.clear() })
+  const grip = () => screen.getByRole('separator', { name: '사이드바 폭 조절' })
+  // jsdom의 PointerEvent는 좌표를 버린다
+  const drag = (el: Element | Window, type: string, clientX: number) => fireEvent(el, new MouseEvent(type, { bubbles: true, clientX }))
+  const shown = () => (document.querySelector('.sidebar') as HTMLElement).style.getPropertyValue('--sidebar-width')
+
+  it('끌면 그만큼 넓어지고 손을 떼면 기억하며, 두 번 누르면 기본값이다', () => {
+    renderSidebar()
+    vi.spyOn(document.querySelector('.sidebar')!, 'getBoundingClientRect').mockReturnValue({ width: 300 } as DOMRect)
+    expect(grip()).toHaveAttribute('aria-valuenow', '300')
+    drag(grip(), 'pointerdown', 300)
+    drag(window, 'pointermove', 330)
+    expect(shown()).toBe('330px')
+    expect(readSidebarWidth()).toBeNull()
+    fireEvent.pointerUp(window)
+    expect(readSidebarWidth()).toBe(330)
+    drag(window, 'pointermove', 400)
+    expect(shown()).toBe('330px')
+    fireEvent.doubleClick(grip())
+    expect(shown()).toBe('')
+    expect(readSidebarWidth()).toBeNull()
+  })
+
+  it('화살표로도 바꾸고, 기억한 폭으로 다시 선다. 접히면 경계가 없다', () => {
+    localStorage.setItem('one-desk.sidebar.width', '320')
+    renderSidebar()
+    vi.spyOn(document.querySelector('.sidebar')!, 'getBoundingClientRect').mockReturnValue({ width: 320 } as DOMRect)
+    expect(shown()).toBe('320px')
+    fireEvent.keyDown(grip(), { key: 'ArrowLeft' })
+    fireEvent.keyUp(grip(), { key: 'ArrowLeft' })
+    expect(readSidebarWidth()).toBe(304)
+    cleanup()
+    renderSidebar({ collapsed: true })
+    expect(screen.queryByRole('separator')).toBeNull()
+    expect(shown()).toBe('')
   })
 })

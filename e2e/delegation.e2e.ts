@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import type { Page } from 'playwright-core'
 import { launchApp, type AppSession } from './driver'
+import { createWorkspace, openWorkspace } from './workspace'
 import { convRow } from './dock'
 
 /**
@@ -65,12 +66,6 @@ const worktrees = (app: AppSession) => query<WorktreeRow>(app, 'SELECT path, bra
 /** 경로 비교 — Windows는 드라이브 글자의 대소문자와 짧은 이름(8.3)이 갈릴 수 있다 */
 const canon = (p: string) => realpathSync.native(p.trim()).toLowerCase()
 
-async function addWorkspace(page: Page, name: string): Promise<void> {
-  await page.getByPlaceholder('새 workspace 이름…').fill(name)
-  await page.getByPlaceholder('새 workspace 이름…').press('Enter')
-  await page.getByRole('button', { name, exact: true }).click()
-}
-
 async function addRepo(page: Page, name: string, path: string): Promise<void> {
   await page.getByRole('button', { name: 'repo 등록' }).click()
   await page.getByPlaceholder('repo 이름').fill(name)
@@ -92,7 +87,7 @@ async function pickRepo(page: Page, name: string): Promise<void> {
 
 /** 설정에서 그 workspace 화면으로 돌아와 repo를 다시 고른다 */
 async function backTo(page: Page, workspace: string, repo: string): Promise<void> {
-  await page.getByRole('button', { name: workspace, exact: true }).click()
+  await openWorkspace(page, workspace)
   await pickRepo(page, repo)
 }
 
@@ -158,7 +153,7 @@ describe('맡긴 이슈 (docs/sdlc/delegated-issues/)', () => {
     const api = makeRepo(app.repoDir, 'api')
     const web = makeRepo(app.repoDir, 'web')
 
-    await addWorkspace(page, 'ws-a')
+    await createWorkspace(page, 'ws-a')
     await addRepo(page, 'api', api)
     await addIssue(page, '로그인 고치기', '세션 만료를 고친다')
     await addIssue(page, '안 맡긴 것', '사람이 할 일')
@@ -167,7 +162,7 @@ describe('맡긴 이슈 (docs/sdlc/delegated-issues/)', () => {
     await expect.poll(() => strip(page).textContent(), WAIT).toContain('자동 모델이 정해지지 않았습니다')
     await page.keyboard.press('Escape')
 
-    await addWorkspace(page, 'ws-b')
+    await createWorkspace(page, 'ws-b')
     await addRepo(page, 'web', web)
     await addIssue(page, '내보내기 고치기', 'CSV 머리 줄을 고친다')
     await delegate(page, '내보내기 고치기')
@@ -232,7 +227,7 @@ describe('맡긴 이슈 (docs/sdlc/delegated-issues/)', () => {
     const { page } = app
     const api = makeRepo(app.repoDir, 'api')
 
-    await addWorkspace(page, 'ws-a')
+    await createWorkspace(page, 'ws-a')
     await addRepo(page, 'api', api)
     await openSettings(page)
     await setAutoModel(page, 'fake-auto')
@@ -297,7 +292,7 @@ describe('맡긴 이슈 (docs/sdlc/delegated-issues/)', () => {
     // 자식 하나를 띄워 두고 끝나지 않는다 — 제 pid와 자식의 pid를 파일에 남긴다
     const hanging = 'node -e "const c=require(\'child_process\').spawn(process.execPath,[\'-e\',\'setInterval(()=>{},1000)\'],{stdio:\'ignore\'});require(\'fs\').writeFileSync(require(\'path\').join(process.env.ONE_DESK_REPO_PATH,\'..\',\'child.pid\'),process.pid+\',\'+c.pid);setInterval(()=>{},1000)"'
 
-    await addWorkspace(page, 'ws-a')
+    await createWorkspace(page, 'ws-a')
     await addRepo(page, 'api', api)
     await openSettings(page)
     await setAutoModel(page, 'fake-auto')

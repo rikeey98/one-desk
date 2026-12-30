@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  contextOf, conversationIdOf, filterByRepo, foldByIssue, groupConversations, repoOfConversation, sectionByRepo,
+  contextOf, conversationIdOf, filterByRepo, foldByIssue, groupConversations, repoOfConversation, searchConversations, sectionByRepo,
   titleOf
 } from './conversation'
 import type { Repo, Run } from '@shared/models'
@@ -323,5 +323,35 @@ describe('repo로 나누기 (docs/sdlc/dock-repo-sections/)', () => {
   it('거름은 그 repo의 대화만 남긴다 (FR-8)', () => {
     expect(filterByRepo(groupConversations(runs), repos, 'r-web').map((c) => c.id)).toEqual(['w1'])
     expect(filterByRepo(groupConversations(runs), repos, 'gone')).toEqual([])
+  })
+})
+
+describe('searchConversations (docs/sdlc/sidebar-switcher/ FR-10·11)', () => {
+  const repos = [{ id: 'r-api', workspaceId: 'ws', name: 'Payments', path: '/work/api', description: null, sortOrder: 0, agentEnv: 'host', setupCommand: null, worktreePaths: [], createdAt: 0 }] as Repo[]
+  const conversations = groupConversations([
+    makeRun({ id: 'c3', createdAt: 30, cwd: '/work/api', title: '환불 정리', userPrompt: '느린 쿼리를 찾아줘\n자세한 설명' }),
+    makeRun({ id: 'c2', createdAt: 20, issue: { id: 'i', title: 'Webhook 서명' }, userPrompt: '재현부터' }),
+    makeRun({ id: 'c1', createdAt: 10, userPrompt: '환불 화면 고치기', closedAt: 5 })
+  ])
+  const found = (query: string) => searchConversations(conversations, repos, query)?.map((h) => [h.conversation.id, h.label])
+
+  it('제목 · 이슈 · repo에서 대소문자 없이 찾고, 끝낸 것까지 받은 순서로 준다', () => {
+    expect(found('환불')).toEqual([['c3', '환불 정리'], ['c1', '환불 화면 고치기']])
+    expect(found('webhook')).toEqual([['c2', 'Webhook 서명']])
+    expect(found('payments')).toEqual([['c3', '환불 정리']])
+  })
+
+  it('띄어 쓴 낱말은 전부 있어야 한다 — 서로 다른 자리에 있어도 된다', () => {
+    expect(found('  payments  환불 ')).toEqual([['c3', '환불 정리']])
+    expect(found('환불 서명')).toEqual([])
+  })
+
+  it('첫 지시에서 찾았으면 그 지시를 보인다 — 붙인 이름만 보이면 왜 걸렸는지 알 수 없다', () => {
+    expect(found('쿼리')).toEqual([['c3', '느린 쿼리를 찾아줘']])
+  })
+
+  it('찾을 말이 없으면 빈 목록이 아니라 null이다', () => {
+    expect(found('   ')).toBeUndefined()
+    expect(searchConversations(conversations, repos, '')).toBeNull()
   })
 })

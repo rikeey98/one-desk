@@ -5,6 +5,7 @@ import { basename, join, resolve } from 'node:path'
 import type { Page } from 'playwright-core'
 import { launchApp, type AppSession } from './driver'
 import { waitConvStatus } from './dock'
+import { createWorkspace } from './workspace'
 
 /**
  * 홈 대화 (`docs/sdlc/home-conversation/` spec §4) — 홈 화면 바닥의 도크에서 보낸 대화가 홈 폴더 · 읽기 전용으로 돌고, 가짜 MCP CLI가
@@ -22,11 +23,7 @@ interface Capture {
 
 async function addWorkspace(app: AppSession, ws: string, repoName: string): Promise<void> {
   const page = app.page
-  await page.getByPlaceholder('새 workspace 이름…').fill(ws)
-  await page.getByPlaceholder('새 workspace 이름…').press('Enter')
-  const wsButton = page.getByRole('button', { name: ws, exact: true })
-  await wsButton.waitFor({ state: 'visible', timeout: 10_000 })
-  await wsButton.click()
+  await createWorkspace(page, ws)
   await page.getByRole('button', { name: 'repo 등록' }).click()
   await page.getByPlaceholder('repo 이름').fill(repoName)
   await page.getByPlaceholder('/절대/경로').fill(app.repoDir)
@@ -93,7 +90,9 @@ describe('홈 대화', () => {
       expect(rows.map((r) => r.workspaceName).sort()).toEqual(['e2e-개인', 'e2e-회사'])
 
       // 사이드바에는 두 workspace뿐이다
-      expect(await page.locator('.ws-row').count()).toBe(2)
+      await page.getByRole('button', { name: '워크스페이스 바꾸기' }).click()
+      expect(await page.getByRole('dialog', { name: '워크스페이스 고르기' }).getByRole('option').count()).toBe(2)
+      await page.keyboard.press('Escape')
 
       // 인박스에 홈으로 뜨고, 대화 열기가 홈 화면의 도크로 연다
       await page.getByRole('button', { name: /^인박스\s*[\d!]*$/ }).click()

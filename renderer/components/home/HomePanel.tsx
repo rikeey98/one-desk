@@ -9,7 +9,7 @@ import { HomeWorkspaces } from './HomeWorkspaces'
 import { HomeSetup } from './HomeSetup'
 import { HomeDelegations } from './HomeDelegations'
 
-/** 이 .home 폭부터 둘·셋 열이고 타임라인을 그린다 (FR-13) — 창 폭 1280px(사이드바 236 + 여백)에 해당한다. CSS 컨테이너 쿼리와 같은 수다 */
+/** 이 .home 폭부터 둘·셋 열이고 타임라인을 그린다 (FR-13) — 사이드바가 기본 폭(300px)이면 창 폭 약 1,364px에 해당한다. CSS 컨테이너 쿼리와 같은 수다 */
 export const HOME_WIDE_PX = 1040
 
 /** 홈 줄의 행동 — 전부 App이 내리는 **필수** prop이다(FR-8, CLAUDE.md "배선도 검증 대상") */

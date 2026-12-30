@@ -192,6 +192,29 @@ export function sectionByRepo(conversations: readonly Conversation[], repos: rea
 }
 
 /** 사이드바에서 고른 repo의 대화만 (FR-8) */
+/** 찾기에 걸린 대화 한 줄 */
+export interface ConversationHit {
+  conversation: Conversation
+  /** 줄에 보일 이름 — 제목 쪽에서 찾았으면 제목, 첫 지시에서 찾았으면 그 지시다. 왜 걸렸는지 보여야 한다 */
+  label: string
+}
+
+/**
+ * 대화 찾기 (docs/sdlc/sidebar-switcher/ FR-10·11). 띄어 쓴 낱말이 전부 들어 있어야 한다. 받은 순서를 지킨다. 찾을 말이 없으면 null이다 —
+ * 빈 목록과 다르다("찾지 않는 중"이지 "못 찾았다"가 아니다).
+ */
+export function searchConversations(conversations: readonly Conversation[], repos: readonly Repo[], query: string): ConversationHit[] | null {
+  const words = query.toLowerCase().split(/\s+/).filter((word) => word !== '')
+  if (words.length === 0) return null
+  return conversations.flatMap((conversation) => {
+    const names = [conversation.title, conversation.issue?.title, repoOfConversation(conversation, repos)?.name].join('\n').toLowerCase()
+    if (words.every((word) => names.includes(word))) return [{ conversation, label: conversation.title }]
+    const first = titleOf(conversation.runs[0]!)
+    const all = `${names}\n${first.toLowerCase()}`
+    return words.every((word) => all.includes(word)) ? [{ conversation, label: first }] : []
+  })
+}
+
 export function filterByRepo(conversations: readonly Conversation[], repos: readonly Repo[], repoId: string): Conversation[] {
   return conversations.filter((c) => repoOfConversation(c, repos)?.id === repoId)
 }

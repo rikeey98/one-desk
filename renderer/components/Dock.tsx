@@ -18,7 +18,7 @@ import { DrawingPane } from './drawing/DrawingPane'
 import { CodePaneContext, useCodePaneSlot, type CodePaneOpener } from './code/CodePaneContext'
 import { paneTarget, worktreeNoteOf } from '../code/target'
 import type { PaneKind } from '../code/layout'
-import { conversationIdOf, filterByRepo, groupConversations, repoOfConversation, sectionByRepo, type Conversation } from '../conversation'
+import { conversationIdOf, filterByRepo, groupConversations, repoOfConversation, searchConversations, sectionByRepo, type Conversation } from '../conversation'
 import { readCollapsedSections, writeCollapsedSections } from '../dockSections'
 import { confirmSeen as confirmConversationSeen } from '../conversationSeen'
 import type { ContextChip } from '../context'
@@ -148,6 +148,9 @@ export function Dock({
   // 대화를 동시에 고치는 상태가 생기지 않는다. `where`가 어느 자리의 입력칸인지를 가른다.
   const [renaming, setRenaming] = useState<{ id: string; where: 'list' | 'header' } | null>(null)
 
+  // 대화 찾기의 글 (docs/sdlc/sidebar-switcher/ FR-10~12)
+  const [query, setQuery] = useState('')
+
   // workspace가 바뀌면 고른 대화·보기·이름 편집을 처음으로 돌린다 (spec FR-22). App은
   // Dock에 key를 주지 않아 workspace를 바꿔도 다시 마운트되지 않는다 — 남겨 두면 새
   // workspace의 목록 위에 옛 선택이 걸리고, useRuns가 새 목록을 받기 전의 찰나에는 옛
@@ -165,6 +168,7 @@ export function Dock({
     setPickedId(null)
     setRenaming(null)
     setActionError(null)
+    setQuery('')
   }
 
   // useRuns는 최신순 평평한 목록을 준다. 목록은 run이 아니라 대화 단위다.
@@ -189,6 +193,11 @@ export function Dock({
     () => (filterRepo ? filterByRepo(closedConversations, repos, filterRepo.id) : closedConversations),
     [closedConversations, repos, filterRepo]
   )
+  // 찾는 동안에는 끝낸 대화까지 최신순 한 목록이다. 거름은 그대로 걸린다
+  const hits = useMemo(
+    () => searchConversations(filterRepo ? filterByRepo(conversations, repos, filterRepo.id) : conversations, repos, query),
+    [conversations, repos, filterRepo, query]
+  )
   // 구획이 하나뿐이면 머리 없이 지금 목록 그대로다 (FR-5)
   const sections = useMemo(() => {
     if (filterRepo) return null
@@ -208,6 +217,8 @@ export function Dock({
     revealIssueOf(focusConversationId)
     setPickedId(focusConversationId)
     setView('conversation')
+    // 찾던 글에 가려 방금 연 대화가 목록에 없으면 안 된다
+    setQuery('')
     reveal()
     if (focusReply) setReplyRequested(true)
     onFocusConsumed()
@@ -300,6 +311,7 @@ export function Dock({
     setRevealPending(conversationIdOf(run))
     setPickedId(conversationIdOf(run))
     setView('conversation')
+    if (view === 'new') setQuery('')
     reveal()
     onRunStarted(run)
   }
@@ -418,6 +430,9 @@ export function Dock({
       onToggleSection={toggleSection}
       filterRepo={filterRepo}
       onClearFilter={onClearRepoFilter}
+      query={conversations.length > 0 ? query : null}
+      onQuery={setQuery}
+      hits={hits}
       selectedId={selected?.id ?? null}
       isNew={view === 'new'}
       repos={repos}

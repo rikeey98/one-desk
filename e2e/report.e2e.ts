@@ -2,18 +2,10 @@ import { describe, it, expect } from 'vitest'
 import type { Page } from 'playwright-core'
 import { launchApp } from './driver'
 import { waitConvStatus } from './dock'
+import { createWorkspace } from './workspace'
 
 /** 리포트의 `agent에게 다듬기`가 채우는 지시 — `renderer/components/ReportPanel.tsx`의 POLISH_PROMPT (e2e는 renderer를 import하지 않는다) */
 const POLISH_PROMPT = '아래 리포트를 바탕으로 팀에 공유할 보고를 써 줘. 완료한 일, 진행 중인 일, 막힌 것 순서로. 리포트에 없는 것은 필요하면 직접 찾아 읽어.'
-
-async function makeWorkspace(page: Page, name: string) {
-  await page.getByPlaceholder('새 workspace 이름…').fill(name)
-  await page.getByPlaceholder('새 workspace 이름…').press('Enter')
-  const ws = page.getByRole('button', { name, exact: true })
-  await ws.waitFor({ state: 'visible', timeout: 10_000 })
-  await ws.click()
-  return ws
-}
 
 async function addIssue(page: Page, title: string) {
   const input = page.getByPlaceholder('새 이슈 (첫 줄이 제목)')
@@ -36,7 +28,7 @@ describe('기간 리포트', () => {
 
     try {
       // workspace A — 이슈 하나와 대화 하나(가짜 CLI)
-      await makeWorkspace(page, 'rep-a')
+      await createWorkspace(page, 'rep-a')
       await page.getByRole('button', { name: 'repo 등록' }).click()
       await page.getByPlaceholder('repo 이름').fill('샘플')
       await page.getByPlaceholder('/절대/경로').fill(app.repoDir)
@@ -48,7 +40,7 @@ describe('기간 리포트', () => {
       await waitConvStatus(page, null, ['succeeded', 'failed'])
 
       // workspace B — 이슈 하나. 마지막으로 고른 workspace라 메모가 여기로 간다
-      await makeWorkspace(page, 'rep-b')
+      await createWorkspace(page, 'rep-b')
       await addIssue(page, '리포트 이슈 B')
 
       // 리포트 — 기본은 "지난주"라 방금 만든 것이 없을 수 있다. 이번 주로 고른다

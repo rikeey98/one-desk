@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
 import { launchApp } from './driver'
+import { clickRowAction } from './rowAction'
 
 describe('repo 폴더 선택', () => {
   it('대화상자에서 고른 폴더로 repo가 등록된다', async () => {
@@ -27,5 +28,18 @@ describe('repo 폴더 선택', () => {
 
     await page.getByRole('button', { name: '추가' }).click()
     await page.getByRole('button', { name: `${name} repo` }).waitFor({ state: 'visible', timeout: 10_000 })
+
+    // repo 줄의 복사는 등록한 절대 경로를 시스템 클립보드에 쓴다 — 사용자의 클립보드를 덮으므로 되돌린다
+    const read = () => app.electron.evaluate(({ clipboard }) => clipboard.readText())
+    const saved = await read()
+    try {
+      const row = page.locator('.repo-slot').filter({ has: page.getByRole('button', { name: `${name} repo` }) })
+      await clickRowAction(row, `${name} 경로 복사`)
+      await expect.poll(read).toBe(app.repoDir)
+      const dir = process.env['ONE_DESK_CAPTURE_DIR']
+      if (dir) await page.screenshot({ path: join(dir, 'repo-copy.png') })
+    } finally {
+      await app.electron.evaluate(({ clipboard }, text) => { clipboard.writeText(text) }, saved).catch(() => {})
+    }
   })
 })

@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react'
 import { readSidebarCollapsed, writeSidebarCollapsed } from '../sidebarCollapsed'
 
 /**
- * 이 폭 아래에서는 사이드바(236px)를 펴 두면 세 패널이 제목 목록 폭까지 눌린다. CSS 픽셀이라 200% 확대도 걸린다
+ * 이 폭 아래에서는 사이드바(`sidebarWidth.ts` — 창 폭의 33%까지)를 펴 두면 대화가 제목 목록 폭까지 눌린다. CSS 픽셀이라 200% 확대도 걸린다
  * (better-layout 검토, 2026-11-09).
  */
 export const NARROW_WINDOW_QUERY = '(max-width: 900px)'

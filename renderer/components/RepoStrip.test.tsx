@@ -91,6 +91,17 @@ describe('RepoStrip', () => {
         />
       </ClientProvider>
     )
+    // 복사하는 것은 풍선의 표시가 아니라 등록한 경로 그대로다
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      await userEvent.click(await screen.findByRole('button', { name: 'wsl-api 경로 복사' }))
+      expect(writeText).toHaveBeenLastCalledWith('\\\\wsl$\\Ubuntu-24.04\\home\\me\\api')
+      await userEvent.click(screen.getByRole('button', { name: 'web-client 경로 복사' }))
+      expect(writeText).toHaveBeenLastCalledWith('/tmp/web')
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
     const card = await screen.findByRole('button', { name: 'wsl-api repo' })
     expect(card).toHaveTextContent('wsl-apiWSL')
     expect(card).toHaveAttribute('title', 'WSL · Ubuntu-24.04 · /home/me/api')

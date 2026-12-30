@@ -770,6 +770,16 @@ workspace를 사이드바와 따로 고른다(App의 `settingsWorkspaceId`). **�
 - **접고 최대화하고 높이를 끄는 도크는 홈 도크뿐이다**(`DockFrame` — 홈 · 리포트 화면). `Dock`의 `variant`가 workspace면 틀 없이 `.dock-fill`이다.
 - `e2e/right-tabs.e2e.ts`가 폭 · 스크롤 · 포커스 · 좁은 창 · 나란히를 실제 창으로 본다.
 
+**사이드바 카드에는 고른 워크스페이스만 남는다 — 나머지는 찾기 목록이다** (`docs/sdlc/sidebar-switcher/`, 2026-12-30). 렌더러만, 마이그레이션 · IPC 없음. 워크스페이스 12개 · 대화 36개면
+1440×900에서 대화가 3개만 보이고 고른 워크스페이스는 카드 밖으로 밀렸다. 바로 아래 절의 "이름표 · 추가 칸 · 목록"은 **아직 고르지 않았을 때**의 모양이다. 이름 줄 끝의 `다른 곳 N`(이름
+`워크스페이스 바꾸기`, `WorkspaceSwitcher`)이 풍선을 연다: 찾기 칸 · 전부 · 새 이름 칸. 풍선에서 만들면 그리로 옮긴다. 이름 바꾸기 · 삭제는 카드의 이름 줄에만 있다. 조용히 깨지는 넷.
+(1) **풍선의 줄은 `option`이다** — 버튼으로 바꾸면 카드의 이름 버튼과 같은 이름이 둘 선다. 그래서 **고른 뒤에 다른 워크스페이스로 가는 테스트는 버튼이 아니라 `워크스페이스 바꾸기` →
+`option`이다**(`App.test`의 `switchWorkspace`). 앱을 막 켰을 때 만들고 누르는 흐름은 그대로 산다. (2) **포커스는 `togglePopover` 뒤에 준다** — React의 `autoFocus`는 풍선이 아직 숨어 있을 때
+불려 아무 일도 하지 않는데 jsdom에서는 초록이다(e2e가 찾았다). (3) 폭은 이 장비의 localStorage(`one-desk.sidebar.width`, 기본 300 · 220~480)이고 `Sidebar`가 쥔다. **창 폭의 33% 상한은
+CSS와 `renderer/sidebarWidth.ts` 두 자리에 같은 값으로 있다** — CSS는 창을 줄일 때, JS는 끌 때다. 경계(`SidebarResizer`)는 `<nav>` 뒤의 형제다: 앞에 두면 `useRightBar`가 재는
+`firstElementChild`가 사이드바가 아니게 된다. (4) `대화 찾기`(`searchConversations`)는 **끝낸 대화까지** 찾고, 찾던 글은 `Dock`이 쥐어 새 대화 전송 · 다른 화면에서 열기 · 워크스페이스
+변경에서 비운다 — 안 비우면 방금 연 대화가 목록에 없다. 대화 내용은 찾지 않는다. `e2e/sidebar-switcher.e2e.ts`가 자리 · 끌기 · 낮은 창을 본다.
+
 **대화 목록이 왼쪽 사이드바에 선다 — 워크스페이스 카드 아래** (`docs/sdlc/sidebar-conversations/`, 2026-12-29). 렌더러만, 마이그레이션 · IPC 없음. 워크스페이스
 이름표 · 추가 칸 · 목록 · repo 트리가 카드 하나(`.ws-block`)이고 그 아래(`.sidebar-conversations`)에 `새 대화` · 목록 · `끝낸 대화`가 선다. "도크 왼쪽의 목록"을 말하는
 옛 문장은 이 절이 이긴다. **목록의 임자는 여전히 `Dock`이다** — App이 사이드바의 자리를 `variant.listSlot`(필수)으로 내리고 도크가 포털로 그린다. 고른 대화 · 이름 편집
@@ -1331,7 +1341,7 @@ Electron이 node가 아니라 앱으로 뜬다. `configFile.test`의 "WSL 서버
 **이 함정은 "실행"만의 것이 아니다 — 짧은 라벨을 새로 붙일 때마다 기존 e2e가 깨진다.** 설정 화면에 "기본값 저장"을 더하자 글로벌 경로의 `{ name: '저장' }`이 둘을 잡아 `asset.e2e.ts`가 깨졌다. `getByLabel`도 같다 — 예전 "Skills / Agents" 패널(지금은 "스킬 / 에이전트")이 `getByLabel('agent')`에 걸렸다. **Vitest/RTL의 `getByLabelText`는 전체 일치라 단위 테스트는 전부 초록인 채로 넘어간다.** 새 라벨이 기존 라벨의 부분 문자열이면 e2e를 먼저 돌려볼 것. 그리고 `<label>`이 `<select>`를 감싸고 있으면 Playwright가 계산하는 접근성 이름에 `<option>` 텍스트까지 빨려 들어가므로(`"agentClaude CodeOpenCode"`), 그런 컨트롤에는 `aria-label`을 명시한다.
 
 **줄 끝의 아이콘은 폭 0으로 접혀 있어 Playwright가 직접 hover할 수 없다.** 이슈·메모 줄의
-삭제(`.item-actions`)와 repo 줄의 열기·이름 바꾸기·삭제(`.repo-actions`)는 hover·포커스에만
+삭제(`.item-actions`)와 repo 줄의 열기·경로 복사·이름 바꾸기·삭제(`.repo-actions`)는 hover·포커스에만
 폭이 풀린다 — 접힌 상태의 버튼은 폭이 0이라 `.hover()`가 "li.item intercepts pointer events"로
 막힌다(실측). **줄 끝 버튼은 `e2e/rowAction.ts`의 `clickRowAction(row, name)`으로 누른다**
 (`docs/sdlc/conversation-fixes/` FR-23, 대화 줄의 `.dock-conv-actions`도 같다). 줄을 한 번
@@ -1648,6 +1658,7 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/period-report/` | 기간 리포트 — intent·spec·plan. workspace를 넘는 읽기를 MCP가 아니라 화면에만 둔 이유(intent, spec FR-1·24), 기간 판정 공유(FR-2), 칸 분류와 합계가 다른 질문인 이유(FR-6·7), 세 보기(FR-16~18), 내보내기 셋(FR-22~24), 상태가 "지금"인 한계(§6). 시안 https://claude.ai/artifact/6bn58ES8XQwBP9k68VfV4E |
 | `docs/sdlc/dock-repo-sections/` | 도크 대화 목록의 repo 구획과 사이드바 거름 — spec·plan. 대화의 repo를 뿌리 cwd로 정하는 이유(FR-1), 구획이 하나면 머리가 없는 이유(FR-5), 거름이 보기만 바꾸는 이유(FR-9), 머리를 대문자로 쓰지 않는 이유(NFR-2) |
 | `docs/sdlc/code-editor/` | 코드 칸(터미널 · 변경사항 · 파일) — intent 하나, spec·plan은 첫 사이클(틀 + 파일 칸), `terminal-spec.md`·`terminal-plan.md`는 둘째(터미널 — repo당 셸 하나, 앱 종료의 동기 트리 종료, 렌더러는 repo id만, 출력 이어 붙이기 규칙, node-pty 사전 빌드와 패키징). git diff로 가는 결정(intent), 배치 시안(안 A로 구현했다가 안 B — 창 오른쪽 전체 높이로 바꿈, spec §0), 버튼을 앱 제목 줄의 OS 창 단추 왼쪽으로 옮긴 것과 사이클 순서 변경(spec §0·FR-1), 목록 안의 파일만 읽고 쓰는 이유(spec §3-4), 명시적 저장과 해시 충돌(FR-17·19), 줄바꿈·BOM 되살리기(FR-18), 닫기 확인(FR-21), 우려와 승인(§4). plan에 변이 결과와 번들 크기 |
+| `docs/sdlc/folder-view/` | 폴더 칸이 git이 아닌 폴더와 무시된 파일도 읽기 전용으로 — spec. 숨겨서 얻는 것이 적었던 이유(§1), 저장과 `@`는 git 목록 그대로인 이유(FR-3·5), 건너뛰는 폴더(FR-6), 상한(FR-8), 뒤집은 결정(§3) |
 | `docs/sdlc/terminal-tabs/` | 터미널 탭과 셸 고르기 — intent·spec·plan. 평평한 `Map<tabId, Shell>`을 고른 비교(spec §2-3), 키 등록부와 렌더러가 경로를 못 넘기는 이유(§2-1·FR-12), Git Bash 찾기(FR-10), 상한(FR-3), 띄우는 중 끝내기(FR-19), 탭마다 pidfile(FR-21), 뒤집을 수 있는 결정 여덟(§0-B). plan에 변이 표·완료 증명·달라진 것 |
 | `docs/sdlc/inbox-views/` | 인박스의 보기(시간순 · workspace별 · 상태별)와 정렬 — spec·plan. 시간 기준과 정확한 역순(spec FR-2), 묶음 순서가 정렬을 따르는 이유(FR-7)와 상태별 고정 순서(FR-10), 그 workspace의 repo만 보는 이유(FR-6), repo를 App이 읽어 필수 prop으로 내리는 이유(FR-16). plan에 변이 결과. 도는 대화도 인박스에 오는 개정(spec §6 — FR-19~26: 확인 표시와 무관하게 오는 이유, `inboxTurn`, 순서, 배지에 세지 않고 열어도 남는 두 카테고리, 카드의 행동이 하나인 이유) |
 | `docs/sdlc/wsl-support/` | WSL2 안의 repo를 WSL 안의 claude로 — intent·spec·plan. UNC를 저장하는 이유(spec §0), spawn 변환 한 자리와 필수 인자(FR-8·9), 런처와 그룹 종료(FR-10·18), 브리지가 Windows에 남는 이유와 인자 파일(FR-21·22), WSL 판정 캐시 규칙(FR-13), 실측을 건너뛴 결정과 그래서 어느 쪽이든 되게 만든 두 자리(§4-A), 첫 실측이 찾은 `--`의 셸 해석과 고친 뒤의 결과(§4-B), 둘째 실측 — 로그인 셸 판정·터미널 세션 종료·cmd.exe 없는 브리지(§4-C). plan의 "달라진 것" |
@@ -1658,7 +1669,6 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/ux-polish/` | UI/UX 분석이 꼽은 여덟 가지 — intent·spec·plan. 상세가 열리면 도크가 하한(FR-1), 빈 상태 하나·리포트의 가까운 preset 제안(FR-2), 한국어 표와 `열림` 배지 생략(FR-3), 전역 단축키 표와 일회성 prop 배선(FR-8·9), 뒤집은 결정(intent), App 배선 변이 표(plan). 시안 비교 https://claude.ai/artifact/VQBSR9ruuhjttD6P9Choqn |
 | `docs/sdlc/home/` | 앱을 열면 "오늘 할 일"이 보이는 홈 — intent·spec·plan. 미해결 질문의 답(spec §0), 할 일 넷과 배지(FR-3·4), core 한 자리와 MCP 제외(FR-1), 렌더러가 넘기는 오늘의 경계(FR-5), 새 대화 카드를 App이 직접 보내던 이유(FR-11·plan 개정 1 — 2026-11-03에 카드를 걷었다), 준비 단계와 CLI 칸(FR-14~16·plan 개정 8), 이름 충돌(NFR-3), 코드를 보고 spec을 고친 여덟(plan §0), 변이 표와 완료 증명(plan). 시안 https://claude.ai/artifact/ST6FQPHU8XPSKXTREZHPVN 셋째 줄 |
 | `docs/sdlc/agent-proposals/` | agent가 알아채 제안하고 사람은 한 번 누른다 — intent·spec·plan(첫째 사이클: 대화의 이슈화). 세 데이터 모양 비교(spec §2-1), 읽기 전용의 새 정의(FR-13), 안내의 조건(FR-15)과 문구(FR-16), 받기 트랜잭션(FR-17·18), 배너(FR-21~23), 사용자가 뒤집을 수 있는 결정(§8). plan에 0단계 실측(중첩 트랜잭션·OpenCode MCP 권한)·변이 표·진짜 claude 측정 |
-| `docs/sdlc/folder-view/` | 폴더 칸이 git이 아닌 폴더와 무시된 파일도 읽기 전용으로 — spec. 숨겨서 얻는 것이 적었던 이유(§1), 저장과 `@`는 git 목록 그대로인 이유(FR-3·5), 건너뛰는 폴더(FR-6), 상한(FR-8), 뒤집은 결정(§3) |
 | `docs/sdlc/drawings/` | repo마다 Excalidraw 그림 — intent·spec·plan. tldraw를 뺀 근거(intent), 패키지를 풀어 읽은 실측(spec §0 — 합치기·직렬화·글꼴·한글), 데이터 모양과 묘비(§2), 낙관적 잠금 저장(FR-1·2), 그림 하나 = 창 하나(FR-8~10), 동기화 규칙 일곱(FR-21), 끄는 것과 막는 길(FR-25~28), 글꼴과 원격 대체 원본 걷기(FR-29·30), 뒤집을 수 있는 결정(§12). plan에 0단계 실측(Electron 하네스)·변이 표·완료 증명 |
 | `docs/sdlc/agent-status/` | 사이드바 하단의 에이전트 현황 — spec. 하단 줄의 이름과 글자 규칙(FR-1·2), 패널의 넷(FR-3~5), 설정 파일을 (종류, repo id)로만 여는 이유(FR-7), 뒤집을 수 있는 결정(§4) |
 | `docs/sdlc/scheduled-runs/` | 정기 실행 — intent·spec·plan. 대화를 어디에 매다는지 비교(spec §2-1 — run 컬럼이 아니라 실행 기록 테이블), anchor 하나로 정시·놓침·절전을 한 판정에(FR-10~12), start 전에 anchor를 쓰는 이유(FR-12), 겹침·답 기다림 건너뛰기(FR-15), 한 run은 한 번 세기(FR-20 개정), 이슈화 안내를 빼는 이유(FR-22), 뒤집을 수 있는 결정 아홉(§8). plan에 croner 실측·변이 표·완료 증명 |
@@ -1677,6 +1687,7 @@ main의 `dialog.showOpenDialog`만 바꿔 세우고 IPC 왕복은 진짜로 탄�
 | `docs/sdlc/inbox-summary/` | 인박스의 원문 · AI 요약 — spec. 실측 시간과 값(§0), 카드(FR-1~6), 누를 때만·별도 실행·빈 폴더·자르고 이스케이프하는 규칙(FR-7~16), 버린 안(§3), OpenCode의 읽기 전용과 한계(§4), 요약할 agent와 모델을 인박스에서 고르는 개정(§5 — FR-17~22) |
 | `docs/sdlc/integration-test/` | 설정의 연동 테스트 — spec. 실제 대화와 같은 `runs.start`(FR-1), 단계와 알림을 내는 자리(FR-3·4), 경고와 소요 시간(FR-5), 로그에 싣지 않는 것(FR-7), 뒤집을 수 있는 결정과 한계(§4) |
 | `docs/sdlc/delegated-issues/` | 맡긴 이슈와 이슈마다의 worktree — intent·spec·plan. git worktree 실측(spec 0-1 — 쥔 채 지우면 실패하면서 내용을 지운다, 임시 색인으로 세기), 저장한 단계 넷과 파생한 단계 여섯(§2·FR-35), 맡길 수 있는 조건(FR-6), 디스패처의 두 순수 함수와 한 번만 시작하기(FR-25~31), 닫기의 순서와 `dirty` 되묻기(FR-20~23), 가드와 MCP 제외(FR-8·NFR), 자동 모델·workspace 정책·준비 명령(FR-32~34), 띠의 단계별 표(§5), 우려(§6), 뒤집을 수 있는 결정(§8). plan에 0단계 실측·변이 표·완료 증명 |
+| `docs/sdlc/sidebar-switcher/` | 고른 워크스페이스만 남는 사이드바 — spec. 비교한 시안 셋과 실측(§1), 고르기 전에는 전체 목록인 이유(FR-6), 폭과 창 33% 상한(FR-8·9), 대화 찾기가 보는 곳과 비워지는 때(FR-10~12), 대가(§4) |
 | `docs/backlog.md` | **백로그** — 설계를 바꾸지 않고 할 수 있는데 아직 손대지 않은 작업. 착수하면 `docs/sdlc/<기능>/`로 뗀다 |
 | `docs/ideas.md` | **아이디어 창고** — 하기로 정하지 않은 생각을 던져 두는 곳. 할 일이 아니다. 꺼내 쓰면 백로그나 `docs/sdlc/`로 옮기고 지운다 |
 | `docs/windows-setup.md` | **Windows 개발 환경 이관 가이드** — 빌드 도구(VS 2022 고정), 앱 데이터 옮기기와 경로 재지정(§4), Windows에서 다르게 도는 것(§5), git이 안 실어 나르는 것(§6) |
